@@ -10,6 +10,8 @@ import { parseStrictSingleYaml } from './yaml-strict.js';
 
 export { parseStrictYaml, parseStrictSingleYaml, ambiguousTextProblems } from './yaml-strict.js';
 
+export const MAX_LAB_FILE_BYTES = 256 * 1024;
+
 export interface LabProblem {
   file: string;
   field?: string;
@@ -71,6 +73,50 @@ function isSymbolicLink(filePath: string): boolean {
   }
 }
 
+function readLabFile(
+  filePath: string,
+  fileLabel: string,
+  displayFile: string,
+  problems: LabProblem[],
+): string | undefined {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(filePath);
+  } catch {
+    problems.push({
+      file: displayFile,
+      message: `Required file ${fileLabel} does not exist`,
+    });
+    return undefined;
+  }
+
+  if (stat.isSymbolicLink()) {
+    problems.push({
+      file: displayFile,
+      message: `${fileLabel} must not be a symbolic link`,
+    });
+    return undefined;
+  }
+
+  if (!stat.isFile()) {
+    problems.push({
+      file: displayFile,
+      message: `${fileLabel} must be a regular file`,
+    });
+    return undefined;
+  }
+
+  if (stat.size > MAX_LAB_FILE_BYTES) {
+    problems.push({
+      file: displayFile,
+      message: `${fileLabel} exceeds maximum size of 256 KiB (${stat.size} bytes)`,
+    });
+    return undefined;
+  }
+
+  return fs.readFileSync(filePath, 'utf8');
+}
+
 function collectNodeInterfaces(lab: Lab): Map<string, Set<string>> {
   const nodeIfaces = new Map<string, Set<string>>();
   if (!lab.topology) return nodeIfaces;
@@ -103,7 +149,7 @@ function collectNodeInterfaces(lab: Lab): Map<string, Set<string>> {
 export function validateLab(
   labDir: string,
   options: { repoRoot?: string } = {},
-): { lab?: LoadedLab; problems: LabProblem[] } {
+): { lab?: LoadedLab; detectedId?: string; problems: LabProblem[] } {
   const repoRoot = options.repoRoot ?? tryFindRepoRoot();
   const problems: LabProblem[] = [];
   const resolvedDir = path.resolve(labDir);
@@ -137,21 +183,11 @@ export function validateLab(
     };
   }
 
-  // 1. lab.yaml presence & strict YAML parsing
+  // 1. lab.yaml presence, size check & strict YAML parsing
   let parsedLabYaml: unknown = undefined;
-  if (!fs.existsSync(labYamlPath)) {
-    problems.push({
-      file: labYamlFile,
-      message: 'Required file lab.yaml does not exist',
-    });
-  } else if (isSymbolicLink(labYamlPath)) {
-    problems.push({
-      file: labYamlFile,
-      message: 'lab.yaml must not be a symbolic link',
-    });
-  } else {
-    const rawContent = fs.readFileSync(labYamlPath, 'utf8');
-    const strict = parseStrictSingleYaml(rawContent);
+  const rawLabContent = readLabFile(labYamlPath, 'lab.yaml', labYamlFile, problems);
+  if (rawLabContent !== undefined) {
+    const strict = parseStrictSingleYaml(rawLabContent);
     if (strict.problems.length > 0) {
       for (const msg of strict.problems) {
         problems.push({ file: labYamlFile, message: msg });
@@ -212,43 +248,20 @@ export function validateLab(
     }
   }
 
-  // 3. lesson.md presence & non-empty
-  let lessonContent = '';
-  if (!fs.existsSync(lessonPath)) {
+  // 3. lesson.md presence, size check & non-empty
+  const lessonContent = readLabFile(lessonPath, 'lesson.md', lessonFile, problems) ?? '';
+  if (fs.existsSync(lessonPath) && !isSymbolicLink(lessonPath) && lessonContent !== '' && lessonContent.trim().length === 0) {
     problems.push({
       file: lessonFile,
-      message: 'Required file lesson.md does not exist',
+      message: 'Required file lesson.md must not be empty',
     });
-  } else if (isSymbolicLink(lessonPath)) {
-    problems.push({
-      file: lessonFile,
-      message: 'lesson.md must not be a symbolic link',
-    });
-  } else {
-    lessonContent = fs.readFileSync(lessonPath, 'utf8');
-    if (lessonContent.trim().length === 0) {
-      problems.push({
-        file: lessonFile,
-        message: 'Required file lesson.md must not be empty',
-      });
-    }
   }
 
-  // 4. solution.yaml presence, strict YAML parsing & LabSolution schema
+  // 4. solution.yaml presence, size check, strict YAML parsing & LabSolution schema
   let parsedSolutionYaml: unknown = undefined;
-  if (!fs.existsSync(solutionYamlPath)) {
-    problems.push({
-      file: solutionYamlFile,
-      message: 'Required file solution.yaml does not exist',
-    });
-  } else if (isSymbolicLink(solutionYamlPath)) {
-    problems.push({
-      file: solutionYamlFile,
-      message: 'solution.yaml must not be a symbolic link',
-    });
-  } else {
-    const rawSolution = fs.readFileSync(solutionYamlPath, 'utf8');
-    const strict = parseStrictSingleYaml(rawSolution);
+  const rawSolutionContent = readLabFile(solutionYamlPath, 'solution.yaml', solutionYamlFile, problems);
+  if (rawSolutionContent !== undefined) {
+    const strict = parseStrictSingleYaml(rawSolutionContent);
     if (strict.problems.length > 0) {
       for (const msg of strict.problems) {
         problems.push({ file: solutionYamlFile, message: msg });
@@ -326,8 +339,10 @@ export function validateLab(
     }
   }
 
+  const detectedId = rawId ?? (fs.existsSync(labYamlPath) ? dirName : undefined);
+
   if (problems.length > 0 || !validLab || !validSolution) {
-    return { problems };
+    return { detectedId, problems };
   }
 
   return {
@@ -337,6 +352,7 @@ export function validateLab(
       lesson: lessonContent,
       solution: validSolution,
     },
+    detectedId,
     problems: [],
   };
 }
@@ -396,9 +412,11 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
   labDirs.sort();
 
   const loadedLabs: LoadedLab[] = [];
+  const attemptedIds = new Set<string>();
   for (const labDir of labDirs) {
     const res = validateLab(labDir, { repoRoot });
     problems.push(...res.problems);
+    if (res.detectedId) attemptedIds.add(res.detectedId);
     if (res.lab) loadedLabs.push(res.lab);
   }
 
@@ -437,11 +455,11 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     }
   }
 
-  // Cross-lab 3: prerequisites reference existing labs
-  const knownIds = new Set(loadedLabs.map((l) => l.id));
+  // Cross-lab 3: prerequisites reference existing labs (skip if present on disk but failed validation)
+  const knownOrAttemptedIds = new Set([...loadedLabs.map((l) => l.id), ...attemptedIds]);
   for (const lab of loadedLabs) {
     for (const prereq of lab.prerequisites ?? []) {
-      if (prereq !== lab.id && !knownIds.has(prereq)) {
+      if (prereq !== lab.id && !knownOrAttemptedIds.has(prereq)) {
         problems.push({
           file: formatProblemFile(path.join(lab.dir, 'lab.yaml'), repoRoot),
           field: 'prerequisites',
@@ -459,26 +477,28 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
   const visited = new Map<string, 'visiting' | 'visited'>();
   const stack: string[] = [];
 
-  function dfs(node: string): boolean {
+  function dfs(node: string): void {
     visited.set(node, 'visiting');
     stack.push(node);
-    for (const neighbor of graph.get(node) ?? []) {
-      const state = visited.get(neighbor);
-      if (state === 'visiting') {
-        const cycle = stack.slice(stack.indexOf(neighbor)).concat(neighbor).join(' -> ');
-        const labObj = loadedLabs.find((l) => l.id === node);
-        problems.push({
-          file: formatProblemFile(path.join(labObj?.dir ?? resolvedRoot, 'lab.yaml'), repoRoot),
-          field: 'prerequisites',
-          message: `Prerequisite cycle detected: ${cycle}`,
-        });
-        return true;
+    try {
+      for (const neighbor of graph.get(node) ?? []) {
+        const state = visited.get(neighbor);
+        if (state === 'visiting') {
+          const cycle = stack.slice(stack.indexOf(neighbor)).concat(neighbor).join(' -> ');
+          const labObj = loadedLabs.find((l) => l.id === node);
+          problems.push({
+            file: formatProblemFile(path.join(labObj?.dir ?? resolvedRoot, 'lab.yaml'), repoRoot),
+            field: 'prerequisites',
+            message: `Prerequisite cycle detected: ${cycle}`,
+          });
+        } else if (!state) {
+          dfs(neighbor);
+        }
       }
-      if (!state && dfs(neighbor)) return true;
+    } finally {
+      stack.pop();
+      visited.set(node, 'visited');
     }
-    stack.pop();
-    visited.set(node, 'visited');
-    return false;
   }
 
   for (const id of graph.keys()) {
@@ -509,27 +529,58 @@ export function defaultLabsDir(): string {
 }
 
 let cachedLabs: LoadedLab[] | undefined;
+let cachedLoadError: LabValidationError | undefined;
 let cachedRoot: string | undefined;
+
+export function isLabCacheInitialized(): boolean {
+  return cachedLabs !== undefined || cachedLoadError !== undefined;
+}
+
+export function getLabLoadError(): LabValidationError | undefined {
+  return cachedLoadError;
+}
+
+/**
+ * Initializes the lab catalog cache once from `rootDir` (or the default labs directory).
+ * On validation failure, records the error without throwing so the API can log and keep serving.
+ */
+export function initLabCatalog(rootDir?: string): { labs: LoadedLab[]; error?: LabValidationError } {
+  const target = path.resolve(rootDir ?? defaultLabsDir());
+  const result = validateLabs(target);
+  cachedRoot = target;
+  if (result.problems.length > 0) {
+    const error = new LabValidationError(
+      `Validation failed with ${result.problems.length} problem(s) while loading labs from "${target}"`,
+      result.problems,
+    );
+    cachedLabs = [];
+    cachedLoadError = error;
+    return { labs: [], error };
+  }
+  cachedLabs = result.labs;
+  cachedLoadError = undefined;
+  return { labs: result.labs };
+}
 
 /** Returns cached labs, loading once on first access. */
 export function getLoadedLabs(rootDir?: string): LoadedLab[] {
-  if (cachedLabs !== undefined && (rootDir === undefined || path.resolve(rootDir) === cachedRoot)) {
-    return cachedLabs;
+  if (rootDir === undefined || path.resolve(rootDir) === cachedRoot) {
+    if (cachedLoadError) throw cachedLoadError;
+    if (cachedLabs !== undefined) return cachedLabs;
   }
   return reloadLabs(rootDir);
 }
 
 /** Reloads the lab cache from `rootDir` (or the default labs directory). */
 export function reloadLabs(rootDir?: string): LoadedLab[] {
-  const target = path.resolve(rootDir ?? defaultLabsDir());
-  const labs = loadAllLabs(target);
-  cachedLabs = labs;
-  cachedRoot = target;
-  return labs;
+  const res = initLabCatalog(rootDir);
+  if (res.error) throw res.error;
+  return res.labs;
 }
 
 /** Clears the in-memory lab cache (for tests). */
 export function clearLabCache(): void {
   cachedLabs = undefined;
+  cachedLoadError = undefined;
   cachedRoot = undefined;
 }

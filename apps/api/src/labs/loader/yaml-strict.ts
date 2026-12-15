@@ -55,6 +55,7 @@ export function parseStrictYaml(text: string): StrictYaml {
       Pair: (_k, pair) => {
         if (!isScalar(pair.key)) found.add('non-scalar key');
         else if (pair.key.value === '<<' || typeof pair.key.value === 'symbol') found.add('merge key (<<)');
+        else if (pair.key.value === '__proto__') found.add('__proto__ key');
       },
       Node: (_k, node) => {
         if ('anchor' in node && node.anchor) found.add('anchor');

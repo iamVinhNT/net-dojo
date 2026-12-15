@@ -7,7 +7,7 @@ import {
   type LabAttempt,
   type LabSummary,
 } from '@net-dojo/shared';
-import { getLoadedLabs, type LoadedLab } from '../labs/loader/index.js';
+import { getLabLoadError, getLoadedLabs, type LoadedLab } from '../labs/loader/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 
@@ -49,7 +49,12 @@ export const getLabsRoute: RouteDefinition<unknown, unknown, unknown, LabSummary
   schemas: {
     response: LabListResponse,
   },
-  handler: async () => {
+  handler: async (_req, reply) => {
+    const loadError = getLabLoadError();
+    if (loadError) {
+      reply.code(503).send(createApiError('LAB_CATALOG_INVALID', 'Lab catalog failed validation at startup'));
+      return reply;
+    }
     const labs = [...getLoadedLabs()].sort(
       (a, b) =>
         a.module - b.module ||
@@ -71,6 +76,11 @@ export const getLabDetailRoute: RouteDefinition<LabIdParams, unknown, unknown, u
     response: LabDetailResponse,
   },
   handler: async (req, reply) => {
+    const loadError = getLabLoadError();
+    if (loadError) {
+      reply.code(503).send(createApiError('LAB_CATALOG_INVALID', 'Lab catalog failed validation at startup'));
+      return reply;
+    }
     const lab = getLoadedLabs().find((l) => l.id === req.params.id);
     if (!lab) {
       reply.code(404).send(createApiError(LAB_ERROR_CODES.LAB_NOT_FOUND, `Lab '${req.params.id}' not found`));

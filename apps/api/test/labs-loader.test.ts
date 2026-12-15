@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearLabCache,
   getLoadedLabs,
+  MAX_LAB_FILE_BYTES,
   reloadLabs,
   validateLabs,
 } from '../src/labs/loader/index.js';
@@ -218,8 +219,115 @@ describe('labs loader & validator', () => {
   });
 
   it('uses repo-relative paths for files inside the repository', () => {
-    const res = validateLabs(path.join(FIXTURES_DIR, 'm01/fixture-gateway'));
-    expect(res.problems).toEqual([]);
+    const repoTemp = fs.mkdtempSync(path.join(import.meta.dirname, '.tmp-labs-'));
+    tempDirs.push(repoTemp);
+    const labDir = copyFixtureLab(repoTemp);
+    fs.rmSync(path.join(labDir, 'lesson.md'));
+
+    const res = validateLabs(repoTemp);
+    expect(res.problems).toHaveLength(1);
+    const file = res.problems[0]?.file ?? '';
+    expect(path.isAbsolute(file)).toBe(false);
+    expect(file).toMatch(/^apps\/api\/test\/\.tmp-labs-[^/]+\/m01\/fixture-gateway\/lesson\.md$/);
+  });
+
+  it('does not report a false cycle through lab-c when lab-a -> lab-b -> lab-a and lab-c -> lab-a', () => {
+    const root = makeTempLabsTree();
+    const makeLab = (id: string, order: number, prereq: string) => {
+      const dir = copyFixtureLab(root, 'm01', id);
+      const orig = fs.readFileSync(path.join(dir, 'lab.yaml'), 'utf8');
+      fs.writeFileSync(
+        path.join(dir, 'lab.yaml'),
+        `${orig.replace('id: fixture-gateway', `id: ${id}`).replace('order: 1', `order: ${order}`)}prerequisites:\n  - ${prereq}\n`,
+      );
+    };
+    makeLab('lab-a', 1, 'lab-b');
+    makeLab('lab-b', 2, 'lab-a');
+    makeLab('lab-c', 3, 'lab-a');
+
+    const res = validateLabs(root);
+    const cycleProblems = res.problems.filter((p) => p.message.includes('Prerequisite cycle detected'));
+    expect(cycleProblems).toHaveLength(1);
+    expect(cycleProblems[0]?.message).toContain('lab-a -> lab-b -> lab-a');
+    expect(cycleProblems[0]?.message).not.toContain('lab-c');
+  });
+
+  it('skips non-existent prerequisite error when prerequisite exists on disk but failed validation', () => {
+    const root = makeTempLabsTree();
+    const brokenDir = copyFixtureLab(root, 'm01', 'broken-prereq');
+    const origBroken = fs.readFileSync(path.join(brokenDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(
+      path.join(brokenDir, 'lab.yaml'),
+      origBroken.replace('id: fixture-gateway', 'id: broken-prereq').replace('minutes: 10', 'minutes: -1'),
+    );
+
+    const validDir = copyFixtureLab(root, 'm01', 'valid-dependent');
+    const origValid = fs.readFileSync(path.join(validDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(
+      path.join(validDir, 'lab.yaml'),
+      `${origValid.replace('id: fixture-gateway', 'id: valid-dependent').replace('order: 1', 'order: 2')}prerequisites:\n  - broken-prereq\n`,
+    );
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.field === 'minutes')).toBe(true);
+    expect(res.problems.some((p) => p.message.includes('non-existent prerequisite'))).toBe(false);
+  });
+
+  it('rejects lab.yaml, solution.yaml and lesson.md over 256 KiB', () => {
+    for (const fileName of ['lab.yaml', 'solution.yaml', 'lesson.md'] as const) {
+      const root = makeTempLabsTree();
+      const labDir = copyFixtureLab(root);
+      fs.writeFileSync(path.join(labDir, fileName), 'a'.repeat(MAX_LAB_FILE_BYTES + 1));
+
+      const res = validateLabs(root);
+      expect(res.problems.some((p) => p.file.endsWith(fileName) && /256 KiB/i.test(p.message))).toBe(true);
+    }
+  });
+
+  it('rejects anchors/aliases, merge keys, explicit tags, __proto__ keys, and symlinked module dirs', () => {
+    // Anchor and alias
+    const rootAlias = makeTempLabsTree();
+    const dirAlias = copyFixtureLab(rootAlias);
+    const origAlias = fs.readFileSync(path.join(dirAlias, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(
+      path.join(dirAlias, 'lab.yaml'),
+      origAlias.replace('title: "Khắc phục sự cố gateway chuyển tiếp gói tin"', 'title: &t "Khắc phục"\n_ref: *t'),
+    );
+    const resAlias = validateLabs(rootAlias);
+    expect(resAlias.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('anchor'))).toBe(true);
+    expect(resAlias.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('alias'))).toBe(true);
+
+    // Merge key (<<)
+    const rootMerge = makeTempLabsTree();
+    const dirMerge = copyFixtureLab(rootMerge);
+    const origMerge = fs.readFileSync(path.join(dirMerge, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(dirMerge, 'lab.yaml'), `${origMerge}\n<<:\n  extra: 1\n`);
+    const resMerge = validateLabs(rootMerge);
+    expect(resMerge.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('merge key'))).toBe(true);
+
+    // Explicit tag
+    const rootTag = makeTempLabsTree();
+    const dirTag = copyFixtureLab(rootTag);
+    const origTag = fs.readFileSync(path.join(dirTag, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(dirTag, 'lab.yaml'), origTag.replace('minutes: 10', 'minutes: !!int 10'));
+    const resTag = validateLabs(rootTag);
+    expect(resTag.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('explicit tag'))).toBe(true);
+
+    // __proto__ key
+    const rootProto = makeTempLabsTree();
+    const dirProto = copyFixtureLab(rootProto);
+    const origProto = fs.readFileSync(path.join(dirProto, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(dirProto, 'lab.yaml'), `${origProto}\n__proto__:\n  polluted: true\n`);
+    const resProto = validateLabs(rootProto);
+    expect(resProto.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('__proto__'))).toBe(true);
+
+    // Symlinked module directory
+    const rootSymlink = makeTempLabsTree();
+    const realTarget = makeTempLabsTree();
+    copyFixtureLab(realTarget);
+    fs.symlinkSync(path.join(realTarget, 'm01'), path.join(rootSymlink, 'm01'));
+    const resSymlink = validateLabs(rootSymlink);
+    expect(resSymlink.problems.some((p) => p.file.endsWith('m01') && p.message.includes('symbolic link'))).toBe(true);
   });
 
   it('CLI runLabsValidate exits 0 on valid/empty dir and 1 on broken dir', () => {
