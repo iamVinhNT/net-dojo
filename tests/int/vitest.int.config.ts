@@ -1,0 +1,11 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    name: 'int',
+    environment: 'node',
+    include: ['tests/int/**/*.int.test.ts'],
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+  },
+});

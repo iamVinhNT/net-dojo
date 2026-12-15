@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Verify by tier: bash scripts/verify.sh <fast|changed|full>
-#   fast     context check + spec lint (typecheck and lint join in phase 3). Must pass from day one.
-#   changed  fast + unit tests related to the diff (not implemented yet: no code)
-#   full     changed + build + integration tests (not implemented yet: no code)
+#   fast     context check, spec lint, typecheck, lint
+#   changed  fast + unit tests related to files changed since the merge base with main
+#            (all unit tests when a config file changed or nothing maps to a test)
+#   full     fast + all unit tests + build + integration tests
 # Run exactly as: ~/.agents/bin/verify-receipt run <tier> -- bash scripts/verify.sh <tier>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,15 +12,35 @@ case "$tier" in
   fast|changed|full) ;;
   *) echo "usage: bash scripts/verify.sh <fast|changed|full>" >&2; exit 2 ;;
 esac
-not_yet() { echo "NOT IMPLEMENTED YET: $* (expected until that task lands; see AGENTS.md)" >&2; exit 1; }
+
+if [ ! -d node_modules ]; then
+  echo "node_modules is missing: run npm ci first" >&2
+  exit 1
+fi
 
 bash scripts/check-context.sh
 "$HOME/.agents/bin/spec-lint" --root .
-# ponytail: phase 3 adds npm run typecheck and npm run lint here; `changed` must then scope tests to the diff from git merge-base HEAD main.
-if [ "$tier" = changed ] || [ "$tier" = full ]; then
-  not_yet "unit tests (no code yet; phase 3)"
+npm run -s typecheck
+npm run -s lint
+
+if [ "$tier" = changed ]; then
+  base="$(git merge-base HEAD main 2>/dev/null || git rev-parse HEAD)"
+  mapfile -t files < <( { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u \
+    | grep -E '\.(ts|tsx|mjs|json)$' | grep -v -E '^(docs|livrables|sources)/' || true)
+  if [ "${#files[@]}" -eq 0 ]; then
+    echo "verify changed: no code file changed; no unit tests to run"
+  elif printf '%s\n' "${files[@]}" | grep -q -E '(^|/)(package(-lock)?\.json|tsconfig[^/]*\.json|vitest[^/]*\.ts|vite\.config\.ts|eslint\.config\.mjs)$'; then
+    echo "verify changed: a config file changed; running all unit tests"
+    npx vitest run
+  else
+    # Deleted files cannot be related; vitest skips names that do not exist.
+    npx vitest related --run --passWithNoTests "${files[@]}"
+  fi
 fi
+
 if [ "$tier" = full ]; then
-  not_yet "build and integration tests (no code yet; phase 3)"
+  npx vitest run
+  npm run -s build
+  npm run -s test:int
 fi
 echo "OK: verify $tier"

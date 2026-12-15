@@ -4,16 +4,20 @@ Net Dojo: a local web app where one person learns networking from zero up to Dev
 
 Priorities in order: never touch the host network or any resource the app did not create; grading is correct (passes only when the work is done); lesson content is correct and current; speed.
 
-Status: design and PRD approved; architecture v4 approved 2026-12-15; next is phase 3 (skeleton from Kube Dojo `ce7085b`). No product code yet. Approved design: `docs/specs/2026-12-15-net-dojo-design.md`. Progress and pending approvals: `docs/STATUS.md`. Read `MAP.md` first.
+Status: design, PRD and architecture v4 approved; phase 3 skeleton (copied from Kube Dojo `ce7085b`) in place: workspace, guarded API with `/api/health`, web shell, lint, tests. Next is phase 4 (features in MVP order). Approved design: `docs/specs/2026-12-15-net-dojo-design.md`. Progress and pending approvals: `docs/STATUS.md`. Read `MAP.md` first.
 
 ## Commands
 
 - Docs check: `bash scripts/check-context.sh` (run after editing docs, skills, rules, agents).
 - Spec shape: `~/.agents/bin/spec-lint --root .` (also part of `scripts/verify.sh fast`).
+- Install: `npm ci` (Node.js 24). It also sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs gitleaks on staged changes; gitleaks must be installed.
+- Run: `npm run dev` (API 127.0.0.1:4100, web 127.0.0.1:5273). Build: `npm run build`.
+- Tests: `npm test` (unit, all workspaces), `npx vitest related --run <files>` (unit tests of some files), `npm run test:int` (after `npm run build`; runs the built API).
+- Typecheck and lint: `npm run typecheck`, `npm run lint`.
 - Verify by tier, exactly in this form (other forms do not count as receipts): `~/.agents/bin/verify-receipt run <tier> -- bash scripts/verify.sh <tier>`.
-  - `fast` works today (context check and spec lint). Typecheck and lint join when the code skeleton lands (phase 3).
-  - `changed` and `full` exit 1 on purpose with "NOT IMPLEMENTED YET" until unit tests, build and integration tests exist.
-- No install, build or run command exists yet. Do not invent one; the PRD and architecture phases decide them.
+  - `fast`: context check, spec lint, typecheck, lint. Run after edits.
+  - `changed`: fast plus unit tests related to files changed since the merge base with `main` (all unit tests when a config file changed).
+  - `full`: fast plus all unit tests, build and integration tests. Required before reporting a unit of work done.
 
 ## Invariants
 

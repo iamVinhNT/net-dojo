@@ -1,12 +1,12 @@
 # Plan: phase 3, skeleton
 
 Doc: NETDOJO-PLN-001
-Version: v1.0
-Updated: 2026-12-15 23:59 +0700
+Version: v1.1
+Updated: 2026-12-16 00:05 +0700
 Status: approved    Type: plan
 Approved by: người dùng, 2026-12-15
 Căn cứ: `docs/ARCHITECTURE.md` v4 (đã duyệt), `context/kube-dojo-reuse.md`, skill `new-project` phase 3.
-Review: chưa có vòng nào.
+Review: vòng 1 (2026-12-16) correctness BLOCK 2 lỗi, security BLOCK 3 lỗi, đã sửa; vòng 2 (2026-12-16) PASS. v1.1 chỉ sửa lệnh verify của AC9 (`git grep` bỏ sót file chưa track).
 
 ## Mục tiêu
 
@@ -45,7 +45,7 @@ Thứ tự là thứ tự làm. Mỗi task chép từ `git show ce7085b:<path>` 
 - AC6: Regex allow-list của shared từ chối `../x`, chữ hoa, chuỗi rỗng, chuỗi quá dài và tên node bắt đầu bằng `sw-`. verify: unit test `packages/shared`.
 - AC7: Web dev chạy `127.0.0.1:5273`, `strictPort`, `allowedHosts` chỉ loopback, proxy `/api` tới 4100; trang chủ hiện trạng thái API cùng trạng thái đang tải và lỗi. verify: unit test render và test đọc cấu hình Vite.
 - AC8: Commit có secret giả bị hook chặn; commit sạch đi qua. verify: script test tạo repo tạm trong thư mục scratch, đặt `core.hooksPath`, commit thử cả hai trường hợp.
-- AC9: Không còn tên `kube-dojo`, `@kube-dojo`, cổng 4000 hay 5173 trong mã và cấu hình. verify: `git grep -n -E 'kube-dojo|:4000|:5173' -- apps packages tests scripts '*.json' '*.ts' '*.mjs'` không ra dòng nào.
+- AC9: Không còn tên `kube-dojo`, `@kube-dojo`, cổng 4000 hay 5173 trong mã và cấu hình. verify: `grep -rn -E 'kube-dojo|\b4000\b|\b5173\b' apps packages tests scripts *.json *.ts *.mjs --exclude-dir=node_modules --exclude-dir=dist --exclude=package-lock.json` không ra dòng nào.
 - AC10: `.gitignore` chứa `.env`, `.data`, `node_modules`, `dist`; `.env.example` không chứa secret. verify: `git check-ignore .env .data node_modules apps/api/dist` in đủ bốn dòng; gitleaks quét `.env.example` sạch.
 - AC11: Ba tầng verify đều qua. verify: `~/.agents/bin/verify-receipt run full -- bash scripts/verify.sh full` PASSED (và `fast`, `changed`).
 

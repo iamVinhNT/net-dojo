@@ -9,7 +9,7 @@ Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
 | 1. Requirements → `docs/PRD.md` | Xong, người dùng duyệt 2026-12-15 | `docs/PRD.md` v3 (v3 sửa AC6 theo D8), 35 AC; `spec-lint --root .` OK |
 | 2. Architecture → `docs/ARCHITECTURE.md` | Xong, người dùng duyệt v4 2026-12-15 (review bảo mật vòng 3 PASS) | Spike S1–S3 và S1b `livrables/reports/2026-12-15-spikes-s1-s3.md`; người dùng chọn sandbox phương án 1, chấp nhận D8 và D11; review `livrables/reviews/2026-12-15-architecture-security-r3.md` |
 | UI context (impeccable init) | Xong 2026-12-15 | `PRODUCT.md`; DESIGN.md chờ phase 3 |
-| 3. Skeleton (chép từ Kube Dojo) | Đang làm | Plan `docs/plans/2026-12-15-phase3-skeleton.md` người dùng duyệt 2026-12-15; mốc chép Kube Dojo `ce7085b` (D6) |
+| 3. Skeleton (chép từ Kube Dojo) | Xong, review vòng 2 PASS; chờ người dùng cho phép commit | Plan `docs/plans/2026-12-15-phase3-skeleton.md` (duyệt 2026-12-15); `verify.sh full` xem mục Verify phase 3 |
 | 4. Tính năng theo thứ tự MVP | Chưa | — |
 | 5. Phát hành | Không áp dụng như sản phẩm công khai: app chỉ chạy cục bộ | — |
 
@@ -19,10 +19,16 @@ Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
 - `~/.agents/bin/verify-receipt run fast -- bash scripts/verify.sh fast`: PASSED (context check, spec-lint 1 spec OK).
 - `verify.sh changed`: exit 1 đúng thiết kế, "NOT IMPLEMENTED YET: unit tests", vì chưa có mã.
 
+## Verify phase 3 (2026-12-15)
+
+- `npm ci` rồi `npm run build` từ cây sạch: exit 0; `npm audit`: 0 lỗ hổng.
+- `verify-receipt run fast|changed|full -- bash scripts/verify.sh <tier>`: cả ba PASSED (74 unit test, 4 test tích hợp).
+- Review vòng 1 (2026-12-16): correctness và security đều BLOCK (5 lỗi nhỏ), đã sửa (chi tiết trong `change-log/2026-12-15-2357-phase3-skeleton.md`); `npm run dev` thử trên cây chưa build: health qua proxy 200, Host lạ 403. Vòng 2 (2026-12-16): PASS, không còn lỗi chặn.
+
 ## Chờ người dùng
 
 - Cho biết repo gốc của giáo trình nguồn (giấy phép, tác giả).
 
 ## Bước tiếp theo
 
-Phase 3: làm task 1–10 của plan skeleton, cổng là `verify.sh full`.
+Commit skeleton khi người dùng cho phép. Sau đó phase 4: lập plan tính năng theo thứ tự MVP. Follow-up đã biết cho phase 4: luật cấm shell chưa bắt `createRequire`, spread và options từ biến (review `exec.ts` phải kiểm tay); terminal phải tự kiểm Origin và Host vì proxy Vite không chuyển WebSocket.

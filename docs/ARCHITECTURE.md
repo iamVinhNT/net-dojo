@@ -1,11 +1,13 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v4    Updated: 2026-12-15 23:37 +0700
+Doc: NETDOJO-ARC-001    Version: v4.1    Updated: 2026-12-15 23:57 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
 
 v2: sửa ba lỗi chặn và các follow-up của review bảo mật vòng 1 (`livrables/reviews/2026-12-15-architecture-security-r1.md`).
 
 v3: người dùng chấp nhận D8 và cách sửa N1 của review vòng 2 (`livrables/reviews/2026-12-15-architecture-security-r2.md`) ngày 2026-12-15. node-shell dùng `nsenter`, bỏ `/etc/netns`, dịch vụ lab chạy qua node-shell (D11, spike S1b).
+
+v4.1: ghi danh sách file đã chép từ Kube Dojo ở phase 3 (dưới D6). Không đổi thiết kế.
 
 v4: review bảo mật vòng 3 PASS (`livrables/reviews/2026-12-15-architecture-security-r3.md`); áp dụng các follow-up: sysctl và file lab đi qua node-shell, cấm tên node `sw-`, ghi chú `/sys`, thêm probe cho phase 4.
 
@@ -245,6 +247,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-15 — D4: Cổng API 4100, web 5273 — không trùng Kube Dojo — loại: dùng chung cổng (không chạy song song được).
 - 2026-12-15 — D5: Image cho lab module 12 nạp offline bằng `docker save --platform linux/amd64 <img> | docker exec -i <node> ctr -n k8s.io images import -`. `ponytail: chưa kiểm trên Docker 29 (kind load đã lỗi ở S3); nếu cách này cũng lỗi thì module 12 cần mạng lúc tạo cluster, và AC7 ghi ngoại lệ cho module 12` — loại: `kind load docker-image` (lỗi ở S3).
 - 2026-12-15 — D6: Mốc chép Kube Dojo là commit `ce7085b` (2026-12-15 20:56). Cây làm việc lúc chọn chỉ còn một dòng `.playwright-mcp/*` trong `.gitignore`, không ảnh hưởng mã (PRD Q4).
+  Phase 3 đã chép (đổi tên `kube-dojo` thành `net-dojo`, cổng thành 4100/5273, bỏ phần preflight, terminal và `verifyUpgradeGuards`): `apps/api/src/server/` (`server.ts`, `guards.ts`, `errors.ts`, `validation.ts`, `index.ts`), `apps/api/src/routes/registry.ts`, `routes/health.ts`, phần đầu `main.ts`, test `server.test.ts`, `server-hardening.test.ts`, `helpers/inject.ts`; `tsconfig*.json`, `vitest.config.ts`, `eslint.config.mjs` (thêm luật cấm shell); `apps/web/src/index.css` (bỏ `tw-animate-css`), `vite.config.ts`; phần token và quy tắc của `DESIGN.md`. Phần còn lại trong bảng của `context/kube-dojo-reuse.md` chép ở phase 4 khi có route cần đến.
 - 2026-12-15 — D7: Network Docker riêng `net-dojo-kind` cho kind và workstation, qua `KIND_EXPERIMENTAL_DOCKER_NETWORK` — tách khỏi network `kind` của Kube Dojo, để app không tạo network ngoài tên `net-dojo-*` (review vòng 1, B1) — loại: dùng chung `kind` như Kube Dojo.
 - 2026-12-15 — D8: Người dùng chấp nhận ngày 2026-12-15. Node kind bắt buộc chạy privileged (kind yêu cầu). PRD AC6 (v3) sửa thành "chỉ `net-dojo-dind` và các node `net-dojo-k8s-*` do kind tạo được chạy privileged", và rủi ro cùng loại được chấp nhận: `kubectl debug node` cho root trên node (review vòng 1, B2 và F3) — loại: bỏ module 12 (mất đích cuối của lộ trình).
 - 2026-12-15 — D9: Sandbox chạy rootfs chỉ đọc, tmpfs `noexec` cho các path ghi được, cấu hình lab ở `/srv/lab/<node>/`, API gọi binary bằng đường dẫn tuyệt đối — để shell đã bỏ `SYS_ADMIN` không đánh tráo được binary mà API chạy với đủ quyền (review vòng 1, B3) — loại: chỉ dùng đường dẫn tuyệt đối (người học vẫn ghi đè được chính file đó).

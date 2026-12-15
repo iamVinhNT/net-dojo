@@ -1,0 +1,268 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, "DejaVu Sans Mono", monospace;
+
+  /* Diacritic Room Rule: never tighter than -0.02em on Vietnamese headings */
+  --tracking-tight: -0.02em;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-link: var(--link);
+  --color-gold: var(--gold);
+
+  --color-mark-bg: var(--mark-bg);
+  --color-mark-fg: var(--mark-fg);
+
+  --color-console: var(--console);
+  --color-console-foreground: var(--console-foreground);
+  --color-console-muted: var(--console-muted);
+  --color-console-surface: var(--console-surface);
+  --color-console-border: var(--console-border);
+  --color-console-success: var(--console-success);
+  --color-console-danger: var(--console-danger);
+
+  /* Shapes: 4px controls (sm/md), 6px cards/panels (lg), 8px dialogs/media (xl) */
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+}
+
+:root {
+  --radius: 0.375rem;
+
+  /* Light theme: Bạch Kim Hoàng Thổ — pearl, paper, graphite, sand, earth gold */
+  --background: #F4F2ED;
+  --foreground: #2A2B2E;
+
+  --card: #FBFAF7;
+  --card-foreground: #2A2B2E;
+
+  --popover: #FBFAF7;
+  --popover-foreground: #2A2B2E;
+
+  --primary: #2A2B2E;
+  --primary-foreground: #F4F2ED;
+
+  --secondary: #D9D7D0;
+  --secondary-foreground: #2A2B2E;
+
+  --muted: #D9D7D0;
+  --muted-foreground: #5E5D59;
+
+  --accent: #E6D9BC;
+  --accent-foreground: #2A2B2E;
+
+  --destructive: #A33A2E;
+  --destructive-foreground: #F4F2ED;
+
+  --border: #D9D7D0;
+  --input: #85837C;
+  --ring: #86621F;
+
+  /* Brand semantic & accent roles */
+  --success: #3F6B4A;
+  --warning: #8A5A12;
+  --warning-foreground: #F4F2ED;
+  --danger: #A33A2E;
+  --link: #86621F;
+  --gold: #C49A45;
+
+  /* Brand mark (heptagon): graphite with a gold belt in light */
+  --mark-bg: #2A2B2E;
+  --mark-fg: #C49A45;
+
+  /* Dark console surfaces (describe, YAML, logs, command block, cluster progress): graphite in light */
+  --console: #2A2B2E;
+  --console-foreground: #F4F2ED;
+  --console-muted: #C9C8C3;
+  --console-surface: #1E1F21;
+  --console-border: #3A3B3F;
+  --console-success: #7FB08B;
+  --console-danger: #E07A6C;
+  /* Sidebar roles mapped to existing brand tokens */
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+.dark {
+  /* Dark theme: Bạch Kim Hoàng Thổ — ink, graphite, warm off-white, light gold */
+  --background: #1E1F21;
+  --foreground: #EDEBE5;
+
+  --card: #2A2B2E;
+  --card-foreground: #EDEBE5;
+
+  --popover: #2A2B2E;
+  --popover-foreground: #EDEBE5;
+
+  --primary: #EDEBE5;
+  --primary-foreground: #2A2B2E;
+
+  --secondary: #3A3B3F;
+  --secondary-foreground: #EDEBE5;
+
+  --muted: #3A3B3F;
+  --muted-foreground: #A8A69F;
+
+  --accent: #33302A;
+  --accent-foreground: #EDEBE5;
+
+  --destructive: #E07A6C;
+  --destructive-foreground: #2A2B2E;
+
+  --border: #3A3B3F;
+  --input: #77766F;
+  --ring: #D9B466;
+
+  /* Brand semantic & accent roles */
+  --success: #7FB08B;
+  --warning: #E0A84A;
+  --warning-foreground: #2A2B2E;
+  --danger: #E07A6C;
+  --link: #D9B466;
+  --gold: #C49A45;
+
+  /* Brand mark (heptagon): gold with a graphite belt in dark */
+  --mark-bg: #C49A45;
+  --mark-fg: #2A2B2E;
+
+  /* Dark console surfaces: ink in dark */
+  --console: #1E1F21;
+  --console-foreground: #F4F2ED;
+  --console-muted: #C9C8C3;
+  --console-surface: #2A2B2E;
+  --console-border: #3A3B3F;
+  --console-success: #7FB08B;
+  --console-danger: #E07A6C;
+  /* Sidebar roles mapped to existing brand tokens */
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    scrollbar-width: thin;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  code, pre, kbd {
+    font-family: var(--font-mono);
+  }
+  /* Browser surfaces take the theme (R8) */
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+  /* F-23 (WCAG 2.2 SC 2.4.11): focus never scrolls under the sticky top bar (3rem, below 1024 px only).
+     From 1024 px the lab page does not scroll the window; its lesson column scrolls below the toolbar. */
+  html {
+    scroll-padding-top: 4rem;
+    color-scheme: light;
+    scrollbar-color: var(--input) transparent;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  td, th {
+    font-variant-numeric: tabular-nums;
+  }
+  *:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (min-width: 64rem) {
+  html {
+    scroll-padding-top: 1rem;
+  }
+}
+
+/* The exam toolbar sticks under the top bar (3rem, below 1024 px only) with up to two rows of buttons. */
+html:has([data-testid="exam-toolbar"]) {
+  scroll-padding-top: 9.5rem;
+}
+@media (min-width: 64rem) {
+  html:has([data-testid="exam-toolbar"]) {
+    scroll-padding-top: 6.5rem;
+  }
+}
+
+/* Windows high contrast: box-shadow rings are dropped, so every focused control gets a real outline. */
+@media (forced-colors: active) {
+  *:focus-visible {
+    /* No offset here: the base layer gives 2px, and inset utilities on rows inside scrolling lists still win. */
+    outline: 2px solid Highlight;
+  }
+}

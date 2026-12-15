@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Secret scan of the staged changes. Installed for every agent and CLI by `npm install`
+# (script "prepare" sets core.hooksPath to .githooks).
+set -euo pipefail
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed; commit stopped." >&2
+  echo "Install it from https://github.com/gitleaks/gitleaks/releases and try again." >&2
+  exit 1
+fi
+exec gitleaks git --staged --no-banner --redact

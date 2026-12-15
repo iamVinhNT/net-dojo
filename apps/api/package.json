@@ -1,0 +1,16 @@
+{
+  "name": "@net-dojo/api",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@net-dojo/shared": "*",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --incremental --tsBuildInfoFile dist/.tsbuildinfo && concurrently -k -p \"[{name}]\" -n \"tsc,api\" -c \"cyan,blue\" \"tsc -p tsconfig.build.json --incremental --tsBuildInfoFile dist/.tsbuildinfo --watch --preserveWatchOutput\" \"node --watch dist/main.js\"",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit"
+  }
+}

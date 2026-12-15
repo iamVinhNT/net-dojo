@@ -4,7 +4,7 @@
 
 ## Trạng thái
 
-Chưa có mã. Đã duyệt thiết kế (`docs/specs/2026-12-15-net-dojo-design.md`) và PRD (`docs/PRD.md`). Kiến trúc (`docs/ARCHITECTURE.md`) đang chờ duyệt. Tiến độ ở `docs/STATUS.md`.
+Đã có khung mã (phase 3): API Fastify và web React chạy được, chưa có lab. Đã duyệt thiết kế (`docs/specs/2026-12-15-net-dojo-design.md`), PRD (`docs/PRD.md`) và kiến trúc (`docs/ARCHITECTURE.md`). Tiến độ ở `docs/STATUS.md`.
 
 ## Lộ trình học (dự kiến)
 
@@ -14,9 +14,18 @@ Cách debug → IP và subnet → Linux networking → NAT → TCP/UDP và công
 
 Một phần bài giảng dựa trên giáo trình "A to Z of Networking for DevOps" (ghi MIT trong README của nguồn), bản chép ở `sources/a-to-z-of-networking/`. Phần còn lại viết mới theo tài liệu chính thức.
 
-## Kiểm tra tài liệu
+## Chạy
+
+Cần Node.js 24 và gitleaks (hook pre-commit dùng nó).
 
 ```sh
-bash scripts/check-context.sh
-bash scripts/verify.sh fast
+npm ci            # cài, đồng thời bật hook .githooks
+npm run dev       # API http://127.0.0.1:4100, web http://127.0.0.1:5273
+```
+
+## Kiểm tra
+
+```sh
+bash scripts/verify.sh fast      # tài liệu, spec, typecheck, lint
+bash scripts/verify.sh full      # thêm unit test, build, test tích hợp
 ```

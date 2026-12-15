@@ -9,6 +9,19 @@ AGENTS.md  CLAUDE.md  GEMINI.md   Rules for every agent; CLAUDE.md and GEMINI.md
 MAP.md                    This file
 README.md                 For humans (Vietnamese)
 PRODUCT.md                Product context for UI work (impeccable); source of truth for users, purpose, language
+DESIGN.md                 Brand tokens and rules (Bạch Kim Hoàng Thổ), copied from Kube Dojo; screens and components come in phase 4
+package.json  package-lock.json  npm workspaces; scripts dev, build, typecheck, lint, test, test:int
+tsconfig.base.json  vitest.config.ts  eslint.config.mjs  Shared TS settings, unit test projects, lint (bans shell execution)
+.env.example              Optional variables only; no secrets
+.githooks/                pre-commit: gitleaks on staged changes (core.hooksPath set by npm prepare)
+packages/
+  shared/                 zod schemas shared by API and web: src/ids.ts (allow-lists), src/api.ts (errors, health)
+apps/
+  api/                    Fastify API, 127.0.0.1:4100: src/server/ (guards, errors), src/routes/ (registry, health), src/main.ts
+  web/                    React + Vite on 127.0.0.1:5273, Tailwind brand tokens in src/index.css, TanStack Query
+tests/
+  unit/                   Repo-level unit tests (ESLint shell ban, pre-commit hook)
+  int/                    Integration tests against the built API (npm run build first)
 CHANGELOG.md              Summary of changes ([Unreleased])
 change-log/               Detail per change: YYYY-MM-DD-HHmm-<slug>.md; README.md holds the template
 WORKTREE.md               Rules for parallel agents
@@ -24,7 +37,7 @@ docs/
   PRD.md                  Requirements, acceptance criteria AC1-AC35
   ARCHITECTURE.md         Components, sandbox config, data, API contracts, decisions D1-D6
   specs/                  2026-12-15-net-dojo-design.md (approved design)
-  plans/                  Empty until phase 4
+  plans/                  2026-12-15-phase3-skeleton.md (approved)
 livrables/                Agent drafts and reviews awaiting approval
   README.md  reviews/  reports/
 .agents/
@@ -33,21 +46,19 @@ livrables/                Agent drafts and reviews awaiting approval
   agent-memory/           README.md  lessons.md
   rules/  skills/         Empty until code lands
 .claude/                  Symlinks to .agents/{rules,skills,agents}
-scripts/                  check-context.sh  verify.sh
+scripts/                  check-context.sh  verify.sh (fast, changed, full)
 ```
 
 ## Not yet (per roadmap in docs/STATUS.md)
 
-Does not exist; do not assume. Names come from the design and may change in the architecture phase.
+Does not exist; do not assume. Names follow `docs/ARCHITECTURE.md` and may change when the code lands.
 
 ```text
-package.json              Phase 3: npm workspaces skeleton copied from Kube Dojo
-apps/api/  apps/web/      Phase 3-4: API (Fastify) and web (React, Vite)
-packages/shared/          Phase 3-4: zod schemas (lab, topology, checks, API)
+apps/api/src/{docker,tools,env,labs,terminal,jobs,progress,exam,preflight}/   Phase 4: copied from Kube Dojo ce7085b when a route needs them
+lab, topology and check schemas in packages/shared   Phase 4
 images/sandbox/           Phase 4: pinned sandbox image (iproute2, nftables, tcpdump, ...)
 labs/                     Phase 4: labs per module (lab.yaml, lesson.md, solution)
 curriculum/net-devops.yaml  Phase 4: modules and competency ids
-DESIGN.md                 Phase 2-3: brand design system copied from Kube Dojo
 .data/                    Runtime data, gitignored
 ```
 
