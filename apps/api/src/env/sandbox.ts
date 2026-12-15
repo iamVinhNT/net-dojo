@@ -51,6 +51,7 @@ const MKDIR_BIN = '/usr/bin/mkdir';
 const TEE_BIN = '/usr/bin/tee';
 const NODE_SHELL_BIN = '/usr/local/bin/node-shell';
 const NO_SUCH = /\bNo such (container|object|network)\b|\bnot found\b/i;
+const SANDBOX_IMAGE_TAG_REGEX = /^net-dojo-sandbox:[0-9a-f]{16}$/;
 
 export interface SandboxTargetOptions {
   containerName?: string;
@@ -81,8 +82,10 @@ export function readSandboxImageTag(): string {
     throw new Error(`Sandbox image tag is missing at ${tagPath}: run npm run sandbox:build first`);
   }
   const tag = fs.readFileSync(tagPath, 'utf8').trim();
-  if (!tag) {
-    throw new Error(`Sandbox image tag is empty at ${tagPath}: run npm run sandbox:build first`);
+  if (!SANDBOX_IMAGE_TAG_REGEX.test(tag)) {
+    throw new Error(
+      `Invalid sandbox image tag "${tag}" at ${tagPath}: expected net-dojo-sandbox:<16-hex>. Run npm run sandbox:build first`,
+    );
   }
   return tag;
 }
@@ -113,6 +116,8 @@ export function buildSandboxRunArgs(
     'apparmor=unconfined',
     '--label',
     'net-dojo.managed=true',
+    '--pull',
+    'never',
     imageTag,
   ];
 }
@@ -120,10 +125,15 @@ export function buildSandboxRunArgs(
 async function ensureInternalNetwork(networkName: string): Promise<void> {
   assertOwnedName(networkName);
   try {
-    const res = await executeDocker(['network', 'inspect', '--format', '{{.Name}}', networkName], {
-      timeoutMs: 15_000,
-    });
-    if (res.stdout.trim() === networkName) return;
+    const res = await executeDocker(
+      ['network', 'inspect', '--format', '{{.Name}}\t{{.Internal}}', networkName],
+      { timeoutMs: 15_000 },
+    );
+    const [gotName, internal] = res.stdout.trim().split('\t');
+    if (gotName === networkName) {
+      if (internal === 'true') return;
+      await removeNetwork(networkName);
+    }
   } catch (err) {
     if (!(err instanceof ProcessError && NO_SUCH.test(err.stderr))) throw err;
   }
@@ -196,11 +206,11 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
       for (const memberRef of link.members) {
         const parsed = splitInterfaceRef(memberRef);
         if (!parsed) throw new Error(`Invalid interface reference: ${memberRef}`);
-        const peer = `p${peerCounter++}`;
+        const peer = `p_${peerCounter++}`;
         peerIfaces.push(peer);
         nodeIfaces.get(parsed.node)?.push(parsed.iface);
         rootBatchLines.push(
-          `link add ${parsed.iface} netns ${parsed.node} type veth peer name ${peer} netns ${ns}`,
+          `link add name ${parsed.iface} netns ${parsed.node} type veth peer name ${peer} netns ${ns}`,
         );
       }
       bridges.push({ name: link.bridge, ns, peerIfaces });
@@ -211,7 +221,7 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
       nodeIfaces.get(a.node)?.push(a.iface);
       nodeIfaces.get(b.node)?.push(b.iface);
       rootBatchLines.push(
-        `link add ${a.iface} netns ${a.node} type veth peer name ${b.iface} netns ${b.node}`,
+        `link add name ${a.iface} netns ${a.node} type veth peer name ${b.iface} netns ${b.node}`,
       );
     }
   }
@@ -226,12 +236,12 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
   await Promise.all(
     bridges.map((br) => {
       const lines = [
-        'link set lo up',
-        `link add ${br.name} type bridge`,
-        `link set ${br.name} up`,
+        'link set dev lo up',
+        `link add name ${br.name} type bridge`,
+        `link set dev ${br.name} up`,
         ...br.peerIfaces.flatMap((peer) => [
-          `link set ${peer} master ${br.name}`,
-          `link set ${peer} up`,
+          `link set dev ${peer} master ${br.name}`,
+          `link set dev ${peer} up`,
         ]),
       ];
       return execInContainer(containerName, [IP_BIN, '-n', br.ns, '-batch', '-'], {
@@ -244,9 +254,9 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
   // Configure lo, interfaces, addresses and routes per node via ip -n <node> -batch -.
   await Promise.all(
     topology.nodes.map((node) => {
-      const lines = ['link set lo up'];
+      const lines = ['link set dev lo up'];
       for (const iface of nodeIfaces.get(node) ?? []) {
-        lines.push(`link set ${iface} up`);
+        lines.push(`link set dev ${iface} up`);
       }
       for (const [ref, cidrs] of Object.entries(topology.addresses)) {
         const parsed = splitInterfaceRef(ref);
@@ -312,12 +322,11 @@ export async function startSandbox(
   const runArgs = buildSandboxRunArgs(containerName, networkName, imageTag);
   try {
     await executeDocker(runArgs, { timeoutMs: 30_000 });
+    await buildTopology(containerName, topology, lab);
   } catch (err) {
     await removeContainer(containerName).catch(() => {});
     throw err;
   }
-
-  await buildTopology(containerName, topology, lab);
 }
 
 /** Deletes the sandbox container and its internal network by exact name. */

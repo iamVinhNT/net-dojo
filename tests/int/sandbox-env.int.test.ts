@@ -98,11 +98,15 @@ describe.skipIf(skipDocker)('sandbox-env integration (AC1, AC2, AC5, AC6, AC7)',
     const elapsedMs = performance.now() - t0;
     expect(elapsedMs).toBeLessThan(10_000);
 
-    // State is running
+    // State is running and network is internal (F1)
     const state = await sandboxState(targets);
     expect(state.state).toBe('running');
     expect(state.imageTag).toBe(targets.imageTag);
     expect(state.startedAt).toBeTruthy();
+
+    const netInspectRes = await run('docker', ['network', 'inspect', '--format', '{{.Internal}}', targets.networkName]);
+    expect(netInspectRes.code, netInspectRes.stderr).toBe(0);
+    expect(netInspectRes.stdout.trim()).toBe('true');
 
     // Verify docker inspect matches AC6
     const inspectRes = await run('docker', ['inspect', targets.containerName]);
@@ -228,13 +232,13 @@ describe.skipIf(skipDocker)('sandbox-env integration (AC1, AC2, AC5, AC6, AC7)',
     }
   }, 30_000);
 
-  it('builds a bridge topology with three members in sw-<bridge> under 10s', async () => {
+  it('builds a bridge topology with three members in sw-<bridge> (including bridge named p0) under 10s', async () => {
     const targets = makeTargets();
     cleanupTargets.push(targets);
 
     const lab = makeLab('test-bridge', {
       nodes: ['n1', 'n2', 'n3'],
-      links: [{ bridge: 'br0', members: ['n1:eth0', 'n2:eth0', 'n3:eth0'] }],
+      links: [{ bridge: 'p0', members: ['n1:eth0', 'n2:eth0', 'n3:eth0'] }],
       addresses: {
         'n1:eth0': ['10.30.1.1/24'],
         'n2:eth0': ['10.30.1.2/24'],

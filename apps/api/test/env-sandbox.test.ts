@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Lab } from '@net-dojo/shared';
 import {
   ForeignNameError,
@@ -12,6 +15,7 @@ import {
   SANDBOX_TMPFS_PATHS,
   buildSandboxRunArgs,
   deleteSandbox,
+  readSandboxImageTag,
   sandboxState,
   startSandbox,
 } from '../src/env/sandbox.js';
@@ -120,7 +124,34 @@ describe('env/sandbox', () => {
       expect(args).toContain('no-new-privileges');
       expect(args).toContain('apparmor=unconfined');
       expect(args).toContain('net-dojo.managed=true');
+      const pullIdx = args.indexOf('--pull');
+      expect(pullIdx).toBeGreaterThan(-1);
+      expect(args[pullIdx + 1]).toBe('never');
       expect(args[args.length - 1]).toBe('net-dojo-sandbox:abc');
+    });
+  });
+
+  describe('readSandboxImageTag (F2)', () => {
+    const origDataDir = process.env.NET_DOJO_DATA_DIR;
+    let tmpDir: string;
+
+    beforeEach(() => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-tag-'));
+      process.env.NET_DOJO_DATA_DIR = tmpDir;
+    });
+
+    afterEach(() => {
+      if (origDataDir === undefined) delete process.env.NET_DOJO_DATA_DIR;
+      else process.env.NET_DOJO_DATA_DIR = origDataDir;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it('accepts valid tag and rejects malformed tag', () => {
+      fs.writeFileSync(path.join(tmpDir, 'sandbox-image.tag'), 'net-dojo-sandbox:0123456789abcdef\n');
+      expect(readSandboxImageTag()).toBe('net-dojo-sandbox:0123456789abcdef');
+
+      fs.writeFileSync(path.join(tmpDir, 'sandbox-image.tag'), 'evil/image:latest\n');
+      expect(() => readSandboxImageTag()).toThrow(/Invalid sandbox image tag/);
     });
   });
 
@@ -154,11 +185,11 @@ describe('env/sandbox', () => {
         expect(joined).not.toContain('/etc/netns');
       }
 
-      // Root ip -batch - creates netns and veth directly into target namespaces
+      // Root ip -batch - creates netns and veth directly into target namespaces with explicit keywords
       const rootBatch = execCalls.find((c) => c.args.includes('/usr/sbin/ip') && c.args.includes('-batch'));
       expect(rootBatch?.input).toContain('netns add client\n');
       expect(rootBatch?.input).toContain('netns add server\n');
-      expect(rootBatch?.input).toContain('link add eth0 netns client type veth peer name eth0 netns server\n');
+      expect(rootBatch?.input).toContain('link add name eth0 netns client type veth peer name eth0 netns server\n');
 
       // ip_forward=0 and setup steps go through /usr/local/bin/node-shell
       const sysctlCalls = execCalls.filter(
@@ -203,11 +234,86 @@ describe('env/sandbox', () => {
         (c) => c.args.includes('/usr/sbin/ip') && c.args.includes('-batch') && !c.args.includes('-n'),
       );
       expect(rootBatch?.input).toContain('netns add sw-br0\n');
-      expect(rootBatch?.input).toContain('link add eth0 netns n1 type veth peer name p0 netns sw-br0\n');
+      expect(rootBatch?.input).toContain('link add name eth0 netns n1 type veth peer name p_0 netns sw-br0\n');
 
       const brBatch = execCalls.find((c) => c.args.includes('sw-br0'));
-      expect(brBatch?.input).toContain('link add br0 type bridge\n');
-      expect(brBatch?.input).toContain('link set p0 master br0\n');
+      expect(brBatch?.input).toContain('link add name br0 type bridge\n');
+      expect(brBatch?.input).toContain('link set dev p_0 master br0\n');
+    });
+
+    it('recreates existing network if it is not internal (F1)', async () => {
+      installFakeDocker((args) => {
+        if (args[2] === 'container' && args[3] === 'inspect') {
+          return { exitCode: 1, stderr: 'No such container' };
+        }
+        if (args[2] === 'network' && args[3] === 'inspect') {
+          if (args.includes('{{.Name}}')) {
+            return { exitCode: 0, stdout: 'net-dojo-net\n' };
+          }
+          return { exitCode: 0, stdout: 'net-dojo-net\tfalse\n' };
+        }
+        return { exitCode: 0 };
+      });
+
+      await startSandbox(makeSampleLab(), { imageTag: 'net-dojo-sandbox:test' });
+      expect(calls.some((c) => c.args.slice(2, 5).join(' ') === 'network rm net-dojo-net')).toBe(true);
+      expect(calls.some((c) => c.args.slice(2, 6).join(' ') === 'network create --internal net-dojo-net')).toBe(true);
+    });
+
+    it('supports an interface named type and a bridge named p0 (F4, F5)', async () => {
+      installFakeDocker((args) => {
+        if (args[2] === 'container' && args[3] === 'inspect') {
+          return { exitCode: 1, stderr: 'No such container' };
+        }
+        if (args[2] === 'network' && args[3] === 'inspect') {
+          return { exitCode: 0, stdout: 'net-dojo-net\ttrue\n' };
+        }
+        return { exitCode: 0 };
+      });
+
+      const trickyLab = makeSampleLab({
+        topology: {
+          nodes: ['n1', 'n2'],
+          links: [{ bridge: 'p0', members: ['n1:type', 'n2:eth0'] }],
+          addresses: { 'n1:type': ['10.1.0.1/24'], 'n2:eth0': ['10.1.0.2/24'] },
+          routes: {},
+        },
+        setup: { steps: [] },
+      });
+
+      await startSandbox(trickyLab, { imageTag: 'net-dojo-sandbox:test' });
+      const execCalls = calls.filter((c) => c.args[2] === 'exec');
+      const rootBatch = execCalls.find(
+        (c) => c.args.includes('/usr/sbin/ip') && c.args.includes('-batch') && !c.args.includes('-n'),
+      );
+      expect(rootBatch?.input).toContain('link add name type netns n1 type veth peer name p_0 netns sw-p0\n');
+      const n1Batch = execCalls.find((c) => c.args.includes('-n') && c.args.includes('n1'));
+      expect(n1Batch?.input).toContain('link set dev type up\n');
+      expect(n1Batch?.input).toContain('addr add 10.1.0.1/24 dev type\n');
+    });
+
+    it('removes container if buildTopology fails (B1)', async () => {
+      let inspectCount = 0;
+      installFakeDocker((args) => {
+        if (args[2] === 'container' && args[3] === 'inspect') {
+          inspectCount++;
+          // Absent before run, present when cleanup runs after buildTopology fails
+          return inspectCount === 1
+            ? { exitCode: 1, stderr: 'No such container' }
+            : { exitCode: 0, stdout: '/net-dojo-sandbox true\n' };
+        }
+        if (args[2] === 'network' && args[3] === 'inspect') {
+          return { exitCode: 0, stdout: 'net-dojo-net\ttrue\n' };
+        }
+        if (args[2] === 'exec' && args.includes('/usr/sbin/ip') && args.includes('-batch')) {
+          return { exitCode: 2, stderr: 'RTNETLINK answers: Network is unreachable' };
+        }
+        return { exitCode: 0 };
+      });
+
+      await expect(startSandbox(makeSampleLab(), { imageTag: 'net-dojo-sandbox:test' })).rejects.toThrow();
+      const rmCalls = calls.filter((c) => c.args.slice(2, 6).join(' ') === 'container rm --force net-dojo-sandbox');
+      expect(rmCalls.length).toBe(1);
     });
 
     it('rejects node names starting with sw- or invalid names', async () => {
