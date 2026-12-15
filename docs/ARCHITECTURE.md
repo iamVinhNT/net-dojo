@@ -1,0 +1,236 @@
+# Architecture: Net Dojo
+Doc: NETDOJO-ARC-001    Version: v2    Updated: 2026-12-15 21:40 +0700
+Status: draft    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
+
+v2: sửa ba lỗi chặn và các follow-up của review bảo mật vòng 1 (`livrables/reviews/2026-12-15-architecture-security-r1.md`).
+
+Căn cứ: PRD NETDOJO-PRD-001 v2 (đã duyệt), design NETDOJO-DES-001 v1.0, báo cáo spike `livrables/reports/2026-12-15-spikes-s1-s3.md`, mã Kube Dojo (`context/kube-dojo-reuse.md`). Tài liệu này trả lời cách đáp ứng PRD, không nhắc lại PRD.
+
+## Components
+
+```text
+Trình duyệt ── HTTP/WS ──> web (Vite dev 127.0.0.1:5273; bản build do API phục vụ)
+                              │
+                              ▼
+                     API Fastify 127.0.0.1:4100  ── file JSON ──> .data/
+                              │  execFile + argv
+                              ▼
+                       Docker Engine của host (chỉ API dùng socket)
+          ┌───────────────────┼──────────────────────┬────────────────────────┐
+          ▼                   ▼                      ▼                        ▼
+  net-dojo-sandbox      net-dojo-dind         net-dojo-workstation     kind net-dojo-k8s
+  (module 0–10, thi)    (module 11)           (module 12, kubectl)     (module 12, 1 cp + 2 worker)
+  node = netns          docker bên trong      mạng net-dojo-kind       node = container kind
+  mạng net-dojo-net (--internal)                     (KIND_EXPERIMENTAL_DOCKER_NETWORK=net-dojo-kind)
+```
+
+- **web**: React SPA. Trang Environment, Labs, LabDetail, Terminal, Topology, Path, Exam, Result. Chỉ nói chuyện với API.
+- **API**: một tiến trình Node. Các module, phần lớn chép từ Kube Dojo:
+  - `server`: guard Host/Origin, validation;
+  - `routes` + `registry`: mỗi route khai `mutating`;
+  - `tools/exec`;
+  - `docker` (runner, đặt tên `net-dojo-*`);
+  - `env`, mới, gồm vòng đời ba môi trường:
+    - `sandbox`: tạo, xóa, dựng topology;
+    - `dind`;
+    - `k8s`: kind, kubeconfig riêng;
+  - `labs`: loader, evaluator, runtime;
+  - `exam`, `progress`, `jobs` (job nền và SSE);
+  - `terminal` (ttyd và proxy WS).
+- **net-dojo-sandbox**: image tự dựng (`images/sandbox/`). Mỗi node của lab là một network namespace bên trong container. Có ttyd để mở terminal.
+- **net-dojo-dind**: `docker:29-dind` ghim digest, `--privileged`, volume cache `net-dojo-dind-cache`.
+- **net-dojo-workstation + kind**: chép cơ chế của Kube Dojo. Workstation non-root, kubeconfig mount read-only. Khác Kube Dojo: mọi lệnh kind chạy với `KIND_EXPERIMENTAL_DOCKER_NETWORK=net-dojo-kind` (kind v0.33.0 có biến này), app tự tạo network `net-dojo-kind`, và workstation nối vào đó. Nhờ vậy không dùng chung network `kind` với Kube Dojo (D7). Mọi lệnh `kind create/delete/export` và kubectl dùng `--kubeconfig .data/kubeconfig`.
+- **Không có**: database server, đăng nhập, dịch vụ ngoài. Mạng ngoài chỉ cần để tải image và công cụ lần đầu.
+
+### Sandbox mạng (theo spike S1, người dùng chọn phương án 1 ngày 2026-12-15)
+
+- Container chạy `--cap-add NET_ADMIN --cap-add SYS_ADMIN --security-opt apparmor=unconfined`, mạng Docker riêng `net-dojo-net` tạo với `--internal` (không có đường ra Internet; host vẫn tới được IP container để proxy terminal), không có `--network host`, không có Docker socket.
+- **Rootfs chỉ đọc (D9)**: `--read-only`, cộng tmpfs `noexec,nosuid,nodev` cho `/tmp`, `/run`, `/var`, `/root`, `/home`, `/etc/netns` và `/srv/lab`. File cấu hình mà lab cho sửa (nginx, dnsmasq, haproxy, WireGuard, nftables) nằm ở `/srv/lab/<node>/`; dịch vụ được chạy với cờ trỏ tới đó (ví dụ `nginx -c /srv/lab/web/nginx.conf`). Người học không ghi được `/usr`, `/bin`, `/sbin`, `/lib`, `/etc/ld.so.preload`. Vì vậy không đánh tráo được binary mà API chạy với đủ quyền, và không làm Check pass giả. Thêm vào đó, API luôn gọi binary bằng đường dẫn tuyệt đối (`/usr/sbin/ip`, `/usr/sbin/nft`, ...). `ponytail: tập path tmpfs có thể thiếu cho một số dịch vụ; lab nào cần thêm thì thêm vào danh sách này, không bỏ --read-only.`
+- Bridge dùng chung giữa nhiều node nằm trong một namespace ẩn `sw-<tên>`, không bao giờ nằm trong namespace gốc của container. Veth được tạo thẳng vào namespace đích (`ip link add ... netns <node> peer ... netns <node2>`). Tên `eth0`, `lo` và mọi tên có sẵn ở namespace gốc của container bị loader cấm làm tên bridge (D10).
+- Setup của lab do API chạy bằng `docker exec net-dojo-sandbox <argv>`, giữ đủ quyền: `ip netns add`, veth, bridge, `ip -n`, nft, sysctl. Mỗi node mới được đặt rõ `net.ipv4.ip_forward=0` (kernel 7.0 để mặc định 1).
+- Shell của node (terminal và check `exec-output` trên node) dùng một wrapper cố định trong image, `/usr/local/bin/node-shell <node> [argv...]`:
+  1. `ip netns exec <node>`;
+  2. bind lại `/proc/sys/net` thành rw;
+  3. `capsh --drop=cap_sys_admin,cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod`;
+  4. chạy bash hoặc argv.
+
+  Wrapper tự kiểm tên node theo regex trước bước 1, và đóng mọi fd lớn hơn 2 trước khi exec, để shell không giữ socket của ttyd.
+
+  Lab có `learner.sysAdmin: true` (chỉ module 2, phần tự tạo namespace) bỏ qua bước 3. Trang LabDetail hiện ghi chú về việc này.
+- Reset: `docker rm -f net-dojo-sandbox`, tạo lại, dựng lại topology. Thi thử: một sandbox, 8 sự cố với tiền tố `i1-`…`i8-`, mỗi sự cố dùng một dải 10.x riêng.
+
+### Terminal
+
+Giữ giao thức WS của Kube Dojo (`apps/api/src/terminal/PROTOCOL.md` bên đó): token theo phiên, kiểm Origin, proxy tới ttyd qua IPv4 của container trên mạng Docker.
+
+- Mỗi phiên là một tiến trình ttyd do API khởi động bằng argv cố định: `docker exec -d net-dojo-sandbox /usr/local/bin/ttyd -i <IP container> -p <port> -c <cred> -W /usr/local/bin/node-shell <node>`. Tên node phải khớp regex và thuộc topology đang chạy. Credential là chuỗi ngẫu nhiên 128 bit, sinh riêng cho mỗi phiên. Nó nằm trong argv, nên ai đọc được process list của host thì thấy; chấp nhận vì máy chỉ có một người dùng (giống Kube Dojo).
+- Thanh chọn node mở phiên mới cho node khác. Tối đa 4 phiên mỗi lúc.
+- Module 11: ttyd trong `net-dojo-dind`, shell `sh`. Image `docker:29-dind` không có ttyd; lúc tạo dind, API chép bản ttyd tĩnh đã ghim sha256 (`.data/bin/`) vào container bằng `docker cp`. Bản phát hành `ttyd.x86_64` là binary tĩnh; phase 4 kiểm nó chạy được trên Alpine.
+- Module 12: ttyd trong workstation như Kube Dojo.
+- Node kind **không có shell tương tác** qua app. Thanh chọn node mở bảng chỉ đọc, API chạy một trong các argv cố định trên node: `nft list ruleset`, `iptables-save`, `ip -j route`, `conntrack -L`. Lý do: node kind là container privileged; shell vào đó cho quyền root gần như trên host. Người học vẫn có thể tự vào node bằng `kubectl debug node/...` hoặc Pod privileged, vì kubeconfig là cluster-admin. Đây là rủi ro cùng loại với dind và được ghi ở D8.
+
+### Reset của dind
+
+Mọi lệnh dọn bên trong dind đều chạy dạng `docker exec net-dojo-dind docker ...`: xóa container và network bên trong, giữ image. Runner trên host cấm `prune` và chỉ xóa theo tên chính xác `net-dojo-*`. Lần tạo dind đầu tiên có bước chuẩn bị: nạp các image mà lab module 11 cần từ host vào volume `net-dojo-dind-cache` (`docker save | docker exec -i net-dojo-dind docker load`), để module 11 chạy offline.
+
+## Stack
+
+| Phần | Lựa chọn | Lý do |
+|---|---|---|
+| Runtime | Node.js 24, npm workspaces, TypeScript | Giống Kube Dojo, chép được nguyên khung |
+| API | Fastify 5, zod 4, yaml | Đã chạy ổn ở Kube Dojo; registry route có sẵn |
+| Web | React, Vite, Tailwind, shadcn/ui, TanStack Query (dữ liệu server), Zustand (trạng thái UI), xterm.js | Giống Kube Dojo; brand Bạch Kim Hoàng Thổ đã map sẵn |
+| Lưu trữ | File JSON trong `.data/`, ghi atomic (tmp + rename) | Một người dùng, vài KB dữ liệu. Database là thừa (không theo mặc định PostgreSQL của template) |
+| Terminal | ttyd 1.7.7 (bản ghim sha256 của Kube Dojo) | Giao thức và test đã có |
+| Sandbox image | `debian:bookworm-slim` ghim digest; iproute2, nftables, iptables, tcpdump, iputils, traceroute, mtr, iproute2 `ss`, conntrack, ethtool, bind9-dnsutils, dnsmasq, curl, openssl, nginx, haproxy, socat, netcat-openbsd, wireguard-tools, openssh, libcap2-bin, ttyd | Đủ công cụ cho module 0–10; S1 đã chạy trên base này |
+| dind | `docker:29-dind` ghim digest | S2 đạt |
+| Kubernetes | kind v0.33.0, `kindest/node:v1.37.0@sha256:a1ed56cf…`, kube-proxy `nftables`, CNI kindnet | S3 đạt; kindnet thực thi NetworkPolicy (bài học Kube Dojo) |
+| Test | Vitest (unit, tích hợp opt-in), Playwright (e2e với API giả) | Giống Kube Dojo |
+
+Image sandbox dựng cục bộ bằng `npm run sandbox:build` (cần mạng một lần). Tag là hash nội dung, cách làm như workstation của Kube Dojo. Các bước của lab không bao giờ kéo image.
+
+## Data
+
+Mọi thứ nằm trong `.data/` (gitignored), chỉ API đọc và ghi.
+
+| File | Nội dung | Ghi chú |
+|---|---|---|
+| `progress.json` | `{ version, labs: { <labId>: { passedAt, attempts, lastCheck } } }` | Ghi atomic; đọc lỗi thì báo, không ghi đè |
+| `exam-session.json` | phiên thi: bộ đề, giờ bắt đầu, hạn, trạng thái khóa, kết quả từng check | Cổng `EXAM_IN_PROGRESS` đọc từ đây; đọc lỗi thì đóng cổng với 503 như Kube Dojo |
+| `bin/` | kind, kubectl, ttyd ghim sha256 | `versions/tools.lock.json` |
+| `kubeconfig` | kubeconfig của `net-dojo-k8s` | Không bao giờ đụng `~/.kube/config` |
+| `sandbox-image.tag`, `workstation-image.tag` | tag image đã dựng | |
+
+Không có dữ liệu cá nhân. Không có migration: khi schema đổi thì tăng `version` và chuyển dữ liệu lúc đọc. Lab nằm trong repo: `labs/<module>/<id>/lab.yaml`, `lesson.md`, `solution.yaml`. Curriculum ở `curriculum/net-devops.yaml`.
+
+### Schema lab (phần mới so với Kube Dojo)
+
+```yaml
+env: sandbox            # sandbox | dind | k8s
+learner: { sysAdmin: false }
+topology:               # chỉ cho env: sandbox
+  nodes: [client, router, server]
+  links:
+    - { a: client:eth0, b: router:eth0 }
+    - { bridge: br-lan, members: [router:eth1, server:eth0] }
+  addresses: { client:eth0: 10.10.1.10/24, router:eth0: 10.10.1.1/24 }
+  routes: { client: ["default via 10.10.1.1"] }
+setup:
+  steps: [ { node: router, argv: [sysctl, -w, net.ipv4.ip_forward=0] } ]
+checks:
+  - { id: c1, type: reachable, from: client, to: 10.10.2.20, proto: tcp, port: 80, expect: open, timeoutMs: 3000, retryMs: 10000 }
+  - { id: c2, type: route-via, from: client, to: 10.10.2.20, via: 10.10.1.1 }
+  - { id: c3, type: dns-answer, from: client, name: web.lab.test, rtype: A, expect: [10.10.2.20] }
+  - { id: c4, type: http, from: client, url: http://web.lab.test/, status: 200, bodyContains: ok }
+  - { id: c5, type: exec-output, node: router, argv: [nft, -j, list, ruleset], contains: "..." }
+```
+
+Tên node, interface và bridge theo regex `^[a-z][a-z0-9-]{0,14}$`. Tên interface tối đa 15 ký tự theo giới hạn của Linux. Loader từ chối loại check lạ, node không có trong topology, và dải địa chỉ ngoài `10.0.0.0/8` hoặc các dải tài liệu (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32).
+
+## Contracts
+
+Lỗi luôn có dạng `{ error: { code, message } }`, giống Kube Dojo. Mã lỗi:
+
+| Mã | HTTP | Ý nghĩa |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 | Request không hợp lệ |
+| `FORBIDDEN_HOST` / `FORBIDDEN_ORIGIN` | 403 | Host hoặc Origin lạ |
+| `NOT_FOUND` | 404 | Không tìm thấy |
+| `EXAM_IN_PROGRESS` | 409 | Đang có phiên thi |
+| `ENV_NOT_READY` | 409 | Môi trường chưa sẵn sàng |
+| `DOCKER_UNAVAILABLE` | 503 | Docker không chạy hoặc không có quyền |
+| `EXAM_STATE_UNREADABLE` | 503 | Không đọc được file phiên thi |
+| `INTERNAL_ERROR` | 500 | Lỗi nội bộ |
+
+Route nào làm thay đổi trạng thái đều khai `mutating: true`, và test sẽ liệt kê danh sách các route đó.
+
+| Route | Ghi? | Mô tả |
+|---|---|---|
+| `GET /api/health`, `GET /api/preflight` | | Docker, quyền, cgroup v2, AppArmor, RAM, cổng |
+| `GET /api/env` | | Trạng thái sandbox, dind, k8s |
+| `POST /api/env/k8s` | ✓ | Tạo cluster (job, SSE) |
+| `DELETE /api/env/:env` | ✓ | Xóa môi trường (`sandbox`, `dind`, `k8s`); UI hỏi xác nhận trước |
+| `GET /api/jobs/:id`, `GET /api/jobs/:id/events` | | Tiến trình và log job |
+| `GET /api/curriculum` | | Module, competency, số lab |
+| `GET /api/labs`, `GET /api/labs/:id` | | Danh mục và chi tiết lab |
+| `POST /api/labs/:id/start`, `check`, `reset`, `hints/:level`, `solution` | ✓ | Giống Kube Dojo |
+| `GET /api/labs/:id/topology` | | Topology khai báo cùng trạng thái thật (`ip -j addr`, `ip -j route` theo node) |
+| `GET /api/env/k8s/nodes/:node/view/:view` | | `view` ∈ `nft`, `iptables`, `routes`, `conntrack`; chỉ đọc |
+| `GET /api/progress` | | Tiến độ |
+| `GET /api/mocks`, `POST /api/exam/start`, `switch`, `check`, `submit`, `abandon`, `GET /api/exam/session`, `results` | ✓ trừ `mocks` | Giống Kube Dojo. `session` và `results` khai `mutating` vì chúng khóa và chấm phiên quá hạn |
+| `POST /api/terminal/sessions` `{ env, node }`, `GET`, `DELETE /:id`, `GET /:id/ws` | ✓ | Phiên terminal |
+
+Màn hình và luồng:
+
+- **Environment**: preflight, rồi trạng thái từng môi trường, các nút Create/Delete (hỏi xác nhận, nêu tên tài nguyên), log của job.
+- **Labs → LabDetail**: Start, đọc bài, làm trong terminal ghép bên phải, Check (kết quả từng check), gợi ý 1→3, lời giải, Reset.
+- **Topology**: sơ đồ SVG chia lớp (node xếp theo bậc, link là đường thẳng, nhãn IP ở hai đầu), nút Làm mới.
+- **Path**: 13 module, lab tiếp theo.
+- **Exam**: đồng hồ, danh sách 8 sự cố, chuyển qua lại. **Result**: điểm theo từng check.
+
+Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), đang tải và lỗi kèm cách xử lý (ví dụ `DOCKER_UNAVAILABLE` thì nhắc lệnh `systemctl start docker` và nhóm `docker`).
+
+## Non-functional requirements
+
+- **Security**: mối đe dọa và biện pháp kiểm soát:
+
+  | Mối đe dọa | Biện pháp |
+  |---|---|
+  | Trang web lạ gọi API (CSRF, DNS rebinding) | Chỉ bind loopback; guard Host/Origin/Sec-Fetch-Site; token terminal so sánh timing-safe |
+  | Giá trị từ request chui vào argv | Regex allow-list; node phải thuộc topology; chỉ `execFile` |
+  | Shell người học sửa kernel host | Bỏ `SYS_ADMIN` và các cap nguy hiểm; chỉ mở rw `/proc/sys/net` |
+  | Lab `learner.sysAdmin` | Rủi ro đã được người dùng chấp nhận 2026-12-15 |
+  | Người học đánh tráo binary mà API chạy với đủ quyền | Rootfs chỉ đọc, tmpfs `noexec`, API gọi binary bằng đường dẫn tuyệt đối (D9) |
+  | dind privileged; node kind privileged; `kubectl debug node` | Rủi ro cùng loại; dind đã chấp nhận, node kind chờ người dùng chấp nhận (D8) |
+  | Workstation thấy cluster khác (dùng chung network `kind`) | Network riêng `net-dojo-kind` (D7) |
+  | Xóa nhầm tài nguyên không thuộc app | Chỉ xóa theo tên `net-dojo-*` chính xác do app sinh; test với container mồi |
+  | Chuỗi cung ứng | Image ghim digest, binary ghim sha256 |
+  | Shell vào node kind qua app | Không có; chỉ có view với argv cố định |
+  | Vite dev server bị DNS rebinding | `server.host: 127.0.0.1`, `allowedHosts` chỉ loopback; bản build do API phục vụ, có guard |
+  | Sandbox có thêm cap mặc định của Docker | Phase 4 thử `--cap-drop ALL` + cap cần thiết + `no-new-privileges`; kèm test `unshare -Urm` trong node-shell không ghi được sysctl host |
+
+- **Performance**:
+  - Start lab dưới 10 giây (AC2): sandbox tạo từ image có sẵn, topology dựng bằng một lượt `ip -batch` cho mỗi node, đo trong test tích hợp.
+  - Check có cửa sổ thử lại, mặc định 10 giây.
+  - Cluster kind tạo khoảng 30 giây (S3).
+- **Availability**:
+  - Docker chết: preflight và `DOCKER_UNAVAILABLE`.
+  - Sandbox bị xóa từ bên ngoài: `ENV_NOT_READY`, nút Start lại.
+  - File `.data` hỏng: báo lỗi, không ghi đè.
+- **Observability**: log của API ra stdout, có redact token và credential (chép `redact.ts`). Job có log stream qua SSE. Không có metric.
+- **Backup and restore**: chỉ cần chép `.data/progress.json` (và `exam-session.json`). Không có dịch vụ backup.
+- **Running cost**: 0 đồng. Đĩa: khoảng 0,3 GB image sandbox, 0,4 GB dind kèm cache, 1,3 GB node kind.
+
+## AC coverage
+
+| PRD AC | Thành phần |
+|---|---|
+| AC1, AC2, AC3 | `env/sandbox` (dựng topology, Reset), `images/sandbox` |
+| AC4, AC5, AC6 | `docker` runner (đặt tên, cờ chạy, `--read-only`), network `net-dojo-net` và `net-dojo-kind`, `env/*`; test tích hợp host-diff (route, link, danh sách network và volume), container mồi, `ReadonlyRootfs` |
+| AC7 | Image dựng sẵn, không kéo image trong lab; `net-dojo-net` tạo `--internal`; dind có bước nạp image vào cache; module 12 theo D5 |
+| AC8 | `preflight`, `docker/host` |
+| AC9, AC10, AC11 | `labs/loader`, `labs/evaluator` (5 loại mạng và `resource`), `packages/shared` schema |
+| AC12, AC13 | Harness lab (tests/int), lệnh `curriculum:coverage` |
+| AC14, AC15 | `labs/**/lesson.md`, agent `lab-content-reviewer` |
+| AC16, AC17 | `terminal` (ttyd, proxy WS), `node-shell` |
+| AC18, AC19 | `GET /api/labs/:id/topology`, trang Topology |
+| AC20–AC24 | `exam` (tiền tố `i1-`…`i8-`), trang Exam và Result |
+| AC25 | `env/dind`, volume cache |
+| AC26, AC27 | `env/k8s` (kind, kubeconfig riêng), workstation, route view của node |
+| AC28 | `progress`, trang Path |
+| AC29, AC30, AC31, AC32 | `apps/web` (trạng thái, hộp xác nhận, a11y, `DESIGN.md` của brand) |
+| AC33, AC34 | `server` (bind, guard, cổng 4100/5273), đặt tên `net-dojo-*` |
+| AC35 | `tools/exec`, lint cấm shell; agent `sandbox-isolation-reviewer` |
+
+## Decisions
+
+- 2026-12-15 — D1: Cấu hình sandbox theo phương án 1 của S1 (`NET_ADMIN` + `SYS_ADMIN` + AppArmor unconfined; shell người học bỏ `SYS_ADMIN`, chỉ rw `/proc/sys/net`; lab `learner.sysAdmin` chỉ ở module 2) — người dùng chọn — loại: shell không bao giờ có `SYS_ADMIN` (mất bài tự tạo namespace); sysbox (phải cài trên host).
+- 2026-12-15 — D2: Lưu bằng file JSON, không có database — một người dùng, vài KB — loại: SQLite (Kube Dojo chỉ cần nó cho hosted), PostgreSQL (thừa).
+- 2026-12-15 — D3: Node kind chỉ có view chỉ đọc, không có shell — node kind là container privileged — loại: shell tương tác vào node.
+- 2026-12-15 — D4: Cổng API 4100, web 5273 — không trùng Kube Dojo — loại: dùng chung cổng (không chạy song song được).
+- 2026-12-15 — D5: Image cho lab module 12 nạp offline bằng `docker save --platform linux/amd64 <img> | docker exec -i <node> ctr -n k8s.io images import -`. `ponytail: chưa kiểm trên Docker 29 (kind load đã lỗi ở S3); nếu cách này cũng lỗi thì module 12 cần mạng lúc tạo cluster, và AC7 ghi ngoại lệ cho module 12` — loại: `kind load docker-image` (lỗi ở S3).
+- 2026-12-15 — D6: Mốc chép Kube Dojo là commit `ce7085b` (2026-12-15 20:56). Cây làm việc lúc chọn chỉ còn một dòng `.playwright-mcp/*` trong `.gitignore`, không ảnh hưởng mã (PRD Q4).
+- 2026-12-15 — D7: Network Docker riêng `net-dojo-kind` cho kind và workstation, qua `KIND_EXPERIMENTAL_DOCKER_NETWORK` — tách khỏi network `kind` của Kube Dojo, để app không tạo network ngoài tên `net-dojo-*` (review vòng 1, B1) — loại: dùng chung `kind` như Kube Dojo.
+- 2026-12-15 — D8: **Chờ người dùng.** Node kind bắt buộc chạy privileged (kind yêu cầu). Đề xuất sửa PRD AC6 thành "chỉ `net-dojo-dind` và các node `net-dojo-k8s-*` do kind tạo được chạy privileged", và chấp nhận rủi ro cùng loại: `kubectl debug node` cho root trên node (review vòng 1, B2 và F3) — loại: bỏ module 12 (mất đích cuối của lộ trình).
+- 2026-12-15 — D9: Sandbox chạy rootfs chỉ đọc, tmpfs `noexec` cho các path ghi được, cấu hình lab ở `/srv/lab/<node>/`, API gọi binary bằng đường dẫn tuyệt đối — để shell đã bỏ `SYS_ADMIN` không đánh tráo được binary mà API chạy với đủ quyền (review vòng 1, B3) — loại: chỉ dùng đường dẫn tuyệt đối (người học vẫn ghi đè được chính file đó).
+- 2026-12-15 — D10: Bridge dùng chung nằm trong namespace ẩn `sw-<tên>`; tên interface của namespace gốc bị cấm (review vòng 1, F9).
