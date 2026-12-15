@@ -86,7 +86,9 @@ describe('evaluator: buildCheckCommand & argv safety', () => {
       '-v',
       '-w',
       '/usr/bin/dig',
-      '+short',
+      '+noall',
+      '+comments',
+      '+answer',
       '+tries=1',
       '/usr/bin/curl',
       '-sS',
@@ -207,6 +209,23 @@ describe('evaluator: check types', () => {
     expect((await evaluateCheck(icmp, async () => ({ code: 0, stdout: '', stderr: '' }))).passed).toBe(true);
     expect((await evaluateCheck(icmp, async () => ({ code: 1, stdout: '', stderr: '' }))).passed).toBe(false);
 
+    const icmpTimeout = parseCheck({ ...icmp, id: 'r-icmp-to', expect: 'timeout' });
+    expect((await evaluateCheck(icmpTimeout, async () => ({ code: 1, stdout: '', stderr: '' }))).passed).toBe(true);
+    const icmpUnreach = await evaluateCheck(icmpTimeout, async () => ({
+      code: 2,
+      stdout: '',
+      stderr: 'ping: connect: Network is unreachable\n',
+    }));
+    expect(icmpUnreach.passed).toBe(false);
+    expect(icmpUnreach.error).toBeUndefined();
+    const icmpMissing = await evaluateCheck(icmpTimeout, async () => ({
+      code: 127,
+      stdout: '',
+      stderr: 'ping: not found\n',
+    }));
+    expect(icmpMissing.passed).toBe(false);
+    expect(icmpMissing.error).toBe(true);
+
     const tcpRefused = parseCheck({
       id: 'r-refused',
       description: 'tcp refused',
@@ -232,10 +251,17 @@ describe('evaluator: check types', () => {
     expect((await evaluateCheck(tcpTimeout, async () => ({ code: 1, stdout: '', stderr: unreachOut }))).passed).toBe(false);
   });
 
-  it('dns-answer compares order-insensitively with trailing-dot normalization and empty expect', async () => {
+  it('dns-answer checks status (NOERROR/NXDOMAIN vs SERVFAIL/REFUSED/exit 9) and compares order-insensitively', async () => {
+    const digOk = (answers: string[]) =>
+      [
+        ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 123',
+        ';; ANSWER SECTION:',
+        ...answers,
+      ].join('\n');
+
     const dns = parseCheck({
       id: 'd1',
-      description: 'dns A',
+      description: 'dns CNAME',
       type: 'dns-answer',
       from: 'c1',
       name: 'web.lab.test',
@@ -246,13 +272,20 @@ describe('evaluator: check types', () => {
     });
     const passRes = await evaluateCheck(dns, async (_node, argv) => {
       expect(argv).toContain('@10.0.0.53');
-      return { code: 0, stdout: 'backup.lab.test.\napp.lab.test.\n', stderr: '' };
+      return {
+        code: 0,
+        stdout: digOk([
+          'web.lab.test.\t60\tIN\tCNAME\tbackup.lab.test.',
+          'web.lab.test.\t60\tIN\tCNAME\tapp.lab.test.',
+        ]),
+        stderr: '',
+      };
     });
     expect(passRes.passed).toBe(true);
 
     const failRes = await evaluateCheck(dns, async () => ({
       code: 0,
-      stdout: 'app.lab.test.\n',
+      stdout: digOk(['web.lab.test.\t60\tIN\tCNAME\tapp.lab.test.']),
       stderr: '',
     }));
     expect(failRes.passed).toBe(false);
@@ -267,8 +300,53 @@ describe('evaluator: check types', () => {
       expect: [],
       retryMs: 0,
     });
-    expect((await evaluateCheck(emptyDns, async () => ({ code: 0, stdout: '\n', stderr: '' }))).passed).toBe(true);
-    expect((await evaluateCheck(emptyDns, async () => ({ code: 0, stdout: '10.0.0.9\n', stderr: '' }))).passed).toBe(false);
+    expect((await evaluateCheck(emptyDns, async () => ({ code: 0, stdout: digOk([]), stderr: '' }))).passed).toBe(true);
+    expect(
+      (
+        await evaluateCheck(emptyDns, async () => ({
+          code: 0,
+          stdout: ';; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 1',
+          stderr: '',
+        }))
+      ).passed,
+    ).toBe(true);
+    expect(
+      (
+        await evaluateCheck(emptyDns, async () => ({
+          code: 0,
+          stdout: digOk(['missing.lab.test.\t60\tIN\tA\t10.0.0.9']),
+          stderr: '',
+        }))
+      ).passed,
+    ).toBe(false);
+    // SERVFAIL, REFUSED, and dig exit 9 must fail even when expect is []
+    expect(
+      (
+        await evaluateCheck(emptyDns, async () => ({
+          code: 0,
+          stdout: ';; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 1',
+          stderr: '',
+        }))
+      ).passed,
+    ).toBe(false);
+    expect(
+      (
+        await evaluateCheck(emptyDns, async () => ({
+          code: 0,
+          stdout: ';; ->>HEADER<<- opcode: QUERY, status: REFUSED, id: 1',
+          stderr: '',
+        }))
+      ).passed,
+    ).toBe(false);
+    expect(
+      (
+        await evaluateCheck(emptyDns, async () => ({
+          code: 9,
+          stdout: ';; no servers could be reached',
+          stderr: '',
+        }))
+      ).passed,
+    ).toBe(false);
   });
 
   it('http checks status and bodyContains', async () => {
@@ -430,13 +508,21 @@ describe('evaluator: retry window and infra errors', () => {
       let calls = 0;
       const res = await evaluateCheck(check, async () => {
         calls++;
-        return { code, stdout: '', stderr: 'node-shell error' };
+        return { code, stdout: '', stderr: 'node-shell: node c1 does not exist\n' };
       });
       expect(res.passed).toBe(false);
       expect(res.error).toBe(true);
       expect(res.message).toContain('could not run');
       expect(calls).toBe(1);
     }
+
+    // A lab command exiting 64/65 without node-shell prefix is a normal failed check, not infra error.
+    const appExit64 = await evaluateCheck(
+      { ...check, retryMs: 0 },
+      async () => ({ code: 64, stdout: '', stderr: 'app: bad usage\n' }),
+    );
+    expect(appExit64.passed).toBe(false);
+    expect(appExit64.error).toBeUndefined();
 
     const thrown = await evaluateCheck(check, async () => {
       throw new Error('Check runner timed out');
@@ -481,16 +567,19 @@ describe('evaluator: retry window and infra errors', () => {
     ]);
   });
 
-  it('createDockerNodeRunner invokes docker exec node-shell and enforces owned container names', async () => {
+  it('createDockerNodeRunner wraps node-shell in timeout, validates node, and handles docker errors', async () => {
     expect(() => createDockerNodeRunner('evil-container')).toThrow(ForeignNameError);
 
-    const calls: Array<{ cmd: string; args: string[] }> = [];
-    setDockerRunner(async (cmd, args) => {
-      calls.push({ cmd, args });
+    const calls: Array<{ cmd: string; args: string[]; timeoutMs?: number }> = [];
+    setDockerRunner(async (cmd, args, opts) => {
+      calls.push({ cmd, args, timeoutMs: opts?.timeoutMs });
       return { exitCode: 0, stdout: 'ok\n', stderr: '' };
     });
 
     const runner = createDockerNodeRunner('net-dojo-sandbox');
+    await expect(runner('--sysadmin', ['/usr/bin/id'], { timeoutMs: 3000 })).rejects.toThrow();
+    await expect(runner('sw-br0', ['/usr/bin/id'], { timeoutMs: 3000 })).rejects.toThrow();
+
     const out = await runner('client', ['/usr/bin/id'], { timeoutMs: 3000 });
     expect(out).toEqual({ code: 0, stdout: 'ok\n', stderr: '' });
     expect(calls[0]?.args).toEqual([
@@ -498,15 +587,37 @@ describe('evaluator: retry window and infra errors', () => {
       'default',
       'exec',
       'net-dojo-sandbox',
+      '/usr/bin/timeout',
+      '-s',
+      'KILL',
+      '3',
       '/usr/local/bin/node-shell',
       'client',
       '/usr/bin/id',
     ]);
+    expect(calls[0]?.timeoutMs).toBeGreaterThanOrEqual(4000);
+
+    for (const code of [124, 137]) {
+      setDockerRunner(async () => {
+        throw new ProcessError('timeout', code, '', '');
+      });
+      await expect(runner('client', ['/usr/bin/sleep', '300'], { timeoutMs: 1000 })).rejects.toThrow('timed out');
+    }
 
     setDockerRunner(async () => {
-      throw new ProcessError('docker timed out', 1, '', '', 'SIGTERM', true);
+      throw new ProcessError('daemon error', 1, '', 'Error response from daemon: No such container: net-dojo-sandbox');
     });
-    await expect(runner('client', ['/usr/bin/id'], { timeoutMs: 100 })).rejects.toThrow('timed out');
+    await expect(runner('client', ['/usr/bin/id'], { timeoutMs: 1000 })).rejects.toThrow('unavailable');
+
+    // Lab command stderr mentioning "No such container" must NOT be treated as docker unavailable.
+    setDockerRunner(async () => {
+      throw new ProcessError('cmd failed', 1, '', 'grep: No such container in log');
+    });
+    await expect(runner('client', ['/bin/grep'], { timeoutMs: 1000 })).resolves.toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'grep: No such container in log',
+    });
 
     setDockerRunner(async () => {
       throw new ProcessError('ping failed', 1, '', '100% packet loss');

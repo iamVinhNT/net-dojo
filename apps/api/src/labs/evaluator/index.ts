@@ -1,4 +1,4 @@
-import type { Check, CheckResult, Lab } from '@net-dojo/shared';
+import { NodeName, type Check, type CheckResult, type Lab } from '@net-dojo/shared';
 import { assertOwnedName, executeDocker, ProcessError } from '../../docker/index.js';
 
 export type NodeRunner = (
@@ -27,30 +27,47 @@ export interface CheckCommand {
 const DEFAULT_RETRY_INTERVAL_MS = 500;
 const DEFAULT_MAX_TOTAL_MS = 120_000;
 const TOOL_TIMEOUT_HEADROOM_MS = 2_000;
-const DOCKER_UNAVAILABLE_RE = /cannot connect to the docker daemon|no such container|is not running/i;
+const DOCKER_CLIENT_ERROR_RE = /^(Error response from daemon:|Cannot connect to the Docker daemon|error during connect:)/im;
 
 /**
  * Production NodeRunner that executes commands inside a lab node via `node-shell`.
- * Capabilities are dropped inside `node-shell` before the command runs.
+ * Wraps `node-shell` in `/usr/bin/timeout -s KILL` inside the container so a timed-out
+ * command is killed inside the sandbox rather than orphaned when the host client exits.
  */
 export function createDockerNodeRunner(containerName: string): NodeRunner {
   assertOwnedName(containerName);
   return async (node, argv, opts) => {
+    const parsedNode = NodeName.safeParse(node);
+    if (!parsedNode.success) {
+      throw new Error(`Invalid node name: ${node}`);
+    }
+    const sec = Math.max(1, Math.ceil(opts.timeoutMs / 1000));
+    const hostTimeoutMs = Math.max(opts.timeoutMs + 1_000, sec * 1000 + TOOL_TIMEOUT_HEADROOM_MS);
     try {
       const res = await executeDocker(
-        ['exec', containerName, '/usr/local/bin/node-shell', node, ...argv],
-        { timeoutMs: opts.timeoutMs },
+        [
+          'exec',
+          containerName,
+          '/usr/bin/timeout',
+          '-s',
+          'KILL',
+          String(sec),
+          '/usr/local/bin/node-shell',
+          parsedNode.data,
+          ...argv,
+        ],
+        { timeoutMs: hostTimeoutMs },
       );
       return { code: res.exitCode, stdout: res.stdout, stderr: res.stderr };
     } catch (err) {
       if (err instanceof ProcessError) {
-        if (err.timedOut) {
+        if (err.timedOut || err.exitCode === 124 || err.exitCode === 137) {
           throw new Error('Check runner timed out', { cause: err });
         }
         if (err.signal) {
           throw new Error(`Check runner terminated by signal ${err.signal}`, { cause: err });
         }
-        if (err.exitCode === 125 || DOCKER_UNAVAILABLE_RE.test(err.stderr)) {
+        if (err.exitCode === 125 || DOCKER_CLIENT_ERROR_RE.test(err.stderr)) {
           throw new Error('Sandbox container is unavailable', { cause: err });
         }
         return { code: err.exitCode, stdout: err.stdout, stderr: err.stderr };
@@ -84,7 +101,7 @@ export function buildCheckCommand(check: Check): CheckCommand {
       };
 
     case 'dns-answer': {
-      const argv = ['/usr/bin/dig', '+short', `+time=${waitSec}`, '+tries=1'];
+      const argv = ['/usr/bin/dig', '+noall', '+comments', '+answer', `+time=${waitSec}`, '+tries=1'];
       if (check.server !== undefined) {
         argv.push(`@${check.server}`);
       }
@@ -189,7 +206,7 @@ async function runSingleAttempt(check: Check, runner: NodeRunner): Promise<Check
     return infraErrorResult(check, `Check could not run: ${detail}`);
   }
 
-  if (res.code === 64 || res.code === 65) {
+  if ((res.code === 64 || res.code === 65) && res.stderr.trimStart().startsWith('node-shell:')) {
     return infraErrorResult(
       check,
       `Check could not run: node-shell exited with code ${res.code}`,
@@ -255,11 +272,15 @@ function evalReachable(
   check: Extract<Check, { type: 'reachable' }>,
   res: { code: number; stdout: string; stderr: string },
 ): CheckResult {
+  if (res.code === 126 || res.code === 127) {
+    return infraErrorResult(check, `Check could not run: probe binary exited with code ${res.code}`);
+  }
+
   let actual: 'reachable' | 'refused' | 'timeout' | 'unreachable';
   if (res.code === 0) {
     actual = 'reachable';
   } else if (check.proto === 'icmp') {
-    actual = 'timeout';
+    actual = res.code === 1 ? 'timeout' : 'unreachable';
   } else if (/connection refused/i.test(res.stderr)) {
     actual = 'refused';
   } else if (/timed out|operation timed out/i.test(res.stderr)) {
@@ -283,15 +304,30 @@ function evalDnsAnswer(
   check: Extract<Check, { type: 'dns-answer' }>,
   res: { code: number; stdout: string; stderr: string },
 ): CheckResult {
+  if (res.code === 126 || res.code === 127) {
+    return infraErrorResult(check, `Check could not run: dig exited with code ${res.code}`);
+  }
   if (res.code !== 0) {
     return result(check, false, `DNS query for ${check.name} (${check.rtype}) exited with code ${res.code}`);
   }
+
+  const statusMatch = /status:\s*([A-Z]+)/.exec(res.stdout);
+  const status = statusMatch?.[1];
+  if (!status) {
+    return result(check, false, `DNS query for ${check.name} (${check.rtype}) returned unreadable response`);
+  }
+  if (status !== 'NOERROR' && !(status === 'NXDOMAIN' && check.expect.length === 0)) {
+    return result(check, false, `DNS ${check.rtype} for ${check.name}: server returned ${status}`);
+  }
+
   const normalize = (s: string) => s.trim().replace(/\.$/, '');
   const actualSet = new Set(
     res.stdout
       .split(/\r?\n/)
-      .map(normalize)
-      .filter((line) => line.length > 0),
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith(';'))
+      .map((line) => normalize(line.replace(/^\S+\s+\d+\s+\S+\s+\S+\s+/, '')))
+      .filter((rdata) => rdata.length > 0),
   );
   const expectedSet = new Set(check.expect.map(normalize).filter((line) => line.length > 0));
 
@@ -313,6 +349,9 @@ function evalHttp(
   check: Extract<Check, { type: 'http' }>,
   res: { code: number; stdout: string; stderr: string },
 ): CheckResult {
+  if (res.code === 126 || res.code === 127) {
+    return infraErrorResult(check, `Check could not run: curl exited with code ${res.code}`);
+  }
   const url = new URL(check.url).href;
   if (res.code !== 0) {
     return result(check, false, `HTTP request to ${url} failed (curl exit ${res.code})`);
@@ -344,6 +383,9 @@ function evalRouteVia(
   check: Extract<Check, { type: 'route-via' }>,
   res: { code: number; stdout: string; stderr: string },
 ): CheckResult {
+  if (res.code === 126 || res.code === 127) {
+    return infraErrorResult(check, `Check could not run: ip exited with code ${res.code}`);
+  }
   if (res.code !== 0) {
     return result(check, false, `No route to ${check.to} from ${check.from}`);
   }

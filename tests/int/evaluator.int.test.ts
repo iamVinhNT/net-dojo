@@ -9,15 +9,16 @@ const DROP_ALL_CAPS = [
   ...[
     'NET_ADMIN',
     'SYS_ADMIN',
-    'SETPCAP',
     'NET_RAW',
     'NET_BIND_SERVICE',
+    'SETPCAP',
     'SETUID',
     'SETGID',
     'CHOWN',
     'DAC_OVERRIDE',
     'FOWNER',
     'KILL',
+    'SYS_CHROOT',
   ].flatMap((c) => ['--cap-add', c]),
   '--security-opt',
   'no-new-privileges',
@@ -154,5 +155,55 @@ describe.skipIf(skipDocker)('evaluator integration (real sandbox)', () => {
       ['route-ok', true, expect.any(String)],
     ]);
     expect(res.allPassed).toBe(true);
+  });
+
+  it('fails negative icmp (unrouted) and dns cases, and kills timed-out sandbox processes', async () => {
+    const runner = createDockerNodeRunner(box.name);
+    const negChecks = [
+      CheckSchema.parse({
+        id: 'icmp-unrouted-timeout',
+        description: 'unrouted address must not count as timeout',
+        type: 'reachable',
+        from: 'client',
+        to: '192.0.2.99',
+        proto: 'icmp',
+        expect: 'timeout',
+        retryMs: 0,
+      }),
+      CheckSchema.parse({
+        id: 'dns-wrong',
+        description: 'wrong dns answer fails',
+        type: 'dns-answer',
+        from: 'client',
+        name: 'web.lab.test',
+        rtype: 'A',
+        server: '10.9.0.2',
+        expect: ['10.9.0.99'],
+        retryMs: 0,
+      }),
+      CheckSchema.parse({
+        id: 'exec-timeout',
+        description: 'sleep 300 times out and is killed',
+        type: 'exec-output',
+        node: 'client',
+        argv: ['/usr/bin/sleep', '300'],
+        equals: '',
+        timeoutMs: 1000,
+        retryMs: 0,
+      }),
+    ];
+
+    const res = await evaluateChecks(negChecks, runner);
+    expect(res.allPassed).toBe(false);
+    expect(res.checks[0]?.passed).toBe(false);
+    expect(res.checks[0]?.error).toBeUndefined();
+    expect(res.checks[1]?.passed).toBe(false);
+    expect(res.checks[2]?.passed).toBe(false);
+    expect(res.checks[2]?.error).toBe(true);
+
+    // Assert no `sleep 300` process is left inside the container (PID 1 is `sleep infinity`).
+    const pgrep = await box.exec(['/usr/bin/pgrep', '-af', 'sleep 300']);
+    expect(pgrep.code).not.toBe(0);
+    expect(pgrep.stdout.trim()).toBe('');
   });
 });
