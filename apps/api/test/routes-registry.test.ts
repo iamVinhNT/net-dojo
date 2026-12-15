@@ -7,6 +7,8 @@ describe('route registry', () => {
     expect(listRoutes()).toEqual([
       { method: 'GET', path: '/api/health', mutating: false },
       { method: 'GET', path: '/api/preflight', mutating: false },
+      { method: 'GET', path: '/api/env', mutating: false },
+      { method: 'DELETE', path: '/api/env/:env', mutating: true },
     ]);
   });
 
@@ -14,6 +16,6 @@ describe('route registry', () => {
     const mutating = listRoutes()
       .filter((r) => r.mutating)
       .map((r) => `${r.method} ${r.path}`);
-    expect(mutating).toEqual([]);
+    expect(mutating).toEqual(['DELETE /api/env/:env']);
   });
 });
