@@ -1,0 +1,233 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  clearLabCache,
+  getLoadedLabs,
+  reloadLabs,
+  validateLabs,
+} from '../src/labs/loader/index.js';
+import { runLabsValidate } from '../src/cli/labs-validate.js';
+
+const FIXTURES_DIR = path.resolve(import.meta.dirname, 'fixtures/labs');
+const FIXTURE_LAB_DIR = path.join(FIXTURES_DIR, 'm01/fixture-gateway');
+
+const tempDirs: string[] = [];
+
+function makeTempLabsTree(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-labs-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function copyFixtureLab(targetRoot: string, moduleDir = 'm01', labDirName = 'fixture-gateway'): string {
+  const dest = path.join(targetRoot, moduleDir, labDirName);
+  fs.mkdirSync(dest, { recursive: true });
+  fs.cpSync(FIXTURE_LAB_DIR, dest, { recursive: true });
+  return dest;
+}
+
+afterEach(() => {
+  clearLabCache();
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('labs loader & validator', () => {
+  it('loads the valid fixture tree with repo-relative paths and zero problems', () => {
+    const res = validateLabs(FIXTURES_DIR);
+    expect(res.problems).toEqual([]);
+    expect(res.labs).toHaveLength(1);
+    expect(res.labs[0]?.id).toBe('fixture-gateway');
+    expect(res.labs[0]?.lesson).toContain('gateway');
+    expect(res.labs[0]?.solution.steps).toHaveLength(1);
+  });
+
+  it('treats a missing or empty labs directory as valid (0 labs)', () => {
+    const missing = path.join(makeTempLabsTree(), 'does-not-exist');
+    expect(validateLabs(missing)).toEqual({ labs: [], problems: [] });
+
+    const empty = makeTempLabsTree();
+    expect(validateLabs(empty)).toEqual({ labs: [], problems: [] });
+  });
+
+  it('caches loaded labs and reloads on demand', () => {
+    const root = makeTempLabsTree();
+    copyFixtureLab(root);
+
+    const first = getLoadedLabs(root);
+    expect(first).toHaveLength(1);
+    expect(getLoadedLabs(root)).toBe(first);
+
+    const reloaded = reloadLabs(root);
+    expect(reloaded).toHaveLength(1);
+    expect(reloaded).not.toBe(first);
+  });
+
+  it('reports bad YAML syntax and unknown tags with file name', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    fs.writeFileSync(path.join(labDir, 'lab.yaml'), 'id: [unclosed\n');
+
+    const res = validateLabs(root);
+    expect(res.problems.length).toBeGreaterThan(0);
+    expect(res.problems[0]?.file).toContain('lab.yaml');
+    expect(res.problems[0]?.message).toMatch(/YAML syntax error/i);
+
+    const rootTag = makeTempLabsTree();
+    const labDirTag = copyFixtureLab(rootTag);
+    const original = fs.readFileSync(path.join(labDirTag, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDirTag, 'lab.yaml'), original.replace('id: fixture-gateway', 'id: !custom fixture-gateway'));
+
+    const resTag = validateLabs(rootTag);
+    expect(resTag.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('explicit tag'))).toBe(true);
+  });
+
+  it('rejects duplicate YAML keys', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    const original = fs.readFileSync(path.join(labDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir, 'lab.yaml'), `${original}\nminutes: 5\n`);
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && /unique|duplicate/i.test(p.message))).toBe(true);
+  });
+
+  it('reports schema errors with file name and field path', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    const original = fs.readFileSync(path.join(labDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir, 'lab.yaml'), original.replace('minutes: 10', 'minutes: -1'));
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'minutes')).toBe(true);
+  });
+
+  it('rejects unknown check type', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    const original = fs.readFileSync(path.join(labDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir, 'lab.yaml'), original.replace('type: reachable', 'type: magic-probe'));
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field?.startsWith('checks.0'))).toBe(true);
+  });
+
+  it('rejects check on an unknown node', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    const original = fs.readFileSync(path.join(labDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir, 'lab.yaml'), original.replace('from: client\n    to: "10.10.2.2"\n    proto: icmp', 'from: ghost\n    to: "10.10.2.2"\n    proto: icmp'));
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'checks.0' && p.message.includes('ghost'))).toBe(true);
+  });
+
+  it('rejects solution step on an unknown node', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    const original = fs.readFileSync(path.join(labDir, 'solution.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir, 'solution.yaml'), original.replace('node: router', 'node: ghost'));
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('solution.yaml') && p.field === 'steps.0.node')).toBe(true);
+  });
+
+  it('rejects route-via.dev and Route.dev not on the node in topology', () => {
+    const root1 = makeTempLabsTree();
+    const labDir1 = copyFixtureLab(root1);
+    const orig1 = fs.readFileSync(path.join(labDir1, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir1, 'lab.yaml'), orig1.replace('via: "10.10.1.1"\n    dev: eth0', 'via: "10.10.1.1"\n    dev: eth9'));
+
+    const res1 = validateLabs(root1);
+    expect(res1.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'checks.1.dev')).toBe(true);
+
+    const root2 = makeTempLabsTree();
+    const labDir2 = copyFixtureLab(root2);
+    const orig2 = fs.readFileSync(path.join(labDir2, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir2, 'lab.yaml'), orig2.replace('via: "10.10.1.1"\n        dev: eth0', 'via: "10.10.1.1"\n        dev: eth9'));
+
+    const res2 = validateLabs(root2);
+    expect(res2.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'topology.routes.client.0.dev')).toBe(true);
+  });
+
+  it('rejects self prerequisite and missing prerequisite', () => {
+    const rootSelf = makeTempLabsTree();
+    const labSelf = copyFixtureLab(rootSelf);
+    const origSelf = fs.readFileSync(path.join(labSelf, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labSelf, 'lab.yaml'), `${origSelf}prerequisites:\n  - fixture-gateway\n`);
+
+    const resSelf = validateLabs(rootSelf);
+    expect(resSelf.problems.some((p) => p.field === 'prerequisites' && p.message.includes('itself'))).toBe(true);
+
+    const rootMissing = makeTempLabsTree();
+    const labMissing = copyFixtureLab(rootMissing);
+    const origMissing = fs.readFileSync(path.join(labMissing, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labMissing, 'lab.yaml'), `${origMissing}prerequisites:\n  - missing-lab\n`);
+
+    const resMissing = validateLabs(rootMissing);
+    expect(resMissing.problems.some((p) => p.field === 'prerequisites' && p.message.includes('missing-lab'))).toBe(true);
+  });
+
+  it('rejects duplicate lab id across the tree and duplicate order within a module', () => {
+    const root = makeTempLabsTree();
+    copyFixtureLab(root, 'm01', 'fixture-gateway');
+    const secondDir = copyFixtureLab(root, 'm02', 'fixture-gateway');
+    const origSecond = fs.readFileSync(path.join(secondDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(secondDir, 'lab.yaml'), origSecond.replace('module: 1', 'module: 2').replace('net.1.routing', 'net.2.routing'));
+
+    const resDupId = validateLabs(root);
+    expect(resDupId.problems.some((p) => p.field === 'id' && p.message.includes('Duplicate lab id'))).toBe(true);
+
+    const rootOrder = makeTempLabsTree();
+    copyFixtureLab(rootOrder, 'm01', 'fixture-gateway');
+    const lab2Dir = copyFixtureLab(rootOrder, 'm01', 'fixture-second');
+    const orig2 = fs.readFileSync(path.join(lab2Dir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(lab2Dir, 'lab.yaml'), orig2.replace('id: fixture-gateway', 'id: fixture-second'));
+
+    const resDupOrder = validateLabs(rootOrder);
+    expect(resDupOrder.problems.some((p) => p.field === 'order' && p.message.includes('Duplicate order'))).toBe(true);
+  });
+
+  it('rejects directory/id mismatch and module/directory mismatch', () => {
+    const root = makeTempLabsTree();
+    copyFixtureLab(root, 'm02', 'wrong-dir');
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'id')).toBe(true);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'module')).toBe(true);
+  });
+
+  it('rejects missing or empty lesson.md', () => {
+    const rootMissing = makeTempLabsTree();
+    const labMissing = copyFixtureLab(rootMissing);
+    fs.rmSync(path.join(labMissing, 'lesson.md'));
+
+    const resMissing = validateLabs(rootMissing);
+    expect(resMissing.problems.some((p) => p.file.endsWith('lesson.md'))).toBe(true);
+
+    const rootEmpty = makeTempLabsTree();
+    const labEmpty = copyFixtureLab(rootEmpty);
+    fs.writeFileSync(path.join(labEmpty, 'lesson.md'), '   \n');
+
+    const resEmpty = validateLabs(rootEmpty);
+    expect(resEmpty.problems.some((p) => p.file.endsWith('lesson.md'))).toBe(true);
+  });
+
+  it('uses repo-relative paths for files inside the repository', () => {
+    const res = validateLabs(path.join(FIXTURES_DIR, 'm01/fixture-gateway'));
+    expect(res.problems).toEqual([]);
+  });
+
+  it('CLI runLabsValidate exits 0 on valid/empty dir and 1 on broken dir', () => {
+    expect(runLabsValidate(['--dir', FIXTURES_DIR])).toBe(0);
+
+    const broken = makeTempLabsTree();
+    const labDir = copyFixtureLab(broken);
+    fs.rmSync(path.join(labDir, 'lesson.md'));
+    expect(runLabsValidate(['--dir', broken])).toBe(1);
+  });
+});
