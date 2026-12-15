@@ -1,0 +1,158 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Check as CheckSchema } from '@net-dojo/shared';
+import { createDockerNodeRunner, evaluateChecks } from '../../apps/api/src/labs/evaluator/index.js';
+import { TestSandbox, skipDocker } from './helpers/sandbox.js';
+
+const DROP_ALL_CAPS = [
+  '--cap-drop',
+  'ALL',
+  ...[
+    'NET_ADMIN',
+    'SYS_ADMIN',
+    'SETPCAP',
+    'NET_RAW',
+    'NET_BIND_SERVICE',
+    'SETUID',
+    'SETGID',
+    'CHOWN',
+    'DAC_OVERRIDE',
+    'FOWNER',
+    'KILL',
+  ].flatMap((c) => ['--cap-add', c]),
+  '--security-opt',
+  'no-new-privileges',
+];
+
+describe.skipIf(skipDocker)('evaluator integration (real sandbox)', () => {
+  let box: TestSandbox;
+
+  beforeAll(async () => {
+    box = await TestSandbox.start('eval', DROP_ALL_CAPS);
+    for (const argv of [
+      ['/usr/sbin/ip', 'netns', 'add', 'client'],
+      ['/usr/sbin/ip', 'netns', 'add', 'server'],
+      ['/usr/sbin/ip', 'link', 'add', 'eth0', 'netns', 'client', 'type', 'veth', 'peer', 'name', 'eth0', 'netns', 'server'],
+      ['/usr/sbin/ip', '-n', 'client', 'addr', 'add', '10.9.0.1/24', 'dev', 'eth0'],
+      ['/usr/sbin/ip', '-n', 'server', 'addr', 'add', '10.9.0.2/24', 'dev', 'eth0'],
+      ['/usr/sbin/ip', '-n', 'client', 'link', 'set', 'eth0', 'up'],
+      ['/usr/sbin/ip', '-n', 'server', 'link', 'set', 'eth0', 'up'],
+      ['/usr/sbin/ip', '-n', 'client', 'link', 'set', 'lo', 'up'],
+      ['/usr/sbin/ip', '-n', 'server', 'link', 'set', 'lo', 'up'],
+      ['/usr/sbin/ip', '-n', 'client', 'route', 'add', '10.99.0.0/24', 'via', '10.9.0.2', 'dev', 'eth0'],
+    ]) {
+      const res = await box.exec(argv);
+      if (res.code !== 0) throw new Error(`Setup failed (${argv.join(' ')}): ${res.stderr}`);
+    }
+
+    // Start dnsmasq and a minimal HTTP responder inside `server` via node-shell (detached).
+    const prepHttp = await box.exec([
+      '/usr/local/bin/node-shell',
+      'server',
+      '/bin/bash',
+      '-c',
+      'mkdir -p /srv/lab/server && printf "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nConnection: close\\r\\n\\r\\nhello" > /srv/lab/server/resp.http',
+    ]);
+    if (prepHttp.code !== 0) {
+      throw new Error(`HTTP fixture prep failed: ${prepHttp.stderr}`);
+    }
+
+    const startServices = await box.exec(
+      [
+        '/usr/local/bin/node-shell',
+        'server',
+        '/bin/bash',
+        '-c',
+        [
+          '/usr/sbin/dnsmasq --keep-in-foreground --user=root --pid-file= --bind-interfaces --no-resolv --no-hosts --port=53 --listen-address=10.9.0.2 --address=/web.lab.test/10.9.0.2 &',
+          '/usr/bin/socat TCP-LISTEN:8080,bind=10.9.0.2,fork,reuseaddr SYSTEM:"cat /srv/lab/server/resp.http" &',
+        ].join('\n'),
+      ],
+      ['-d'],
+    );
+    if (startServices.code !== 0) {
+      throw new Error(`Service start failed: ${startServices.stderr}`);
+    }
+  });
+
+  afterAll(async () => {
+    if (box) await box.remove();
+  });
+
+  it('evaluates all five check types against a real two-node sandbox', async () => {
+    const runner = createDockerNodeRunner(box.name);
+    const checks = [
+      CheckSchema.parse({
+        id: 'exec-ip',
+        description: 'client has 10.9.0.1',
+        type: 'exec-output',
+        node: 'client',
+        argv: ['/usr/sbin/ip', '-4', '-o', 'addr', 'show', 'dev', 'eth0'],
+        contains: '10.9.0.1/24',
+        retryMs: 0,
+      }),
+      CheckSchema.parse({
+        id: 'icmp-ok',
+        description: 'client pings server',
+        type: 'reachable',
+        from: 'client',
+        to: '10.9.0.2',
+        proto: 'icmp',
+        expect: 'reachable',
+        retryMs: 0,
+      }),
+      CheckSchema.parse({
+        id: 'tcp-refused',
+        description: 'closed port 8099 is refused',
+        type: 'reachable',
+        from: 'client',
+        to: '10.9.0.2',
+        proto: 'tcp',
+        port: 8099,
+        expect: 'refused',
+        retryMs: 0,
+      }),
+      CheckSchema.parse({
+        id: 'dns-ok',
+        description: 'dnsmasq resolves web.lab.test',
+        type: 'dns-answer',
+        from: 'client',
+        name: 'web.lab.test',
+        rtype: 'A',
+        server: '10.9.0.2',
+        expect: ['10.9.0.2'],
+        retryMs: 3000,
+      }),
+      CheckSchema.parse({
+        id: 'http-ok',
+        description: 'http server returns 200 hello',
+        type: 'http',
+        from: 'client',
+        url: 'http://10.9.0.2:8080/',
+        status: 200,
+        bodyContains: 'hello',
+        retryMs: 3000,
+      }),
+      CheckSchema.parse({
+        id: 'route-ok',
+        description: 'route to 10.99.0.5 via 10.9.0.2 dev eth0',
+        type: 'route-via',
+        from: 'client',
+        to: '10.99.0.5',
+        via: '10.9.0.2',
+        dev: 'eth0',
+        retryMs: 0,
+      }),
+    ];
+
+    const res = await evaluateChecks(checks, runner);
+    expect(res.checks.map((c) => [c.id, c.passed, c.message])).toEqual([
+      ['exec-ip', true, expect.any(String)],
+      ['icmp-ok', true, expect.any(String)],
+      ['tcp-refused', true, expect.any(String)],
+      ['dns-ok', true, expect.any(String)],
+      ['http-ok', true, expect.any(String)],
+      ['route-ok', true, expect.any(String)],
+    ]);
+    expect(res.allPassed).toBe(true);
+  });
+});
