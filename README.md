@@ -4,7 +4,7 @@
 
 ## Trạng thái
 
-Chưa có mã. Đã duyệt thiết kế (`docs/specs/2026-12-15-net-dojo-design.md`). Bước tiếp theo là viết PRD. Tiến độ ở `docs/STATUS.md`.
+Chưa có mã. Đã duyệt thiết kế (`docs/specs/2026-12-15-net-dojo-design.md`) và PRD (`docs/PRD.md`). Kiến trúc (`docs/ARCHITECTURE.md`) đang chờ duyệt. Tiến độ ở `docs/STATUS.md`.
 
 ## Lộ trình học (dự kiến)
 

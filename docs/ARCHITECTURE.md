@@ -1,8 +1,13 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v2    Updated: 2026-12-15 21:40 +0700
-Status: draft    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
+Doc: NETDOJO-ARC-001    Version: v4    Updated: 2026-12-15 23:37 +0700
+Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
+Approved by: người dùng, 2026-12-15 (v4)
 
 v2: sửa ba lỗi chặn và các follow-up của review bảo mật vòng 1 (`livrables/reviews/2026-12-15-architecture-security-r1.md`).
+
+v3: người dùng chấp nhận D8 và cách sửa N1 của review vòng 2 (`livrables/reviews/2026-12-15-architecture-security-r2.md`) ngày 2026-12-15. node-shell dùng `nsenter`, bỏ `/etc/netns`, dịch vụ lab chạy qua node-shell (D11, spike S1b).
+
+v4: review bảo mật vòng 3 PASS (`livrables/reviews/2026-12-15-architecture-security-r3.md`); áp dụng các follow-up: sysctl và file lab đi qua node-shell, cấm tên node `sw-`, ghi chú `/sys`, thêm probe cho phase 4.
 
 Căn cứ: PRD NETDOJO-PRD-001 v2 (đã duyệt), design NETDOJO-DES-001 v1.0, báo cáo spike `livrables/reports/2026-12-15-spikes-s1-s3.md`, mã Kube Dojo (`context/kube-dojo-reuse.md`). Tài liệu này trả lời cách đáp ứng PRD, không nhắc lại PRD.
 
@@ -45,18 +50,26 @@ Trình duyệt ── HTTP/WS ──> web (Vite dev 127.0.0.1:5273; bản build 
 ### Sandbox mạng (theo spike S1, người dùng chọn phương án 1 ngày 2026-12-15)
 
 - Container chạy `--cap-add NET_ADMIN --cap-add SYS_ADMIN --security-opt apparmor=unconfined`, mạng Docker riêng `net-dojo-net` tạo với `--internal` (không có đường ra Internet; host vẫn tới được IP container để proxy terminal), không có `--network host`, không có Docker socket.
-- **Rootfs chỉ đọc (D9)**: `--read-only`, cộng tmpfs `noexec,nosuid,nodev` cho `/tmp`, `/run`, `/var`, `/root`, `/home`, `/etc/netns` và `/srv/lab`. File cấu hình mà lab cho sửa (nginx, dnsmasq, haproxy, WireGuard, nftables) nằm ở `/srv/lab/<node>/`; dịch vụ được chạy với cờ trỏ tới đó (ví dụ `nginx -c /srv/lab/web/nginx.conf`). Người học không ghi được `/usr`, `/bin`, `/sbin`, `/lib`, `/etc/ld.so.preload`. Vì vậy không đánh tráo được binary mà API chạy với đủ quyền, và không làm Check pass giả. Thêm vào đó, API luôn gọi binary bằng đường dẫn tuyệt đối (`/usr/sbin/ip`, `/usr/sbin/nft`, ...). `ponytail: tập path tmpfs có thể thiếu cho một số dịch vụ; lab nào cần thêm thì thêm vào danh sách này, không bỏ --read-only.`
+- **Rootfs chỉ đọc (D9)**: `--read-only`, cộng tmpfs `noexec,nosuid,nodev` cho `/tmp`, `/run`, `/var`, `/root`, `/home` và `/srv/lab`. Image không có thư mục `/etc/netns`, và vì rootfs chỉ đọc nên không ai tạo được nó (D11). File cấu hình mà lab cho sửa (nginx, dnsmasq, haproxy, WireGuard, nftables) nằm ở `/srv/lab/<node>/`; dịch vụ được chạy với cờ trỏ tới đó (ví dụ `nginx -c /srv/lab/web/nginx.conf`). Người học không ghi được `/usr`, `/bin`, `/sbin`, `/lib`, `/etc/ld.so.preload`. Vì vậy không đánh tráo được binary mà API chạy với đủ quyền, và không làm Check pass giả. Thêm vào đó, API luôn gọi binary bằng đường dẫn tuyệt đối (`/usr/sbin/ip`, `/usr/sbin/nft`, ...). `ponytail: tập path tmpfs có thể thiếu cho một số dịch vụ; lab nào cần thêm thì thêm vào danh sách này, không bỏ --read-only.`
 - Bridge dùng chung giữa nhiều node nằm trong một namespace ẩn `sw-<tên>`, không bao giờ nằm trong namespace gốc của container. Veth được tạo thẳng vào namespace đích (`ip link add ... netns <node> peer ... netns <node2>`). Tên `eth0`, `lo` và mọi tên có sẵn ở namespace gốc của container bị loader cấm làm tên bridge (D10).
-- Setup của lab do API chạy bằng `docker exec net-dojo-sandbox <argv>`, giữ đủ quyền: `ip netns add`, veth, bridge, `ip -n`, nft, sysctl. Mỗi node mới được đặt rõ `net.ipv4.ip_forward=0` (kernel 7.0 để mặc định 1).
+- Setup của lab do API chạy bằng `docker exec net-dojo-sandbox <argv>`, giữ đủ quyền: `ip netns add`, veth, bridge, `ip -n <node>`, `nsenter --net=/run/netns/<node> <argv>`, nft. API không bao giờ dùng `ip netns exec`, vì lệnh đó bind file trong `/etc/netns/<node>/` đè lên `/etc` trước khi chạy chương trình (review vòng 2, N1). `ip -n` cũng gọi cùng hàm bind đó, nhưng `/etc/netns` không tồn tại nên không có gì để bind. Mỗi node mới được đặt rõ `net.ipv4.ip_forward=0` (kernel 7.0 để mặc định 1).
+- Bước setup đổi sysctl của node chạy qua `node-shell <node> sysctl -w ...`, vì `/proc/sys` trong container là chỉ đọc và chỉ node-shell bind `/proc/sys/net` rw (review vòng 3, follow-up 1). File lab mà API ghi vào `/srv/lab/<node>/` cũng ghi qua node-shell, để symlink người học đặt sẵn chỉ dẫn tới chỗ người học vốn ghi được.
+- Dịch vụ dùng cấu hình ở `/srv/lab/<node>/` (nginx, dnsmasq, haproxy, `wg-quick`, ...) luôn được khởi động qua `node-shell <node> <argv>`, tức là đã bỏ cap. Cấu hình do người học viết có thể chạy lệnh (`PostUp` của `wg-quick`, `external-check` của haproxy); lệnh đó chỉ có quyền của chính người học (review vòng 2, F-c).
 - Shell của node (terminal và check `exec-output` trên node) dùng một wrapper cố định trong image, `/usr/local/bin/node-shell <node> [argv...]`:
-  1. `ip netns exec <node>`;
-  2. bind lại `/proc/sys/net` thành rw;
-  3. `capsh --drop=cap_sys_admin,cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod`;
-  4. chạy bash hoặc argv.
+  1. kiểm tên node theo regex và kiểm `/run/netns/<node>` tồn tại;
+  2. `unshare --mount --propagation private`, rồi `nsenter --net=/run/netns/<node>`;
+  3. bind lại `/proc/sys/net` thành rw;
+  4. nếu `/srv/lab/<node>/resolv.conf` là file thường (không phải symlink) thì bind nó lên `/etc/resolv.conf`. Đây là file duy nhất trong `/etc` được thay theo node;
+  5. `capsh --drop=cap_sys_admin,cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod`;
+  6. chạy bash hoặc argv.
 
-  Wrapper tự kiểm tên node theo regex trước bước 1, và đóng mọi fd lớn hơn 2 trước khi exec, để shell không giữ socket của ttyd.
+  Từ bước 1 đến bước 5 chỉ chạy binary trong rootfs chỉ đọc, gọi bằng đường dẫn tuyệt đối, và không đọc file nào người học ghi được ngoài nguồn bind ở bước 4. Wrapper đóng mọi fd lớn hơn 2 trước khi exec, để shell không giữ socket của ttyd.
 
-  Lab có `learner.sysAdmin: true` (chỉ module 2, phần tự tạo namespace) bỏ qua bước 3. Trang LabDetail hiện ghi chú về việc này.
+  `nsenter` không mount lại `/sys`, nên trong node `/sys/class/net` vẫn là của namespace gốc của container. Bài giảng và check dùng `ip`, không đọc `/sys/class/net`; phase 4 kiểm điều này.
+
+  Shell đã bỏ `SYS_ADMIN` không vào được node khác (`ip netns exec`, `nsenter` đều cần cap này). Muốn sang node khác thì dùng thanh chọn node. Bài giảng phải nói điều này.
+
+  Lab có `learner.sysAdmin: true` (chỉ module 2, phần tự tạo namespace) bỏ qua bước 5. Trang LabDetail hiện ghi chú về việc này.
 - Reset: `docker rm -f net-dojo-sandbox`, tạo lại, dựng lại topology. Thi thử: một sandbox, 8 sự cố với tiền tố `i1-`…`i8-`, mỗi sự cố dùng một dải 10.x riêng.
 
 ### Terminal
@@ -67,7 +80,7 @@ Giữ giao thức WS của Kube Dojo (`apps/api/src/terminal/PROTOCOL.md` bên �
 - Thanh chọn node mở phiên mới cho node khác. Tối đa 4 phiên mỗi lúc.
 - Module 11: ttyd trong `net-dojo-dind`, shell `sh`. Image `docker:29-dind` không có ttyd; lúc tạo dind, API chép bản ttyd tĩnh đã ghim sha256 (`.data/bin/`) vào container bằng `docker cp`. Bản phát hành `ttyd.x86_64` là binary tĩnh; phase 4 kiểm nó chạy được trên Alpine.
 - Module 12: ttyd trong workstation như Kube Dojo.
-- Node kind **không có shell tương tác** qua app. Thanh chọn node mở bảng chỉ đọc, API chạy một trong các argv cố định trên node: `nft list ruleset`, `iptables-save`, `ip -j route`, `conntrack -L`. Lý do: node kind là container privileged; shell vào đó cho quyền root gần như trên host. Người học vẫn có thể tự vào node bằng `kubectl debug node/...` hoặc Pod privileged, vì kubeconfig là cluster-admin. Đây là rủi ro cùng loại với dind và được ghi ở D8.
+- Node kind **không có shell tương tác** qua app. Thanh chọn node mở bảng chỉ đọc, API chạy một trong các argv cố định trên node: `nft list ruleset`, `iptables-save`, `ip -j route`, `conntrack -L`. Lý do: node kind là container privileged; shell vào đó cho quyền root gần như trên host. Người học vẫn có thể tự vào node bằng `kubectl debug node/...` hoặc Pod privileged, vì kubeconfig là cluster-admin. Đây là rủi ro cùng loại với dind; người dùng chấp nhận ở D8.
 
 ### Reset của dind
 
@@ -116,7 +129,7 @@ topology:               # chỉ cho env: sandbox
   addresses: { client:eth0: 10.10.1.10/24, router:eth0: 10.10.1.1/24 }
   routes: { client: ["default via 10.10.1.1"] }
 setup:
-  steps: [ { node: router, argv: [sysctl, -w, net.ipv4.ip_forward=0] } ]
+  steps: [ { node: router, argv: [sysctl, -w, net.ipv4.ip_forward=0] } ]   # chạy qua node-shell router
 checks:
   - { id: c1, type: reachable, from: client, to: 10.10.2.20, proto: tcp, port: 80, expect: open, timeoutMs: 3000, retryMs: 10000 }
   - { id: c2, type: route-via, from: client, to: 10.10.2.20, via: 10.10.1.1 }
@@ -125,7 +138,7 @@ checks:
   - { id: c5, type: exec-output, node: router, argv: [nft, -j, list, ruleset], contains: "..." }
 ```
 
-Tên node, interface và bridge theo regex `^[a-z][a-z0-9-]{0,14}$`. Tên interface tối đa 15 ký tự theo giới hạn của Linux. Loader từ chối loại check lạ, node không có trong topology, và dải địa chỉ ngoài `10.0.0.0/8` hoặc các dải tài liệu (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32).
+Tên node, interface và bridge theo regex `^[a-z][a-z0-9-]{0,14}$`. Tên node không được bắt đầu bằng `sw-` (dành cho namespace bridge ẩn, D10). Tên interface tối đa 15 ký tự theo giới hạn của Linux. Loader từ chối loại check lạ, node không có trong topology, và dải địa chỉ ngoài `10.0.0.0/8` hoặc các dải tài liệu (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32).
 
 ## Contracts
 
@@ -181,13 +194,15 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
   | Shell người học sửa kernel host | Bỏ `SYS_ADMIN` và các cap nguy hiểm; chỉ mở rw `/proc/sys/net` |
   | Lab `learner.sysAdmin` | Rủi ro đã được người dùng chấp nhận 2026-12-15 |
   | Người học đánh tráo binary mà API chạy với đủ quyền | Rootfs chỉ đọc, tmpfs `noexec`, API gọi binary bằng đường dẫn tuyệt đối (D9) |
-  | dind privileged; node kind privileged; `kubectl debug node` | Rủi ro cùng loại; dind đã chấp nhận, node kind chờ người dùng chấp nhận (D8) |
+  | Người học cài file vào `/etc/netns/<node>/` để chương trình chạy với đủ quyền nạp (ví dụ `ld.so.cache` trỏ tới libc giả) | Không có `/etc/netns`; không dùng `ip netns exec`; node-shell dùng `nsenter` và chỉ bind `resolv.conf` (D11) |
+  | Cấu hình dịch vụ do người học viết chạy lệnh với đủ quyền | Dịch vụ lab chỉ khởi động qua node-shell (D11) |
+  | dind privileged; node kind privileged; `kubectl debug node` | Rủi ro cùng loại, người dùng chấp nhận 2026-12-15 (D8) |
   | Workstation thấy cluster khác (dùng chung network `kind`) | Network riêng `net-dojo-kind` (D7) |
   | Xóa nhầm tài nguyên không thuộc app | Chỉ xóa theo tên `net-dojo-*` chính xác do app sinh; test với container mồi |
   | Chuỗi cung ứng | Image ghim digest, binary ghim sha256 |
   | Shell vào node kind qua app | Không có; chỉ có view với argv cố định |
   | Vite dev server bị DNS rebinding | `server.host: 127.0.0.1`, `allowedHosts` chỉ loopback; bản build do API phục vụ, có guard |
-  | Sandbox có thêm cap mặc định của Docker | Phase 4 thử `--cap-drop ALL` + cap cần thiết + `no-new-privileges`; kèm test `unshare -Urm` trong node-shell không ghi được sysctl host |
+  | Sandbox có thêm cap mặc định của Docker | Phase 4 thử `--cap-drop ALL` + cap cần thiết + `no-new-privileges`; kèm test `unshare -Urm` trong node-shell không ghi được sysctl host (S1b đạt `unshare -Urm` với cap mặc định cộng thêm; `--cap-drop ALL` + `no-new-privileges` chưa kiểm) |
 
 - **Performance**:
   - Start lab dưới 10 giây (AC2): sandbox tạo từ image có sẵn, topology dựng bằng một lượt `ip -batch` cho mỗi node, đo trong test tích hợp.
@@ -212,7 +227,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 | AC9, AC10, AC11 | `labs/loader`, `labs/evaluator` (5 loại mạng và `resource`), `packages/shared` schema |
 | AC12, AC13 | Harness lab (tests/int), lệnh `curriculum:coverage` |
 | AC14, AC15 | `labs/**/lesson.md`, agent `lab-content-reviewer` |
-| AC16, AC17 | `terminal` (ttyd, proxy WS), `node-shell` |
+| AC16, AC17 | `terminal` (ttyd, proxy WS), `node-shell`; test tích hợp lặp lại các probe của S1b (bỏ cap, sysctl host, mount, `unshare -Urm`, không tạo được `/etc/netns`, rootfs chỉ đọc, dịch vụ lab chạy không có `SYS_ADMIN`; thêm theo review vòng 3: `unshare -Urmpf` rồi `mount -t proc`, đọc `/proc/<pid>/environ` và ghi `/proc/<pid>/mem` của ttyd, đổi `resolv.conf` thành symlink giữa lúc kiểm và lúc bind, symlink đặt sẵn trong `/srv/lab`, shell node A mở `/run/netns/<B>`) |
 | AC18, AC19 | `GET /api/labs/:id/topology`, trang Topology |
 | AC20–AC24 | `exam` (tiền tố `i1-`…`i8-`), trang Exam và Result |
 | AC25 | `env/dind`, volume cache |
@@ -231,6 +246,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-15 — D5: Image cho lab module 12 nạp offline bằng `docker save --platform linux/amd64 <img> | docker exec -i <node> ctr -n k8s.io images import -`. `ponytail: chưa kiểm trên Docker 29 (kind load đã lỗi ở S3); nếu cách này cũng lỗi thì module 12 cần mạng lúc tạo cluster, và AC7 ghi ngoại lệ cho module 12` — loại: `kind load docker-image` (lỗi ở S3).
 - 2026-12-15 — D6: Mốc chép Kube Dojo là commit `ce7085b` (2026-12-15 20:56). Cây làm việc lúc chọn chỉ còn một dòng `.playwright-mcp/*` trong `.gitignore`, không ảnh hưởng mã (PRD Q4).
 - 2026-12-15 — D7: Network Docker riêng `net-dojo-kind` cho kind và workstation, qua `KIND_EXPERIMENTAL_DOCKER_NETWORK` — tách khỏi network `kind` của Kube Dojo, để app không tạo network ngoài tên `net-dojo-*` (review vòng 1, B1) — loại: dùng chung `kind` như Kube Dojo.
-- 2026-12-15 — D8: **Chờ người dùng.** Node kind bắt buộc chạy privileged (kind yêu cầu). Đề xuất sửa PRD AC6 thành "chỉ `net-dojo-dind` và các node `net-dojo-k8s-*` do kind tạo được chạy privileged", và chấp nhận rủi ro cùng loại: `kubectl debug node` cho root trên node (review vòng 1, B2 và F3) — loại: bỏ module 12 (mất đích cuối của lộ trình).
+- 2026-12-15 — D8: Người dùng chấp nhận ngày 2026-12-15. Node kind bắt buộc chạy privileged (kind yêu cầu). PRD AC6 (v3) sửa thành "chỉ `net-dojo-dind` và các node `net-dojo-k8s-*` do kind tạo được chạy privileged", và rủi ro cùng loại được chấp nhận: `kubectl debug node` cho root trên node (review vòng 1, B2 và F3) — loại: bỏ module 12 (mất đích cuối của lộ trình).
 - 2026-12-15 — D9: Sandbox chạy rootfs chỉ đọc, tmpfs `noexec` cho các path ghi được, cấu hình lab ở `/srv/lab/<node>/`, API gọi binary bằng đường dẫn tuyệt đối — để shell đã bỏ `SYS_ADMIN` không đánh tráo được binary mà API chạy với đủ quyền (review vòng 1, B3) — loại: chỉ dùng đường dẫn tuyệt đối (người học vẫn ghi đè được chính file đó).
 - 2026-12-15 — D10: Bridge dùng chung nằm trong namespace ẩn `sw-<tên>`; tên interface của namespace gốc bị cấm (review vòng 1, F9).
+- 2026-12-15 — D11: node-shell vào node bằng `unshare --mount` + `nsenter --net`, không dùng `ip netns exec`; image không có `/etc/netns`; chỉ `resolv.conf` được bind theo node; dịch vụ lab khởi động qua node-shell. Người dùng đồng ý ngày 2026-12-15; spike S1b đạt (`livrables/reports/2026-12-15-spikes-s1-s3.md`) — vì `ip netns exec` nạp file người học ghi được vào `/etc` trước khi bỏ cap (review vòng 2, N1) — loại: giữ `ip netns exec` và chặn ghi `/etc/netns` bằng quyền file (người học là root).

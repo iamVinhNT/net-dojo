@@ -8,6 +8,7 @@ Net Dojo map. Rules for agents are in `AGENTS.md`; this file only says what is w
 AGENTS.md  CLAUDE.md  GEMINI.md   Rules for every agent; CLAUDE.md and GEMINI.md only import AGENTS.md
 MAP.md                    This file
 README.md                 For humans (Vietnamese)
+PRODUCT.md                Product context for UI work (impeccable); source of truth for users, purpose, language
 CHANGELOG.md              Summary of changes ([Unreleased])
 change-log/               Detail per change: YYYY-MM-DD-HHmm-<slug>.md; README.md holds the template
 WORKTREE.md               Rules for parallel agents
@@ -64,6 +65,7 @@ DESIGN.md                 Phase 2-3: brand design system copied from Kube Dojo
 | Review sandbox, exec, terminal or container lifecycle | agent `sandbox-isolation-reviewer` |
 | Review a lesson or lab | agent `lab-content-reviewer` |
 | Do a feature or fix a bug | `.agents/workflows/feature.md`, `.agents/workflows/bugfix.md` |
+| Design or change UI | `PRODUCT.md`, then the `impeccable` skill |
 | Run several agents at once | `WORKTREE.md` |
 | Save a draft or review report | `livrables/README.md` |
 | Record a change | `change-log/README.md` |

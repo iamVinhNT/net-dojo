@@ -4,7 +4,7 @@ Net Dojo: a local web app where one person learns networking from zero up to Dev
 
 Priorities in order: never touch the host network or any resource the app did not create; grading is correct (passes only when the work is done); lesson content is correct and current; speed.
 
-Status: phase 0 done (design approved 2026-12-15), next is phase 1 (PRD). No product code yet. Approved design: `docs/specs/2026-12-15-net-dojo-design.md`. Progress and pending approvals: `docs/STATUS.md`. Read `MAP.md` first.
+Status: design and PRD approved; architecture v4 approved 2026-12-15; next is phase 3 (skeleton from Kube Dojo `ce7085b`). No product code yet. Approved design: `docs/specs/2026-12-15-net-dojo-design.md`. Progress and pending approvals: `docs/STATUS.md`. Read `MAP.md` first.
 
 ## Commands
 
@@ -24,8 +24,9 @@ These bind all code written here. Violating one is a safety or correctness bug. 
 - The network sandbox never runs with `--network host`, never mounts the Docker socket, mounts no host directory, and runs `--read-only` with `noexec` tmpfs for writable paths (D9). The API calls sandbox binaries by absolute path.
 - Kind and the workstation use the Docker network `net-dojo-kind` (`KIND_EXPERIMENTAL_DOCKER_NETWORK`), never the shared `kind` network (D7). Every kind and kubectl call uses `--kubeconfig .data/kubeconfig`; `~/.kube/config` is never read or written.
 - Cleanup inside dind runs only as `docker exec net-dojo-dind docker ...`. The host runner never calls `prune` and deletes only exact `net-dojo-*` names.
-- Only the `net-dojo-dind` container may run `--privileged`. The network sandbox runs with exactly `NET_ADMIN`, `SYS_ADMIN` and `apparmor=unconfined` (decision D1 in `docs/ARCHITECTURE.md`).
+- Only `net-dojo-dind` and the kind-created `net-dojo-k8s-*` nodes may run privileged (D8). The network sandbox runs with exactly `NET_ADMIN`, `SYS_ADMIN` and `apparmor=unconfined` (decision D1 in `docs/ARCHITECTURE.md`).
 - Learner shells and node checks enter a node only through `node-shell`: it drops `SYS_ADMIN` and other dangerous capabilities and makes only `/proc/sys/net` writable. Only labs with `learner.sysAdmin: true` (module 2) skip the drop. Never remount all of `/proc/sys` rw.
+- Never use `ip netns exec` and never create `/etc/netns`: it binds learner-writable files over `/etc` before caps drop (D11). Enter a node with `nsenter --net=/run/netns/<node>` or `ip -n`. Start lab services, set node sysctls and write files under `/srv/lab/<node>/` only through `node-shell` (`/proc/sys` is read-only in the container). Node names never start with `sw-`.
 - Kind nodes get no interactive shell, only fixed read-only views.
 - Host processes are started only with `execFile` and an argv array. No shell strings on the host. Commands from lab files run only inside the sandbox, dind or kind, never on the host.
 - Terminal and checks enter containers through `docker exec` called by the API. The learner never gets the Docker socket.

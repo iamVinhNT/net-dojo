@@ -1,6 +1,6 @@
 # PRD: Net Dojo
-Doc: NETDOJO-PRD-001    Version: v2    Updated: 2026-12-15 21:10 +0700
-Status: approved    Type: spec    Owner: Claude (Lead), người dùng duyệt    Approved by: người dùng, 2026-12-15 (v1 không sửa; v2 chỉ đổi header)
+Doc: NETDOJO-PRD-001    Version: v3    Updated: 2026-12-15 23:31 +0700
+Status: approved    Type: spec    Owner: Claude (Lead), người dùng duyệt    Approved by: người dùng, 2026-12-15 (v1 không sửa; v2 chỉ đổi header; v3 sửa AC6 theo D8, người dùng đồng ý 2026-12-15)
 
 Căn cứ: design đã duyệt `docs/specs/2026-12-15-net-dojo-design.md` (NETDOJO-DES-001 v1.0). Các giả định 1–7 và phạm vi MVP (a) được người dùng chấp nhận ngày 2026-12-15.
 
@@ -38,7 +38,7 @@ Sandbox và an toàn
 - AC3: Reset xóa và tạo lại sandbox, đưa lab về trạng thái đầu. Sau Reset, Check trả đúng kết quả như lúc vừa Start. — verify: harness lab: áp lời giải, Reset, Check phải fail đúng như trước khi làm.
 - AC4: Sau khi Start, làm, Check, Reset và Delete một lab, route, rule nftables/iptables, `resolv.conf` và danh sách interface của host không đổi, trừ bridge và rule Docker dành cho container của app. — verify: test tích hợp chụp `ip -j route`, `ip -j link`, `nft -j list ruleset` của host trước và sau, so sánh sau khi lọc phần của Docker cho `net-dojo-*`.
 - AC5: App chỉ tạo và xóa container, volume, network và cluster tên `net-dojo-*`. Một container mồi `kube-dojo-decoy` và một container không tên tiền tố vẫn còn sau toàn bộ test. — verify: test tích hợp có container mồi.
-- AC6: Container sandbox không chạy `--network host`, không mount Docker socket, không mount thư mục host nào ngoài volume nháp, và chỉ có tập capability đã chốt ở spike S1. Chỉ `net-dojo-dind` chạy `--privileged`. — verify: test đọc `docker inspect` của từng container app tạo.
+- AC6: Container sandbox chạy `--read-only` với đúng danh sách tmpfs trong `docs/ARCHITECTURE.md`, không chạy `--network host`, không mount Docker socket, không mount thư mục host nào, và chỉ có tập capability đã chốt ở spike S1 (D1). Chỉ `net-dojo-dind` và các node `net-dojo-k8s-*` do kind tạo được chạy privileged (D8). Workstation chỉ mount `.data/kubeconfig`, ở chế độ chỉ đọc. — verify: test đọc `docker inspect` của từng container app tạo (`ReadonlyRootfs`, `Tmpfs`, `CapAdd`, `Privileged`, `Mounts`, `NetworkMode`).
 - AC7: Lab chạy được khi máy không có Internet, sau lần tải image đầu. — verify: test tích hợp chạy harness mọi lab với sandbox không có route ra ngoài.
 - AC8: Khi Docker không chạy, user không có quyền Docker, hoặc host dùng cgroup v1, trang Sandbox báo rõ lỗi gì và cách khắc phục. Không có thao tác nào khác được thực hiện. — verify: test API với runner Docker giả cho từng lỗi.
 
@@ -95,7 +95,7 @@ Giao diện, tiến độ và chạy song song
 ## Open questions
 
 - Q1 — Repo gốc, tác giả và thông báo giấy phép của giáo trình nguồn. Chủ: người dùng. Mặc định: chưa có thì viết mới, không chép văn bản nguồn. Chặn: AC15 (không chặn MVP).
-- Q2 — Tập capability của sandbox (spike S1). Chủ: Lead làm spike, người dùng duyệt. Mặc định: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN` nếu spike cho thấy cần. Chặn: AC6 và giai đoạn A.
+- Q2 — Đã chốt 2026-12-15: `NET_ADMIN` + `SYS_ADMIN` + AppArmor unconfined, shell người học bỏ `SYS_ADMIN` (ARCHITECTURE D1, D11).
 - Q3 — dind trên Docker 29 (S2) và kube-proxy nftables trên kind (S3). Chủ: Lead. Mặc định: nếu S3 không đạt thì dạy iptables mode và ghi nftables là kiến thức đọc thêm. Chặn: giai đoạn C.
-- Q4 — Mốc commit Kube Dojo để chép. Chủ: người dùng commit bên Kube Dojo. Mặc định: không chép từ cây làm việc còn thay đổi chưa commit. Chặn: phase 3 (skeleton).
+- Q4 — Đã chốt 2026-12-15: commit `ce7085b` (ARCHITECTURE D6).
 - Q5 — Cổng cụ thể. Chủ: Lead ở phase 2. Mặc định: API 4100, web 5273. Chặn: không chặn.

@@ -1,11 +1,11 @@
 # Net Dojo: thiết kế
 
 Doc: NETDOJO-DES-001
-Version: 1.0
-Updated: 2026-12-15 20:58 +0700
+Version: 1.1
+Updated: 2026-12-15 23:58 +0700
 Status: approved    Type: design
 Approved by: người dùng, 2026-12-15 (duyệt v0.2 không sửa; 1.0 chỉ đổi phần đầu)
-Lịch sử: 0.1 bản đầu (20:45); 0.2 thêm quyết định sau builder check, đánh dấu "Claude quyết"; 1.0 duyệt.
+Lịch sử: 0.1 bản đầu (20:45); 0.2 thêm quyết định sau builder check, đánh dấu "Claude quyết"; 1.0 duyệt; 1.1 thêm đính chính mục 7.2 theo D8 và D11 (người dùng đồng ý 2026-12-15).
 Owner: người dùng (người học duy nhất) · Tác giả: Claude (Opus 5.5)
 Căn cứ: trao đổi ngày 2026-12-15; mã và tài liệu `~/DEV/kube-dojo` (README, PRODUCT.md, DESIGN.md, AGENTS.md, `labs/networking/`); giáo trình nguồn `~/Downloads/a-to-z-of-networking source code/a-to-z-of-networking-main` (11 module, MIT).
 
@@ -117,6 +117,7 @@ Phần bỏ:
 - Không phụ thuộc Internet (Claude quyết): sau lần tải image đầu tiên, mọi lab và check chạy offline. Thứ gì "bên ngoài" đều được mô phỏng trong topology: root DNS và authoritative DNS cục bộ cho bài DNS, "Internet" giả cho bài NAT và cloud, registry cục bộ cho dind. Mục đích là chấm điểm ổn định, không phụ thuộc mạng thật. Sandbox không có đường ra Internet thật trong lúc làm lab.
 - Không trùng địa chỉ với mạng thật: topology dùng dải địa chỉ dành cho tài liệu và thử nghiệm (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) cho "Internet" giả, và một dải 10.x riêng cho mạng nội bộ, tránh trùng với LAN hay VPN của máy host.
 - Terminal của người học mở shell root bên trong sandbox. Thanh chọn node cho phép vào shell của từng node (`ip netns exec <node> bash`).
+  Đính chính 2026-12-15: không dùng `ip netns exec`; shell vào node qua `node-shell` (`unshare --mount` + `nsenter --net`), theo `docs/ARCHITECTURE.md` D11. Ngoài dind, các node kind `net-dojo-k8s-*` cũng chạy privileged (D8), nên câu "ngoại lệ duy nhất" ở mục 7.3 không còn đúng.
 
 ### 7.3 Sandbox cho module Docker và Kubernetes
 
