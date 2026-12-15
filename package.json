@@ -19,7 +19,8 @@
     "typecheck": "npm run typecheck --workspaces && tsc -p tests/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:int": "vitest run --config tests/int/vitest.int.config.ts"
+    "test:int": "vitest run --config tests/int/vitest.int.config.ts",
+    "sandbox:build": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/sandbox-build.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -99,7 +99,7 @@ components:
 
 # Design System: Net Dojo
 
-Version 1 · 2026-12-15 (+07) · Copied from Kube Dojo `DESIGN.md` v14 at commit `ce7085b` (D6): tokens, colours, type, elevation, shapes and rules of the brand "Bạch Kim Hoàng Thổ". Layout, components and the brand mark are not copied: they described Kube Dojo screens. Net Dojo defines them with `impeccable` when its screens land (phase 4). `apps/web/src/index.css` holds the same tokens.
+Version 2 · 2026-12-16 (+07) · Layout, components and the Net Dojo brand mark for stage A (Environment, Labs, lab page, Terminal, Topology, Path), shaped with `impeccable` (plan `docs/plans/2026-12-16-phase4-stage-a.md` Task 10). User decisions 2026-12-16: brand mark of three linked nodes tied with a belt; Topology as a tab beside Terminal on the lab page; lab toolbar buttons carry icon and text. Approved by the user 2026-12-16. Earlier: v1 2026-12-15 (+07) · Copied from Kube Dojo `DESIGN.md` v14 at commit `ce7085b` (D6): tokens, colours, type, elevation, shapes and rules of the brand "Bạch Kim Hoàng Thổ". `apps/web/src/index.css` holds the same tokens.
 
 ## Colors
 
@@ -158,6 +158,22 @@ App density stays compact (14 px UI, 12 px floor, no uppercase eyebrow labels):
 
 **The 12 px Floor Rule.** No `text-[10px]` or `text-[11px]` in pages or components.
 
+## Layout
+
+The app is an Operate surface: one learner keeps it open beside the work. Structure comes from Kube Dojo `ce7085b` (same shadcn `Sidebar`/`Sheet` shell, `PageHeader`, padding); only what differs is written here.
+
+- **App shell.** From 1024 px no header: a full-height sidebar, 224 px (64 px collapsed, Zustand `sidebarCollapsed`), with the brand row (56 px), navigation and a footer. Below 1024 px a sticky 48 px top bar (menu, brand, environment state) and the `Sheet` drawer (focus on Close when opened, focus trapped, Escape closes and returns focus to the menu button).
+- **Sidebar footer: environment state** instead of Kube Dojo's cluster version. One row: a state dot and "Sandbox · Running" (links to `/environment`), then the theme toggle and the collapse toggle. Dot: `success` Running, `warning` Starting, Resetting or Deleting, `danger` Failed or API not answering, `muted-foreground` Not created or Checking. The words always sit next to the dot (collapsed: tooltip, also on keyboard focus); accessible name "Sandbox · Running". The shell reads the environment query every 15 s while the tab is visible.
+- **Navigation (stage A)**, lucide icons: Environment (`Server`), Labs (`FlaskConical`), Terminal (`SquareTerminal`), Topology (`Network`), Path (`Route`). Only built pages are listed; Exam joins at stage D.
+- **Content.** Full width beside the sidebar, 16 px side padding, 24 px top and bottom from 640 px, sections 24 px apart, one `PageHeader` (title, one-line description, actions) per page. The window scrolls, except the lab page from 1024 px.
+- **Environment** (`/environment`). One column. First the environment checks panel (`GET /api/preflight`): one row per check with an icon and its sentence; failures and warnings open by default, passes folded into "n checks passed". Then one card per environment. Stage A has only the network sandbox card: state pill, image tag (mono), started time, the lab whose topology is loaded, and actions Start, Reset, Delete. Docker-in-Docker and Kubernetes cards appear when stages B and C build them; no placeholder cards before.
+- **Labs** (`/labs`). Grouped by module ("Module 1 · Địa chỉ IP và subnet"), modules in order, labs in `order`. Filter chips (`ToggleGroup`): Kind (All, Guided, Drill, Incident) and Status (All, Not started, In progress, Passed). Cards as Kube Dojo: meta line (Lab n of N · Level 2 · Drill · 15 min), the Vietnamese title, the first objective as one muted line, and a status badge once started. The whole card is the link.
+- **Lab page** (`/labs/:id`). Below 1024 px one column: title block, toolbar in flow, lesson, then the right-column panel at 75% of the window height. From 1024 px the page is exactly the window height, two columns (equal; from 1280 px the lesson takes 5/12 up to 40rem): the left column (title block, sticky toolbar, lesson, check results, hints, history) scrolls on its own; the right column is one panel with shadcn `Tabs`: **Terminal** (default) and **Topology**. Both tab panels stay mounted (the inactive one is `hidden`), so switching never drops a shell session. The Topology tab reads the live state when it is shown and after Start, Check and Reset.
+- **Terminal** (`/terminal`). The same terminal panel as on the lab page, full page, for the lab that is started. No started lab: empty state "Start a lab to get a shell in its nodes" with "Go to Labs".
+- **Topology** (`/topology`). The same diagram as the lab tab, full page, for the started lab, with the interface and route tables below it. No started lab: empty state with "Go to Labs".
+- **Path** (`/path`). First the "Next lab" card (module, title, one objective, primary "Open lab"). Then an ordered list of the 13 modules: number (mono), title, "2 of 3 labs passed" with a thin bar (`success` fill on `muted` track, 3:1 against the card), and a status word (Not started, In progress, Done). A module with no labs yet says "Labs coming in a later release" in muted text and is not a link. No locked modules: the learner may open any lab.
+- Verified at 375 px and 1280 px in both themes; no horizontal scroll of the document or of `<main>`.
+
 ## Elevation & Depth
 
 Flat and tonal: surfaces separate by warm tonal steps (pearl, paper, sand in light; ink, graphite, dark sand in dark) and 1 px `border` hairlines. No shadow on UI controls or cards; shadow only on floating overlays (dialogs, mobile drawer, toasts, the skip link, and floating "Scroll to bottom" buttons over dark console logs).
@@ -168,6 +184,43 @@ Flat and tonal: surfaces separate by warm tonal steps (pearl, paper, sand in lig
 ## Shapes
 
 6 px base radius (`--radius: 0.375rem`): 4 px controls (`rounded-sm`/`rounded-md`: buttons, inputs, tags), 6 px cards, panels and dialogs (`rounded-lg`), 8 px large containers (`rounded-xl`), full pills (`rounded-full`) for badges. Rectangular cut-metal geometry; no blobs, waves or organic shapes.
+
+## Components
+
+### Brand mark
+- `NetDojoMark` (`apps/web/src/components/brand/NetDojoMark.tsx`, `apps/web/public/favicon.svg`): the smallest network with a router, three nodes linked in a triangle, tied across the middle with a training belt (a cousin of Kube Dojo's belted heptagon, not a copy). Geometry on a 32-unit grid: nodes are circles of radius 4.5 at (16, 6.5), (6.5, 24.5) and (25.5, 24.5); links are 2.5-unit strokes between them; the belt is a band from (9.2, 14.6) to (22.8, 18.6), corner radius 0.6, crossing both side links, with a knot of 3.6 × 6 units at the centre (x 14.2, y 13.6); no tails (they vanish on the dark ground at small sizes). Draft rendered and checked at 16, 28, 64 and 128 px in both themes on 2026-12-16. Colours via `--mark-bg` and `--mark-fg`: graphite nodes and links with an earth gold belt in light mode; gold nodes and links with a graphite belt in dark mode. A 1.5-unit `--mark-bg` outline over the belt ends keeps the shape whole on any ground.
+- The one signature mark per view. 28 px beside the Bricolage Grotesque bold "Net Dojo" wordmark at the top of the sidebar (mark alone when collapsed, 28 px in the mobile top bar). Decorative (`aria-hidden`); the link carries the name. `favicon.svg` is the light version with fixed brand colours. It must stay readable at 16 px: check the favicon at that size before shipping.
+
+### Buttons
+- As Kube Dojo (heights, primary graphite, outline and ghost hovering to sand, destructive `danger` behind a confirm dialog, the global 2 px `--ring` outline, 44 px below 640 px and on coarse pointers), with one change (user decision 2026-12-16): **the lab toolbar keeps icon and text**, because a beginner does not know the icons yet: Start lab (`Play`), Check (`CheckCircle`, primary), Hint (`Lightbulb`, reveals the next level, "Hint 2 of 3"), Reset (`Undo2`), Solution (`KeyRound`). Below 640 px the toolbar wraps to two rows rather than dropping the text. Elsewhere (Refresh, Copy, Reconnect, Enlarge terminal, sidebar collapse) buttons are icon-only `IconButton`s with the label as accessible name and tooltip (also on keyboard focus and on a disabled button).
+- Text buttons always in dialogs, as calls to action in empty and error states, and as filter chips.
+
+### Confirm dialog for destructive actions
+- `ConfirmDialog` on shadcn `AlertDialog`, used by Reset lab, Reset sandbox and Delete sandbox (and later Delete cluster). Title is the question ("Delete the sandbox?"). The body has two short lists: **Removed** (exact names in mono: container `net-dojo-sandbox`, network `net-dojo-net`, every node of the current lab and its files under `/srv/lab`) and **Kept** (lab progress, hints and history). Reset lab names the nodes it rebuilds ("client, router and server go back to the start of the lab"). Buttons: Cancel (gets focus when the dialog opens) and a destructive button that repeats the action ("Delete sandbox"). Escape and Cancel change nothing. While the action runs the dialog stays open with the button busy; an error stays inside the dialog.
+
+### Page states (AC29)
+- Every page and every panel that loads (environment checks, lab list, lesson, terminal, topology, path) has three states, built from one `PageState` component:
+  - **Loading**: static blocks in the shape of the content (no pulse under `prefers-reduced-motion`), and `aria-busy` on the region. A spinner only inside a busy button.
+  - **Empty**: one muted sentence that says why it is empty and one call to action ("The sandbox is not created yet." + "Start sandbox").
+  - **Error**: a bordered panel with the `danger` icon, a title that says what failed ("Could not load the labs"), one sentence of cause from the API error code, one sentence of what to do next, and a Retry button. API not answering: "The Net Dojo API is not answering. Start it with `npm run dev`, then retry." Technical detail (status code, request id) sits behind "Show technical detail".
+
+### Check results
+- One row per check, in the lab's order: status icon (`success` passed, `danger` failed, `warning` could not run), the check's description in the lab's words, and for a failed check its `failMessage`. A check that could not run (sandbox gone, timeout of the runner) is never shown as the learner's failure: "Could not run this check: the sandbox is not answering." with Retry. No total score on a lab (principle 2); the summary line says "3 of 4 checks passed".
+
+### Terminal panel
+- Two short rows above the shell: the node bar, then the connection state with Reconnect and the keyboard hint beside "Leave terminal". The node bar is a single-selection `ToggleGroup` of the lab's node names in mono ("client", "router", "server"), arrow keys move between nodes. Picking a node opens or returns to that node's shell; at most 4 sessions (`MAX_TERMINAL_SESSIONS`), the oldest idle one closes first and the bar says so. The prompt shows the node name.
+- Keyboard: the shell takes all keys while focused; the hint row names the exit key, and "Leave terminal" moves focus out (behaviour copied from Kube Dojo's terminal in Task 8). The terminal group takes the focus outline while the shell has focus. Terminal colours: `components/terminal/theme.ts` (Task 8).
+
+### Topology diagram
+- One SVG drawn from the declared topology plus the live state (`GET /api/labs/:id/topology`); read-only. Layout is deterministic: columns by hops from the first node in the lab's `nodes` list, so the same lab always looks the same.
+- **Node**: a 6 px-radius box on `card`, 1 px `input`-colour border (3:1 against the page), name in mono 12 px semibold, then each interface with its addresses in mono 12 px.
+- **Link**: a veth is a straight line in `muted-foreground` with the interface names at each end; a bridge is a short horizontal bar with its name, and a line from it to each member.
+- **Live state against declared**: an interface that is down draws its line dashed and says "down" in `danger` text; a declared address that is missing shows as "expected 10.10.1.10/24, not set" in `warning` text; addresses the learner added show normally. Colour is never the only signal (dash and words).
+- **Below the diagram**, always visible, two tables carry the same facts for screen readers and for reading closely: Interfaces (node, interface, state, addresses) and Routes (node, destination, via, device). The SVG has `role="img"` and a one-sentence `aria-label` ("3 nodes, 2 links; details in the tables below"). A "Read at 14:02:31" line and an icon Refresh button sit in the panel header. No animation.
+
+### Cards, badges, form controls
+- As Kube Dojo: 6 px cards on `card` with a hairline border and no shadow; status badges as tested pairs (`accent` in progress, `success` passed, `warning` with help, `danger` failed, `muted` not started); "Completed with help" wording; shadcn `Input`, `ToggleGroup`, `Collapsible`, `Tabs`, `Sheet`, `Sidebar` adapted to the global focus outline. Status words are sentence case.
+- Code blocks in lessons wrap long lines and never scroll sideways; commands in lessons get a Copy `IconButton`.
 
 ## Do's and Don'ts
 

@@ -1,0 +1,48 @@
+#!/bin/bash -p
+# Stage 2 of node-shell, already in a private mount namespace and in the node's network namespace.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+sysadmin="$1"
+node="$2"
+shift 2
+
+# Step 3: only /proc/sys/net becomes writable (it is per network namespace). Never all of /proc/sys.
+/usr/bin/mount --bind /proc/sys/net /proc/sys/net
+/usr/bin/mount -o remount,bind,rw /proc/sys/net
+
+# Step 4: the node's resolv.conf, only if it is a regular file. The learner can swap in a symlink at
+# any time, so open it once, check what was opened, and bind that open file (no second path lookup).
+# O_RDWR so a FIFO cannot block the open; a symlink to a read-only target simply fails to open.
+resolv="/srv/lab/$node/resolv.conf"
+if [ -f "$resolv" ] && [ ! -L "$resolv" ] && { exec 3<>"$resolv"; } 2>/dev/null; then
+  if [ -f /proc/self/fd/3 ] && [ "$(/usr/bin/readlink /proc/self/fd/3)" = "$resolv" ]; then
+    # The learner may delete the file meanwhile: then keep the image's resolv.conf.
+    /usr/bin/mount --no-canonicalize --bind /proc/self/fd/3 /etc/resolv.conf 2>/dev/null || true
+  fi
+  exec 3>&-
+fi
+
+# Close every fd above 2, so the shell holds no socket of ttyd or of the API's docker exec.
+for fd in /proc/self/fd/*; do
+  fd="${fd##*/}"
+  if [ "$fd" -gt 2 ] 2>/dev/null; then
+    eval "exec ${fd}>&-" 2>/dev/null || true
+  fi
+done
+
+if [ "$#" -eq 0 ]; then
+  set -- /bin/bash -l
+fi
+cd /root
+export HOME=/root
+export PS1="[$node] \\w# "
+
+# Step 5: drop the dangerous capabilities from the bounding set, then step 6: run the command.
+# Labs with learner.sysAdmin (module 2 only) keep CAP_SYS_ADMIN to create namespaces themselves.
+if [ "$sysadmin" = "1" ]; then
+  drop=cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod
+else
+  drop=cap_sys_admin,cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod
+fi
+printf -v cmd '%q ' "$@"
+exec /usr/sbin/capsh "--drop=$drop" -- -c "exec $cmd"

@@ -9,19 +9,23 @@ AGENTS.md  CLAUDE.md  GEMINI.md   Rules for every agent; CLAUDE.md and GEMINI.md
 MAP.md                    This file
 README.md                 For humans (Vietnamese)
 PRODUCT.md                Product context for UI work (impeccable); source of truth for users, purpose, language
-DESIGN.md                 Brand tokens and rules (Bạch Kim Hoàng Thổ), copied from Kube Dojo; screens and components come in phase 4
+DESIGN.md                 Brand tokens and rules (Bạch Kim Hoàng Thổ), layout, components and the Net Dojo brand mark
 package.json  package-lock.json  npm workspaces; scripts dev, build, typecheck, lint, test, test:int
 tsconfig.base.json  vitest.config.ts  eslint.config.mjs  Shared TS settings, unit test projects, lint (bans shell execution)
 .env.example              Optional variables only; no secrets
 .githooks/                pre-commit: gitleaks on staged changes (core.hooksPath set by npm prepare)
 packages/
-  shared/                 zod schemas shared by API and web: src/ids.ts (allow-lists), src/api.ts (errors, health)
+  shared/                 zod schemas shared by API and web: ids.ts (allow-lists), api.ts (errors, health), lab.ts (lab, topology, steps, 5 check types), labs-api.ts, progress-api.ts, terminal-api.ts, curriculum.ts
 apps/
-  api/                    Fastify API, 127.0.0.1:4100: src/server/ (guards, errors), src/routes/ (registry, health), src/main.ts
+  api/                    Fastify API, 127.0.0.1:4100: src/server/ (guards, errors), src/routes/ (registry, health, preflight), src/main.ts,
+                          src/tools/exec.ts (the only process starter), src/docker/ (runner, exact-name guard), src/preflight/,
+                          src/config/paths.ts (.data), src/env/sandbox-image.ts, src/cli/sandbox-build.ts (npm run sandbox:build)
   web/                    React + Vite on 127.0.0.1:5273, Tailwind brand tokens in src/index.css, TanStack Query
 tests/
   unit/                   Repo-level unit tests (ESLint shell ban, pre-commit hook)
-  int/                    Integration tests against the built API (npm run build first)
+  int/                    Integration tests against the built API and the sandbox image (helpers/sandbox.ts; NET_DOJO_SKIP_DOCKER_TESTS=1 skips Docker)
+images/
+  sandbox/                Sandbox image: Dockerfile (pinned digest), node-shell + node-shell-stage2, ttyd.sha256
 CHANGELOG.md              Summary of changes ([Unreleased])
 change-log/               Detail per change: YYYY-MM-DD-HHmm-<slug>.md; README.md holds the template
 WORKTREE.md               Rules for parallel agents
@@ -37,7 +41,7 @@ docs/
   PRD.md                  Requirements, acceptance criteria AC1-AC35
   ARCHITECTURE.md         Components, sandbox config, data, API contracts, decisions D1-D6
   specs/                  2026-12-15-net-dojo-design.md (approved design)
-  plans/                  2026-12-15-phase3-skeleton.md (approved)
+  plans/                  2026-12-15-phase3-skeleton.md (done), 2026-12-16-phase4-stage-a.md (approved, in progress)
 livrables/                Agent drafts and reviews awaiting approval
   README.md  reviews/  reports/
 .agents/
@@ -54,9 +58,7 @@ scripts/                  check-context.sh  verify.sh (fast, changed, full)
 Does not exist; do not assume. Names follow `docs/ARCHITECTURE.md` and may change when the code lands.
 
 ```text
-apps/api/src/{docker,tools,env,labs,terminal,jobs,progress,exam,preflight}/   Phase 4: copied from Kube Dojo ce7085b when a route needs them
-lab, topology and check schemas in packages/shared   Phase 4
-images/sandbox/           Phase 4: pinned sandbox image (iproute2, nftables, tcpdump, ...)
+apps/api/src/{labs,terminal,jobs,progress,exam}/   Phase 4: copied from Kube Dojo ce7085b when a route needs them
 labs/                     Phase 4: labs per module (lab.yaml, lesson.md, solution)
 curriculum/net-devops.yaml  Phase 4: modules and competency ids
 .data/                    Runtime data, gitignored

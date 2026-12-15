@@ -3,7 +3,8 @@
 #   fast     context check, spec lint, typecheck, lint
 #   changed  fast + unit tests related to files changed since the merge base with main
 #            (all unit tests when a config file changed or nothing maps to a test)
-#   full     fast + all unit tests + build + integration tests
+#   full     fast + all unit tests + build + sandbox image + integration tests (needs Docker;
+#            NET_DOJO_SKIP_DOCKER_TESTS=1 skips the Docker suites and says so)
 # Run exactly as: ~/.agents/bin/verify-receipt run <tier> -- bash scripts/verify.sh <tier>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,6 +42,11 @@ fi
 if [ "$tier" = full ]; then
   npx vitest run
   npm run -s build
+  if [ "${NET_DOJO_SKIP_DOCKER_TESTS:-}" = 1 ]; then
+    echo "verify full: NET_DOJO_SKIP_DOCKER_TESTS=1, Docker integration suites are SKIPPED" >&2
+  else
+    npm run -s sandbox:build
+  fi
   npm run -s test:int
 fi
 echo "OK: verify $tier"

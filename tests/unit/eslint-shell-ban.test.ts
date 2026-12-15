@@ -27,11 +27,34 @@ describe('ESLint shell ban (PRD AC35)', () => {
     expect(await errors(code)).toContain(rule);
   });
 
-  it('accepts execFile and spawn with an argv array', async () => {
+  it.each([
+    "import { execFile } from 'node:child_process';\nexecFile('ls', [], () => {});",
+    "import { createRequire } from 'node:module';\ncreateRequire(import.meta.url)('node:child_process');",
+    "const cp = process.getBuiltinModule('node:child_process');\nexport { cp };",
+    "const cp = globalThis.process.getBuiltinModule('node:child_process');\nexport { cp };",
+    "const p = process;\nexport const cp = p.getBuiltinModule('node:child_process');",
+    "export const b = process.binding('spawn_sync');",
+    "export const m = await import(`node:child_process`);",
+    "const n = 'node:child_process';\nexport const m = await import(n);",
+    "import { Worker } from 'node:worker_threads';\nexport const w = Worker;",
+  ])('in apps/api/src only tools/exec.ts may reach child_process: rejects %s', async (code) => {
+    expect((await errors(code)).length).toBeGreaterThan(0);
+  });
+
+  it('lets tools/exec.ts import child_process', async () => {
+    const [result] = await eslint.lintText(
+      "import { spawn } from 'node:child_process';\nexport const s = spawn;\n",
+      { filePath: path.join(root, 'apps/api/src/tools/exec.ts') },
+    );
+    expect(result?.messages.filter((m) => m.severity === 2)).toEqual([]);
+  });
+
+  it('accepts execFile and spawn with an argv array outside apps/api/src', async () => {
     const code =
       "import { execFile, spawn } from 'node:child_process';\n" +
       "execFile('docker', ['ps'], () => {});\n" +
       "spawn('docker', ['ps'], { shell: false });\n";
-    expect(await errors(code)).toEqual([]);
+    const [result] = await eslint.lintText(code, { filePath: path.join(root, 'tests/int/__lint_probe__.ts') });
+    expect(result?.messages.filter((m) => m.severity === 2)).toEqual([]);
   });
 });

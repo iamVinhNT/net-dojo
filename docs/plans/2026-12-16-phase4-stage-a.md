@@ -1,0 +1,222 @@
+# Plan: phase 4, giai đoạn A (sandbox, trang chính, module 0–3)
+
+Doc: NETDOJO-PLN-002
+Version: v1.0
+Updated: 2026-12-16 00:25 +0700
+Status: approved    Type: plan
+Approved by: người dùng, 2026-12-16 (cách chạy: một phiên, Orca chỉ cho nội dung wave 4 nếu người dùng đồng ý lúc đó; Task 10 song song wave 1)
+Spec: `docs/PRD.md` (v3, đã duyệt), phạm vi A. Cách làm: `docs/ARCHITECTURE.md` v4.1. Khung: commit `b3f2984`.
+Review: chưa có vòng nào.
+
+## Overview
+
+Giai đoạn A (PRD, Scope): sandbox mạng chạy thật, engine lab (loader, evaluator, runtime, harness), terminal có thanh chọn node, Topology, các trang Environment, Labs, LabDetail, Path, và 10 lab của module 0–3 (module 0: 1 lab sự cố; module 1–3: mỗi module 2 lab dựng và 1 lab sự cố). Xong A khi các AC trong bảng "AC coverage" đạt cho phạm vi A, `verify.sh full` qua, và review độc lập PASS.
+
+Không thuộc A: bài thi (AC20–AC24, giai đoạn B), dind và kind (AC25–AC27, giai đoạn C), module 4–12.
+
+## Architecture decisions
+
+- Chép từ Kube Dojo `ce7085b` khi task cần, theo bảng `context/kube-dojo-reuse.md`; ghi file đã chép vào `docs/ARCHITECTURE.md` dưới D6.
+- Hợp đồng chung đi trước (Task 2): schema lab, topology, check, API lab nằm trong `packages/shared`. Các task sau chỉ dùng, không sửa; muốn đổi thì quay lại Task 2.
+- Mọi lệnh tới sandbox đi qua một hàm duy nhất của runner (`docker exec net-dojo-sandbox <argv tuyệt đối>`); lệnh trên node đi qua `node-shell` hoặc `ip -n`, không bao giờ `ip netns exec` (D11).
+- Test tích hợp cần Docker dùng tiền tố tên `net-dojo-test-<x>` và khóa `flock` như Kube Dojo, để không đụng sandbox đang dùng thật. `test:int` chạy được khi không có Docker thì skip có báo, không pass rỗng.
+- UI: chạy `impeccable` (init đã có `PRODUCT.md`) để định nghĩa layout và component vào `DESIGN.md` trước khi dựng trang (Task 11).
+- Nội dung: viết mới theo tài liệu chính thức; không chép văn bản nguồn cho tới khi Q1 (giấy phép) có câu trả lời.
+
+## Task List
+
+### Wave 1 (nền, song song được)
+
+### Task 1: Image sandbox và node-shell
+Type: implement    Size: M
+Covers: AC6, AC16 (phần node-shell), AC17 (phần sandbox)
+Description: `images/sandbox/Dockerfile` từ `debian:bookworm-slim` ghim digest với bộ công cụ của ARCHITECTURE (Stack), không có `/etc/netns`; `node-shell` đúng 6 bước của ARCHITECTURE; ttyd 1.7.7 ghim sha256; `npm run sandbox:build` dựng với tag là hash nội dung, ghi `.data/sandbox-image.tag`.
+Acceptance: - [ ] image dựng lại cho cùng tag khi nội dung không đổi - [ ] test tích hợp lặp lại các probe của S1b và các probe bổ sung ở ARCHITECTURE (AC coverage, dòng AC16–AC17) và tất cả bị chặn - [ ] probe `--cap-drop ALL` + cap cần thiết + `no-new-privileges` có kết quả ghi vào báo cáo spike (follow-up review vòng 3)
+Verify: - [ ] `npm run sandbox:build` - [ ] `npm run test:int -- sandbox-image` - [ ] review `sandbox-isolation-reviewer`
+Depends on: none
+Write scope (sole owner): `images/sandbox/`, `apps/api/src/cli/sandbox-build.ts`, `tests/int/sandbox-image.int.test.ts`    Off limits: `packages/shared`
+Shared interface/resource: Docker của host (tên `net-dojo-test-*`)
+Review: vòng 1 (`sandbox-isolation-reviewer`) BLOCK B1: ba probe không thể fail (đua symlink `resolv.conf`, mở `/proc/<pid>/mem`, cap của dịch vụ lab). Đã sửa: probe in dấu khi ghi được, kiểm `CapEff` của nginx, control đủ quyền cho `environ`. Kèm follow-up: F1 (`/run/netns/<node>` phải là mountpoint, không symlink), F2 (mở `resolv.conf` một lần rồi bind fd), F3 (`bash -p`), F5–F7 (ghi chú report và ARCHITECTURE), F8 (helper từ chối tag cũ), F9 (dọn container khi `docker run` lỗi). Để sau: F4 (`LIBMOUNT_UTAB`, không có lỗ hổng), F10 (prompt `[node]`, Task 8). Vòng 2 PASS. Ghi cho Task 6: check `http` gọi bằng `URL.href` đã chuẩn hóa (WHATWG và curl có thể đọc host khác nhau, ví dụ `http://10.0.0.1\\@evil.com/`). Vòng 2 PASS (mỗi probe được chứng minh fail được với hành vi cũ). Follow-up vòng 2 đã làm: node-shell mở file namespace một lần, kiểm inode rồi `nsenter --net=/proc/self/fd/4`; bind `resolv.conf` lỗi thì giữ bản của image; control mở `mem` của tiến trình con. Ghi cho Task 4: Reset phải nói rõ terminal đang mở xử lý thế nào (shell mở trước khi node được tạo có thể `rm /run/netns/<node>` mới, chỉ phá lab của chính mình).
+Status: ACCEPT
+
+### Task 2: Hợp đồng chung: schema lab, topology, check, API lab
+Type: implement    Size: M
+Covers: AC9 (schema), AC10 (tập loại check), AC6 của plan phase 3 (regex)
+Description: Chép `lab.ts`, `labs-api.ts`, `progress-api.ts`, `terminal-api.ts`, `curriculum.ts` từ Kube Dojo; thay `setup.manifests` bằng `topology` + `setup.steps`; 5 loại check mạng (`exec-output`, `reachable`, `dns-answer`, `http`, `route-via`; `resource` để giai đoạn C) với `timeoutMs`, `retryMs`; `learner.sysAdmin`; luật của ARCHITECTURE "Schema lab" (regex tên, cấm `sw-`, cấm tên bridge trùng namespace gốc, dải địa chỉ cho phép).
+Acceptance: - [ ] fixture hợp lệ parse được, fixture sai báo đúng trường - [ ] loại check lạ bị từ chối - [ ] địa chỉ ngoài `10.0.0.0/8` và các dải tài liệu bị từ chối
+Verify: - [ ] `npx vitest run packages/shared` - [ ] `npm run typecheck`
+Depends on: none
+Write scope (sole owner): `packages/shared/src/`, `packages/shared/test/`    Off limits: `apps/`
+Shared interface/resource: đây là hợp đồng; các task sau chỉ đọc
+Review: vòng 1 (correctness) BLOCK: (1) IP Internet/LAN lọt qua làm đích check vì `DnsName` nhận dãy số; (2) `safeParse` throw khi interface ref sai. Đã sửa: tên DNS của lab phải có hậu tố dành riêng (`.test`, `.example`, `.internal`, `.home.arpa`, reverse zone), URL của check `http` chỉ tới địa chỉ hoặc tên lab, prefix phải nằm trọn trong dải cho phép và không có số 0 đầu, `splitInterfaceRef` trả `undefined`. Để Task 5 (loader): kiểm `dev` của route và check với interface thật, `prerequisites` tự trỏ, bước solution so với topology. Chờ vòng 2.
+Status: ACCEPT
+
+### Task 3: Gọi tiến trình, Docker runner, preflight
+Type: implement    Size: M
+Covers: AC5, AC8, AC35
+Description: Chép `tools/exec.ts`, `docker/` (runner, host), `preflight/` từ Kube Dojo; runner chỉ nhận tên `net-dojo-*` chính xác, cấm `prune`; preflight kiểm Docker, quyền, cgroup v2, AppArmor, RAM, cổng; route `GET /api/preflight`. Sửa câu chữ bất biến trong AGENTS.md thành "`execFile` hoặc `spawn` với argv, không bao giờ shell" (plan phase 3, Rủi ro).
+Acceptance: - [ ] test container mồi `kube-dojo-decoy` và container không tiền tố còn nguyên - [ ] runner giả cho từng lỗi preflight trả mã và hướng dẫn đúng - [ ] lint cấm shell vẫn qua trên mã đã chép
+Verify: - [ ] `npx vitest run apps/api/test/docker apps/api/test/preflight` - [ ] `npm run test:int -- decoy` - [ ] review `sandbox-isolation-reviewer`
+Depends on: none
+Write scope (sole owner): `apps/api/src/{tools,docker,preflight}/`, `apps/api/src/routes/preflight.ts`, test tương ứng, `AGENTS.md` (một dòng bất biến)    Off limits: `packages/shared`
+Shared interface/resource: `apps/api/src/routes/index.ts` (mỗi task thêm đúng một dòng đăng ký route; gộp tuần tự)
+Ghi chú: không có probe cổng (API chỉ trả preflight khi đã giữ 4100; Vite `strictPort` báo lỗi khi 5273 bận). AppArmor: probe LSM, SELinux enforcing là cảnh báo. Ranh giới tiến trình: chỉ `tools/exec.ts` được import `child_process` trong `apps/api/src` (luật ESLint).
+Review: vòng 1 correctness PASS, `sandbox-isolation-reviewer` PASS. Follow-up đã làm: `--context default` trừ khi đối số đầu là `--context`; bỏ `--volumes` khi xóa container; ESLint chặn thêm `getBuiltinModule`/`binding` qua mọi object, `import()` không literal, `worker_threads`, `vm`; câu bất biến AGENTS.md; preflight đo đĩa ở `/var/lib/docker`. Để sau: `DOCKER_HOST` mặc định cho kind (giai đoạn C), decoy sống qua toàn bộ test bằng globalSetup (Task 4), code của check đã đạt (UI).
+Status: ACCEPT
+
+### Checkpoint: sau wave 1
+- [x] `verify.sh full` qua; image sandbox dựng được; probe node-shell bị chặn hết; hợp đồng shared được duyệt nhanh trước khi sang wave 2 (2026-12-16: full PASSED, 223 unit + 62 tích hợp; review Task 1–3 PASS; D12 và `DESIGN.md` v2 do người dùng chốt)
+
+### Wave 2 (engine, sau wave 1)
+
+### Task 4: Vòng đời sandbox và dựng topology
+Type: implement    Size: L
+Covers: AC1, AC2, AC4, AC5, AC6, AC7
+Description: `env/sandbox`: tạo network `net-dojo-net --internal`, chạy container với đúng cờ (D1, D9), dựng topology (netns, veth vào thẳng namespace đích, bridge trong `sw-<tên>`, địa chỉ và route bằng `ip -batch` mỗi node, `ip_forward=0`, sysctl và file qua node-shell), xóa; `GET /api/env`, `DELETE /api/env/sandbox`.
+Acceptance: - [ ] `ip -j addr` và `ip -j route` từng node khớp topology của 3 lab mẫu - [ ] Start dưới 10 s - [ ] host-diff (route, link, nft) không đổi sau Start, Reset, Delete; `docker inspect` đúng AC6
+Verify: - [ ] `npm run test:int -- sandbox-env host-diff` - [ ] review `sandbox-isolation-reviewer`
+Depends on: 1, 2, 3
+Write scope (sole owner): `apps/api/src/env/`, `apps/api/src/routes/env.ts`, `tests/int/sandbox-env.int.test.ts`, `tests/int/host-diff.int.test.ts`    Off limits: `packages/shared`
+Shared interface/resource: Docker của host; chạy tuần tự với Task 7 khi test
+Status: todo
+
+### Task 5: Loader lab và `labs:validate`
+Type: implement    Size: M
+Covers: AC9
+Description: Chép `labs/loader` (bỏ helm, mock), nạp `labs/<module>/<id>/lab.yaml`, `lesson.md`, `solution.yaml`; kiểm chéo node trong check và setup thuộc topology; CLI `npm run labs:validate`; route `GET /api/labs`, `GET /api/labs/:id`.
+Acceptance: - [ ] fixture sai báo tên file và trường - [ ] check tham chiếu node lạ bị từ chối - [ ] route trả danh mục và chi tiết theo schema
+Verify: - [ ] `npx vitest run apps/api/test/labs-loader` - [ ] `npm run labs:validate`
+Depends on: 2
+Write scope (sole owner): `apps/api/src/labs/loader/`, `apps/api/src/cli/labs-validate.ts`, `apps/api/src/routes/labs.ts` (phần GET)    Off limits: `packages/shared`
+Shared interface/resource: none
+Status: todo
+
+### Task 6: Evaluator 5 loại check
+Type: implement    Size: M
+Covers: AC10, AC11
+Description: Chép `labs/evaluator`; mỗi loại check thành argv cố định chạy qua node-shell (`exec-output`) hoặc `ip -n` / công cụ trong node (`reachable` dùng `nc`/`ping`, `dns-answer` dùng `dig`, `http` dùng `curl`, `route-via` dùng `ip -j route get`); kết quả theo từng check; cửa sổ thử lại.
+Acceptance: - [ ] unit test với runner giả cho từng loại, cả đạt và không đạt - [ ] thử lại dừng đúng hạn - [ ] argv không bao giờ chứa giá trị chưa qua schema
+Verify: - [ ] `npx vitest run apps/api/test/evaluator`
+Depends on: 2, 3
+Write scope (sole owner): `apps/api/src/labs/evaluator/`    Off limits: `packages/shared`, `apps/api/src/env/`
+Shared interface/resource: interface runner của Task 3
+Status: todo
+
+### Task 7: Runtime lab, tiến độ và harness
+Type: implement    Size: L
+Covers: AC3, AC12, AC28 (backend)
+Description: Chép `labs/runtime`, `progress/`, `jobs/` (nếu Start dùng job); route `POST /api/labs/:id/{start,check,reset,hints/:level,solution}`, `GET /api/progress`; harness `tests/int/labs.int.test.ts`: với mỗi lab, Check fail lúc đầu (và sau 30 s vẫn fail), áp lời giải thì pass, Reset thì fail lại; lab sự cố tái hiện lỗi lúc Start.
+Acceptance: - [ ] harness chạy với 1 lab fixture - [ ] tiến độ ghi atomic, file hỏng thì báo lỗi không ghi đè - [ ] danh sách route `mutating` cập nhật trong test registry
+Verify: - [ ] `npx vitest run apps/api/test/{runtime,progress}` - [ ] `npm run test:int -- labs`
+Depends on: 4, 5, 6
+Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/progress/`, `apps/api/src/jobs/`, `apps/api/src/routes/{labs,progress}.ts` (phần POST), `tests/int/labs.int.test.ts`    Off limits: `packages/shared`
+Shared interface/resource: Docker của host
+Status: todo
+
+### Checkpoint: sau wave 2
+- [ ] gọi API bằng curl: Start lab fixture, Check fail, áp lời giải, Check pass, Reset; host-diff sạch; review `sandbox-isolation-reviewer` cho Task 4 và 7
+
+### Wave 3 (terminal, topology, giao diện)
+
+### Task 8: Terminal có thanh chọn node
+Type: implement    Size: L
+Covers: AC16, AC17
+Description: Chép `terminal/` (session manager, upgrade handler, PROTOCOL.md); ttyd chạy trong sandbox bằng argv cố định của ARCHITECTURE, node phải thuộc topology đang chạy, tối đa 4 phiên; upgrade handler tự kiểm Host, Origin và token (proxy Vite không chuyển WebSocket, xem review phase 3); route `POST/GET/DELETE /api/terminal/sessions`. Dev dùng WebSocket thẳng tới API.
+Acceptance: - [ ] `ip netns identify` trong shell trả đúng node - [ ] Origin lạ, Host lạ, token sai bị từ chối - [ ] node ngoài topology bị 400
+Verify: - [ ] `npm run test:int -- terminal` - [ ] review `sandbox-isolation-reviewer` và review security
+Depends on: 4
+Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/terminal.ts`, `tests/int/terminal.int.test.ts`    Off limits: `packages/shared`, `apps/web`
+Shared interface/resource: `terminal-api.ts` (Task 2)
+Status: todo
+
+### Task 9: API Topology
+Type: implement    Size: S
+Covers: AC18 (backend), AC19
+Description: `GET /api/labs/:id/topology`: topology khai báo cộng `ip -j addr`, `ip -j route` thật của từng node; chỉ `GET`.
+Acceptance: - [ ] đổi IP trong node rồi gọi lại thì dữ liệu đổi - [ ] route không có trong danh sách `mutating`
+Verify: - [ ] `npm run test:int -- topology` - [ ] unit test registry
+Depends on: 4
+Write scope (sole owner): `apps/api/src/labs/topology/`, `apps/api/src/routes/topology.ts`    Off limits: `packages/shared`
+Shared interface/resource: none
+Status: todo
+
+### Task 10: Thiết kế giao diện (impeccable)
+Type: implement    Size: S
+Covers: AC29, AC31, AC32 (định nghĩa)
+Description: `impeccable` (shape, rồi ghi vào `DESIGN.md`): layout app (sidebar, top bar dưới 1024 px), các trang Environment, Labs, LabDetail (bài giảng trái, terminal phải), Topology, Path; trạng thái rỗng, đang tải, lỗi; hộp xác nhận thao tác phá hủy; dấu brand riêng của Net Dojo. Người dùng duyệt `DESIGN.md` trước Task 11.
+Acceptance: - [ ] `DESIGN.md` có layout, component và dấu brand - [ ] người dùng duyệt
+Verify: - [ ] `bash scripts/check-context.sh`
+Depends on: none (chạy song song wave 1–2 được)
+Write scope (sole owner): `DESIGN.md`    Off limits: mã
+Shared interface/resource: none
+Quyết định người dùng 2026-12-16: dấu brand ba node buộc đai; Topology là tab cạnh Terminal trên trang lab; toolbar lab có icon và chữ. `DESIGN.md` v2 được duyệt 2026-12-16.
+Status: ACCEPT
+
+### Task 11: Trang web
+Type: implement    Size: L (chia 11a, 11b khi giao việc)
+Covers: AC16 (UI), AC18 (UI), AC28, AC29, AC30, AC31, AC32
+Description: 11a: khung app, router, Environment (preflight, trạng thái, Delete có xác nhận), Path. 11b: Labs, LabDetail (Start, bài giảng markdown đã sanitize, Check từng check, hint 1→3, lời giải, Reset có xác nhận, ghi chú `learner.sysAdmin`), panel Terminal với thanh chọn node, Topology SVG chia lớp. Chép component từ Kube Dojo khi khớp `DESIGN.md`.
+Acceptance: - [ ] mỗi trang có rỗng, đang tải, lỗi (test với API giả) - [ ] Playwright e2e với API giả cho luồng lab, terminal, topology, path; kiểm a11y - [ ] dùng được ở 1280 px và 375 px
+Verify: - [ ] `npx vitest run apps/web` - [ ] `npm run test:e2e` - [ ] review UI (`impeccable` critique, audit, rồi `ui-ux-checklist`)
+Depends on: 2, 10 (11b cần thêm 8, 9 cho phần thật; e2e dùng API giả nên làm song song được)
+Write scope (sole owner): `apps/web/`, `tests/e2e/`    Off limits: `apps/api`, `packages/shared`
+Shared interface/resource: hợp đồng API của Task 2
+Status: todo
+
+### Checkpoint: sau wave 3
+- [ ] chạy app thật: Start một lab fixture, làm trong terminal, xem Topology đổi, Check, Reset; review UI
+
+### Wave 4 (nội dung, song song theo module)
+
+### Task 12: Curriculum
+Type: implement    Size: S
+Covers: AC13 (module 0–3)
+Description: `curriculum/net-devops.yaml` đủ 13 module và competency `net.<module>.<skill>`; lệnh `npm run curriculum:coverage` (chép, bỏ phần catalog); phạm vi A kiểm module 0–3.
+Acceptance: - [ ] coverage module 0–3 exit 0 khi đủ lab
+Verify: - [ ] `npm run curriculum:coverage -- --modules 0-3`
+Depends on: 5
+Write scope (sole owner): `curriculum/`, `apps/api/src/curriculum/`, `apps/api/src/cli/curriculum-coverage.ts`
+Shared interface/resource: none
+Status: todo
+
+### Task 13–16: Lab module 0, 1, 2, 3
+Type: implement    Size: M mỗi module
+Covers: AC12, AC13, AC14, AC2 (module 0–3)
+Description: Mỗi module một task: `labs/<module>/<id>/` gồm `lab.yaml`, `lesson.md` (tiếng Việt, dẫn nguồn chính thức), `solution.yaml`. Module 0: 1 lab sự cố (quy trình debug link → IP → route → port). Module 1: 2 lab dựng (địa chỉ và subnet, ARP và gateway) + 1 sự cố (sai mask). Module 2: 2 lab dựng (namespace và veth, bridge và `ip_forward`; lab tự tạo namespace dùng `learner.sysAdmin`) + 1 sự cố. Module 3: 2 lab dựng (SNAT/MASQUERADE, DNAT) + 1 sự cố (thiếu rule hoặc conntrack). Không chép văn bản từ giáo trình nguồn (Q1).
+Acceptance: - [ ] harness pass cho mọi lab của module - [ ] Start dưới 10 s - [ ] `lab-content-reviewer` PASS, báo cáo ở `livrables/reviews/`
+Verify: - [ ] `npm run labs:validate` - [ ] `npm run test:int -- labs --module <n>`
+Depends on: 7, 12
+Write scope (sole owner): `labs/<module>/`    Off limits: mọi thứ khác
+Shared interface/resource: Docker của host (harness chạy tuần tự qua `flock`)
+Status: todo
+
+### Checkpoint cuối giai đoạn A
+- [ ] `verify.sh full` qua (gồm harness mọi lab, host-diff, e2e)
+- [ ] AC34: chạy cùng Kube Dojo, tạo sandbox bên này và cluster bên kia, không đụng nhau
+- [ ] review correctness, security, sandbox-isolation, UI; tối đa hai vòng
+- [ ] cập nhật `docs/STATUS.md`, change-log, CHANGELOG; người dùng duyệt rồi mới sang giai đoạn B
+
+## AC coverage
+
+AC1 → 4 · AC2 → 4, 13–16 · AC3 → 7 · AC4 → 4 · AC5 → 3, 4 · AC6 → 1, 4 · AC7 → 4 · AC8 → 3, 11a · AC9 → 2, 5 · AC10 → 2, 6 · AC11 → 6, 11b · AC12 → 7, 13–16 · AC13 → 12, 13–16 (module 0–3) · AC14 → 13–16 · AC15 → không làm ở A (Q1 chưa trả lời; mặc định viết mới) · AC16 → 1, 8, 11b · AC17 → 1, 8 · AC18 → 9, 11b · AC19 → 9 · AC28 → 7, 11a · AC29–AC32 → 10, 11 · AC33 → đã có (phase 3), thêm 400 cho id sai ở 5, 8 · AC34 → checkpoint cuối · AC35 → 3 (đã có lint ở phase 3).
+
+Ngoài A: AC20–AC24 (B), AC25–AC27 (C), AC13 cho module 4–12 (B, C).
+
+## Cách chạy
+
+Đề xuất: Lead làm Task 1–9 trong một phiên, theo thứ tự wave, dùng subagent cho phần đọc và review. Lý do: đây là phần an toàn và hợp đồng, sửa chéo nhiều, và chạy song song nhiều agent tốn khoảng 25 lần token (bài học 2026-10-29). Task 10 chạy song song với wave 1 vì chỉ đụng `DESIGN.md` và cần người dùng duyệt sớm. Task 13–16 (nội dung) là chỗ hợp chia cho Orca worker, mỗi module một worker, review bởi provider khác; chỉ làm khi người dùng đồng ý.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Probe `--cap-drop ALL` làm hỏng lệnh trong node | Phải giữ cap mặc định của Docker | Task 1 làm sớm, ghi kết quả vào báo cáo spike, chọn cấu hình rồi mới làm Task 4 |
+| Start quá 10 s khi topology lớn | Không đạt AC2 | Một lượt `ip -batch` mỗi node; đo trong harness từ lab đầu tiên |
+| Test tích hợp đụng sandbox đang dùng thật | Mất trạng thái của người học | Tiền tố `net-dojo-test-*`, `flock`, không bao giờ dùng tên `net-dojo-sandbox` trong test |
+| Check pass nhầm | Chấm sai (ưu tiên số 2 của dự án) | Harness Check lại sau 30 s ở trạng thái chưa làm; `lab-content-reviewer` soát check |
+| Nội dung sai hoặc lỗi thời | Học sai | Dẫn nguồn chính thức; grep các câu sai đã biết trong `context/source-a-to-z.md` |
+
+## Open questions
+
+- Q1 (PRD): giấy phép giáo trình nguồn. Mặc định ở giai đoạn A: viết mới, không chép văn bản.
+- Giả định 2 (`context/open-decisions.md`): người dùng đã dùng terminal Linux cơ bản. Nếu sai, module "shell cơ bản" vào trước module 0.

@@ -1,0 +1,42 @@
+#!/bin/bash -p
+# node-shell [--sysadmin] <node> [argv...]
+# The only way into a node of the sandbox: learner terminals, exec-output checks, lab services,
+# node sysctls and lab files (docs/ARCHITECTURE.md "Sandbox mạng", D11). Runs with the full
+# capabilities of the container; stage 2 drops them before the learner's command starts.
+# Everything here runs from the read-only rootfs by absolute path; nothing learner-writable is read.
+# `bash -p`: BASH_ENV, ENV and exported functions from the caller's environment are ignored.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset LD_PRELOAD LD_LIBRARY_PATH BASH_ENV ENV
+
+sysadmin=0
+if [ "${1:-}" = "--sysadmin" ]; then
+  sysadmin=1
+  shift
+fi
+node="${1:-}"
+[ "$#" -gt 0 ] && shift
+
+# Step 1: node name allow-list (same rule as packages/shared NodeName), and the namespace must exist.
+if ! [[ "$node" =~ ^[a-z][a-z0-9-]{0,14}$ ]] || [[ "$node" == sw-* ]]; then
+  echo "node-shell: invalid node name" >&2
+  exit 64
+fi
+# /run/netns is a learner-writable tmpfs: only a real namespace mount counts, never a symlink or file.
+# Check, open the file once, then check that the open file is the mounted namespace, so a swap
+# between the checks and the open is caught; nsenter then uses the open fd, not the path.
+# ponytail: a FIFO swapped in between the first check and the open blocks this call until the
+# caller's timeout; it only hangs the learner's own lab.
+nsfile="/run/netns/$node"
+if [ -L "$nsfile" ] || ! /usr/bin/mountpoint -q "$nsfile" || ! { exec 4<"$nsfile"; } 2>/dev/null ||
+  [ -L "$nsfile" ] || ! /usr/bin/mountpoint -q "$nsfile" ||
+  [ "$(/usr/bin/stat -L -c %d:%i /proc/self/fd/4)" != "$(/usr/bin/stat -c %d:%i "$nsfile")" ]; then
+  echo "node-shell: node $node does not exist" >&2
+  exit 65
+fi
+
+# Step 2: private mount namespace, then the node's network namespace. Stage 2 continues inside both
+# and closes fd 4 with every other fd above 2.
+exec /usr/bin/unshare --mount --propagation private \
+  /usr/bin/nsenter --net=/proc/self/fd/4 \
+  /usr/local/lib/net-dojo/node-shell-stage2 "$sysadmin" "$node" "$@"
