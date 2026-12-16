@@ -1,0 +1,76 @@
+import React from 'react';
+import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import type { CheckResult } from '@net-dojo/shared';
+import { tone } from './tokens.js';
+import { cn } from '@/lib/utils.js';
+
+export interface LabCheckResultListProps {
+  checks: ReadonlyArray<{ id: string; description: string; weight: number }>;
+  results: readonly CheckResult[];
+}
+
+export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({ checks, results }) => {
+  const byId = new Map(results.map((r) => [r.id, r]));
+  const passedCount = results.filter((r) => r.passed && !r.error).length;
+
+  return (
+    <section aria-labelledby="check-results-heading" className="space-y-2.5" data-testid="lab-check-results">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="check-results-heading" className="text-base font-semibold text-foreground">
+          Check results
+        </h2>
+        <span data-testid="check-results-summary" className="text-xs font-medium text-muted-foreground tabular-nums">
+          {passedCount} of {checks.length} checks passed
+        </span>
+      </div>
+
+      <ol className="space-y-2">
+        {checks.map((check) => {
+          const result = byId.get(check.id);
+          if (!result) return null;
+
+          const isInfraError = Boolean(result.error);
+          const isPassed = result.passed && !isInfraError;
+
+          return (
+            <li
+              key={check.id}
+              data-testid={`check-result-${check.id}`}
+              className={cn(
+                'rounded-md border p-3 text-sm',
+                isInfraError
+                  ? 'border-warning/40 bg-warning/10'
+                  : isPassed
+                    ? 'border-success/40 bg-success/10'
+                    : 'border-danger/40 bg-danger/10'
+              )}
+            >
+              <div className="flex items-start gap-2.5">
+                {isInfraError ? (
+                  <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', tone('statusWarningIcon'))} aria-hidden="true" />
+                ) : isPassed ? (
+                  <CheckCircle2 className={cn('mt-0.5 size-4 shrink-0', tone('statusSuccessIcon'))} aria-hidden="true" />
+                ) : (
+                  <XCircle className={cn('mt-0.5 size-4 shrink-0', tone('statusDangerIcon'))} aria-hidden="true" />
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-medium text-foreground">{check.description}</p>
+                  {isInfraError ? (
+                    <p className={cn('text-xs', tone('statusWarningText'))}>
+                      Could not run this check: the sandbox is not answering.
+                      {result.message ? ` (${result.message})` : ''}
+                    </p>
+                  ) : !isPassed && result.message ? (
+                    <p className={cn('text-xs [overflow-wrap:anywhere]', tone('statusDangerText'))}>
+                      {result.message}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+};

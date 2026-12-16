@@ -3,11 +3,15 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell.js';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
+import { LabsPage } from '@/pages/Labs/index.js';
 import { PathPage } from '@/pages/Path/index.js';
-import { LabDetailPlaceholderPage, LabsPlaceholderPage } from '@/pages/PlaceholderPage.js';
 
 const EnvironmentPage = React.lazy(() =>
   import('@/pages/Environment/index.js').then((m) => ({ default: m.EnvironmentPage }))
+);
+
+const LabDetailPage = React.lazy(() =>
+  import('@/pages/LabDetail/index.js').then((m) => ({ default: m.LabDetailPage }))
 );
 
 const RouteFallback: React.FC<{ label: string }> = ({ label }) => (
@@ -41,7 +45,7 @@ export const routesConfig: RouteMeta[] = [
     label: 'Labs',
     element: (
       <RouteErrorBoundary key="/labs">
-        <LabsPlaceholderPage />
+        <LabsPage />
       </RouteErrorBoundary>
     ),
   },
@@ -50,7 +54,9 @@ export const routesConfig: RouteMeta[] = [
     label: 'Lab Detail',
     element: (
       <RouteErrorBoundary key="/labs/:id">
-        <LabDetailPlaceholderPage />
+        <React.Suspense fallback={<RouteFallback label="Loading lab" />}>
+          <LabDetailPage />
+        </React.Suspense>
       </RouteErrorBoundary>
     ),
   },

@@ -14,6 +14,11 @@ export const queryKeys = {
     all: ['labs'] as const,
     list: () => [...queryKeys.labs.all, 'list'] as const,
     detail: (labId: string) => [...queryKeys.labs.all, 'detail', labId] as const,
+    topology: (labId: string) => [...queryKeys.labs.all, 'topology', labId] as const,
+  },
+  terminal: {
+    all: ['terminal'] as const,
+    sessions: () => [...queryKeys.terminal.all, 'sessions'] as const,
   },
   progress: {
     all: ['progress'] as const,
