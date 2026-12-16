@@ -196,6 +196,8 @@ const CheckBase = {
   id: CheckId,
   description: z.string().min(1, 'Check description must not be empty'),
   failMessage: z.string().trim().min(1).max(300).optional(),
+  /** Optional: set to 'pass' if this check is expected to pass already at Start (default: must fail). */
+  atStart: z.literal('pass').optional(),
   weight: z.number().positive().default(1),
   /** One attempt may take this long. */
   timeoutMs: z.number().int().min(100).max(30_000).default(3_000),

@@ -16,6 +16,7 @@ import {
   buildSandboxRunArgs,
   deleteSandbox,
   readSandboxImageTag,
+  resolveSandboxName,
   runSteps,
   sandboxState,
   startSandbox,
@@ -482,6 +483,33 @@ describe('env/sandbox', () => {
       } finally {
         await server.close();
       }
+    });
+  });
+
+  describe('resolveSandboxName (AC5)', () => {
+    it('returns the real default when unset and accepts valid net-dojo-test-* overrides', () => {
+      expect(resolveSandboxName('NET_DOJO_SANDBOX_CONTAINER', 'net-dojo-sandbox', undefined)).toBe('net-dojo-sandbox');
+      expect(resolveSandboxName('NET_DOJO_SANDBOX_NETWORK', 'net-dojo-net', undefined)).toBe('net-dojo-net');
+      expect(resolveSandboxName('NET_DOJO_SANDBOX_CONTAINER', 'net-dojo-sandbox', 'net-dojo-test-term-abc123')).toBe(
+        'net-dojo-test-term-abc123',
+      );
+      expect(resolveSandboxName('NET_DOJO_SANDBOX_NETWORK', 'net-dojo-net', 'net-dojo-test-net-01')).toBe(
+        'net-dojo-test-net-01',
+      );
+    });
+
+    it.each([
+      '',
+      'net-dojo-sandbox',
+      'net-dojo-net',
+      'net-dojo-test-',
+      'net-dojo-test-UPPER',
+      'other-container',
+      `net-dojo-test-${'a'.repeat(42)}`,
+    ])('refuses invalid override %j', (bad) => {
+      expect(() => resolveSandboxName('NET_DOJO_SANDBOX_CONTAINER', 'net-dojo-sandbox', bad)).toThrow(
+        /Invalid NET_DOJO_SANDBOX_CONTAINER/,
+      );
     });
   });
 });

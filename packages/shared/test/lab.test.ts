@@ -102,6 +102,20 @@ describe('Lab schema', () => {
       expect(r.error.issues.some((i) => i.message.includes('learner'))).toBe(true);
     }
   });
+
+  it('accepts optional atStart: "pass" on checks and rejects other values (AC10)', () => {
+    const withAtStart = withLab((l) => {
+      (l.checks[0] as any).atStart = 'pass';
+    });
+    const parsed = Lab.parse(withAtStart);
+    expect(parsed.checks[0]?.atStart).toBe('pass');
+    expect(parsed.checks[1]?.atStart).toBeUndefined();
+
+    const invalid = withLab((l) => {
+      (l.checks[0] as any).atStart = 'fail';
+    });
+    expect(Lab.safeParse(invalid).success).toBe(false);
+  });
 });
 
 describe('isAllowedLabAddress', () => {

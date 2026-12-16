@@ -289,6 +289,26 @@ export function validateLab(
 
   // 5. Whole-lab cross-checks
   if (validLab) {
+    validLab.setup.steps.forEach((step, i) => {
+      if ('argv' in step && !step.argv[0]?.startsWith('/')) {
+        problems.push({
+          file: labYamlFile,
+          field: `setup.steps.${i}.argv.0`,
+          message: `Setup step argv[0] must be an absolute path (got '${step.argv[0] ?? ''}')`,
+        });
+      }
+    });
+
+    validLab.checks.forEach((check, i) => {
+      if (check.type === 'exec-output' && !check.argv[0]?.startsWith('/')) {
+        problems.push({
+          file: labYamlFile,
+          field: `checks.${i}.argv.0`,
+          message: `Check '${check.id}' argv[0] must be an absolute path (got '${check.argv[0] ?? ''}')`,
+        });
+      }
+    });
+
     if (validLab.prerequisites?.includes(validLab.id)) {
       problems.push({
         file: labYamlFile,

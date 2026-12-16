@@ -123,6 +123,7 @@ checks:
   - id: filter-forward-preserved
     description: "Chính sách tường lửa forward trên router vẫn giữ policy drop và luật ct state established,related accept"
     failMessage: "Chuỗi inet filter forward bị xoá hoặc không còn policy drop và luật ct state established,related accept"
+    atStart: pass
     type: exec-output
     node: router
     argv:

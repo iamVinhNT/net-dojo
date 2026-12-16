@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const hex = Math.random().toString(16).slice(2, 8).padEnd(6, '0');
+  process.env.NET_DOJO_SANDBOX_CONTAINER = `net-dojo-test-topo-${hex}`;
+  process.env.NET_DOJO_SANDBOX_NETWORK = `net-dojo-test-toponet-${hex}`;
+});
 import { LAB_ERROR_CODES, TopologyResponse } from '@net-dojo/shared';
 import { SANDBOX_CONTAINER, deleteSandbox, execInNode } from '../../apps/api/src/env/sandbox.js';
 import { clearLabCache, reloadLabs } from '../../apps/api/src/labs/loader/index.js';

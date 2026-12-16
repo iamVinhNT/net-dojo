@@ -3,11 +3,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import type { LabCheckResponse } from '@net-dojo/shared';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
 import { deleteSandbox, runSteps, startSandbox } from '../../apps/api/src/env/sandbox.js';
 import { loadAllLabs, type LoadedLab } from '../../apps/api/src/labs/loader/index.js';
 import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
+import {
+  collectHostBaseline,
+  getTestBridgeNames,
+  takeHostSnapshot,
+} from './helpers/host-snapshot.js';
 import { sandboxImage, skipDocker } from './helpers/sandbox.js';
 
 function resolveHarnessModule(): number | undefined {
@@ -50,6 +56,19 @@ function resolveWaitMs(): number {
   return 30_000;
 }
 
+function assertStartChecks(lab: LoadedLab, result: LabCheckResponse): void {
+  expect(result.checks.some((c) => c.error)).toBe(false);
+  for (const check of lab.checks) {
+    const got = result.checks.find((c) => c.id === check.id);
+    expect(got, `Missing result for check "${check.id}" in ${lab.id}`).toBeDefined();
+    const expectedPass = check.atStart === 'pass';
+    expect(
+      got!.passed,
+      `Check "${check.id}" in ${lab.id}: expected passed=${String(expectedPass)} at Start (atStart=${String(check.atStart)})`,
+    ).toBe(expectedPass);
+  }
+}
+
 const HARNESS_LABS = collectHarnessLabs();
 
 describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
@@ -75,6 +94,36 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
     expect(HARNESS_LABS.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('rejects a lab whose check passes at Start without atStart: pass (AC10)', async () => {
+    const invalidDir = path.join(findRepoRoot(), 'apps/api/test/fixtures/harness-invalid');
+    const [badLab] = loadAllLabs(invalidDir);
+    expect(badLab).toBeDefined();
+
+    const hex = randomBytes(3).toString('hex');
+    const targets = {
+      containerName: `net-dojo-test-badlab-${hex}`,
+      networkName: `net-dojo-test-badnet-${hex}`,
+      imageTag: sandboxImage(),
+    };
+    cleanupTargets.push(targets);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-harness-bad-'));
+    cleanupDirs.push(tmpDir);
+
+    const runtime = new LabRuntime({
+      getLabs: () => [badLab!],
+      progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      sandbox: {
+        containerName: targets.containerName,
+        startSandbox: (l) => startSandbox(l, targets),
+      },
+    });
+
+    await runtime.startLab(badLab!.id);
+    const initialCheck = await runtime.checkLab(badLab!.id);
+    expect(() => assertStartChecks(badLab!, initialCheck)).toThrow(/expected passed=false at Start/);
+  }, 60_000);
+
   for (const lab of HARNESS_LABS) {
     it(
       `runs lifecycle for ${lab.id} (kind=${lab.kind}): Start -> Check fail -> wait -> Check fail -> Solution -> Check pass -> Reset -> Check fail`,
@@ -99,6 +148,9 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
           },
         });
 
+        const hostBaseline = await collectHostBaseline();
+        const hostBefore = await takeHostSnapshot(await getTestBridgeNames(null), hostBaseline);
+
         const startBegin = performance.now();
         const startRes = await runtime.startLab(lab.id);
         const startMs = Math.round(performance.now() - startBegin);
@@ -110,8 +162,7 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
 
         // Initial check must fail (for kind: incident, proves the fault reproduces at start)
         const initialCheck = await runtime.checkLab(lab.id);
-        expect(initialCheck.allPassed).toBe(false);
-        expect(initialCheck.checks.some((c) => c.error)).toBe(false);
+        assertStartChecks(lab, initialCheck);
 
         const waitMs = resolveWaitMs();
         if (waitMs > 0) {
@@ -119,8 +170,7 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         }
 
         const afterWaitCheck = await runtime.checkLab(lab.id);
-        expect(afterWaitCheck.allPassed).toBe(false);
-        expect(afterWaitCheck.checks.some((c) => c.error)).toBe(false);
+        assertStartChecks(lab, afterWaitCheck);
 
         // Apply reference solution via runSteps
         await runSteps(targets.containerName, lab.solution.steps);
@@ -135,8 +185,13 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         expect(resetRes.attempt.passed).toBe(false);
 
         const afterResetCheck = await runtime.checkLab(lab.id);
-        expect(afterResetCheck.allPassed).toBe(false);
-        expect(afterResetCheck.checks.some((c) => c.error)).toBe(false);
+        assertStartChecks(lab, afterResetCheck);
+
+        const hostAfterReset = await takeHostSnapshot(
+          await getTestBridgeNames(targets.networkName),
+          hostBaseline,
+        );
+        expect(hostAfterReset).toEqual(hostBefore);
       },
       120_000,
     );

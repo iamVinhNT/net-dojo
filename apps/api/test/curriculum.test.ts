@@ -207,7 +207,7 @@ describe('runCurriculumCoverage CLI', () => {
         `    description: "Check"`,
         `    type: exec-output`,
         `    node: n1`,
-        `    argv: ["echo", "ok"]`,
+        `    argv: ["/bin/echo", "ok"]`,
         `    equals: "ok"`,
         `hints:`,
         `  - "h1"`,
@@ -222,7 +222,7 @@ describe('runCurriculumCoverage CLI', () => {
       [
         `steps:`,
         `  - node: n1`,
-        `    argv: ["echo", "ok"]`,
+        `    argv: ["/bin/echo", "ok"]`,
         `explanation: "Done"`,
       ].join('\n'),
       'utf8',
