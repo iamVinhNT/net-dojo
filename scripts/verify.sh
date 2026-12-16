@@ -42,6 +42,7 @@ fi
 if [ "$tier" = full ]; then
   npx vitest run
   npm run -s build
+  npm run -s test:e2e
   if [ "${NET_DOJO_SKIP_DOCKER_TESTS:-}" = 1 ]; then
     echo "verify full: NET_DOJO_SKIP_DOCKER_TESTS=1, Docker integration suites are SKIPPED" >&2
   else

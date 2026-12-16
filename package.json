@@ -20,11 +20,14 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:int": "vitest run --config tests/int/vitest.int.config.ts",
+    "pretest:e2e": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/web",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
     "sandbox:build": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/sandbox-build.js",
     "labs:validate": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/labs-validate.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.65.0",
     "@types/node": "^26.6.6",
     "concurrently": "^10.0.6",
     "eslint": "^10.14.0",

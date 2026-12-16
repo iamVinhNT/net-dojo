@@ -1,5 +1,35 @@
-import type { z } from 'zod';
-import { ApiError, HealthResponse } from '@net-dojo/shared';
+import { z } from 'zod';
+import {
+  ApiError,
+  DeleteEnvResponse,
+  EnvStatusResponse,
+  HealthResponse,
+  LabListResponse,
+  ProgressResponse,
+} from '@net-dojo/shared';
+
+export const PreflightCheckSchema = z.object({
+  code: z.enum([
+    'DOCKER_HOST_NOT_LOCAL',
+    'DOCKER_UNAVAILABLE',
+    'DOCKER_PERMISSION',
+    'CGROUP_V1',
+    'CGROUP_UNKNOWN',
+    'DISK_LOW',
+    'MEMORY_LOW',
+    'SELINUX_ENFORCING',
+  ]),
+  ok: z.boolean(),
+  severity: z.enum(['error', 'warning']),
+  message: z.string(),
+});
+export type PreflightCheck = z.infer<typeof PreflightCheckSchema>;
+
+export const PreflightReportSchema = z.object({
+  ok: z.boolean(),
+  checks: z.array(PreflightCheckSchema),
+});
+export type PreflightReport = z.infer<typeof PreflightReportSchema>;
 
 export class ApiRequestError extends Error {
   readonly code: string;
@@ -13,23 +43,49 @@ export class ApiRequestError extends Error {
   }
 }
 
-/** GET an API path and parse the body with its schema; API errors become ApiRequestError. */
-export async function getJson<T>(path: `/api/${string}`, schema: z.ZodType<T>): Promise<T> {
+export async function requestJson<T>(
+  path: `/api/${string}`,
+  schema: z.ZodType<T>,
+  init?: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown }
+): Promise<T> {
+  const method = init?.method ?? 'GET';
+  const headers: Record<string, string> = { accept: 'application/json' };
+  let serializedBody: string | undefined;
+  if (init?.body !== undefined) {
+    headers['content-type'] = 'application/json';
+    serializedBody = JSON.stringify(init.body);
+  }
+
   let res: Response;
   try {
-    res = await fetch(path, { headers: { accept: 'application/json' } });
+    res = await fetch(path, { method, headers, body: serializedBody });
   } catch {
-    throw new ApiRequestError('NETWORK_ERROR', 'Cannot reach the API.', 0);
+    throw new ApiRequestError('NETWORK_ERROR', 'Cannot reach the Net Dojo API.', 0);
   }
+
   const body: unknown = await res.json().catch(() => undefined);
   if (!res.ok) {
     const parsed = ApiError.safeParse(body);
-    if (parsed.success) throw new ApiRequestError(parsed.data.error.code, parsed.data.error.message, res.status);
-    throw new ApiRequestError('HTTP_ERROR', `The API answered ${res.status}.`, res.status);
+    if (parsed.success) {
+      throw new ApiRequestError(parsed.data.error.code, parsed.data.error.message, res.status);
+    }
+    throw new ApiRequestError('HTTP_ERROR', `The API answered with status ${res.status}.`, res.status);
   }
+
   const parsed = schema.safeParse(body);
-  if (!parsed.success) throw new ApiRequestError('BAD_RESPONSE', 'The API sent an unexpected response.', res.status);
+  if (!parsed.success) {
+    throw new ApiRequestError('BAD_RESPONSE', 'The API sent an unexpected response.', res.status);
+  }
   return parsed.data;
 }
 
+export const getJson = <T>(path: `/api/${string}`, schema: z.ZodType<T>): Promise<T> =>
+  requestJson(path, schema, { method: 'GET' });
+
 export const getHealth = () => getJson('/api/health', HealthResponse);
+export const getPreflight = () => getJson('/api/preflight', PreflightReportSchema);
+export const getEnv = () => getJson('/api/env', EnvStatusResponse);
+export const deleteEnv = (env: 'sandbox') =>
+  requestJson(`/api/env/${env}`, DeleteEnvResponse, { method: 'DELETE' });
+export const getLabs = () => getJson('/api/labs', LabListResponse);
+export const getProgress = () => getJson('/api/progress', ProgressResponse);
