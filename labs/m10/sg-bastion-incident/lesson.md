@@ -6,8 +6,8 @@ Trong kiến trúc VPC bảo mật, máy chủ ở subnet private (`privhost`, `
 
 Mô hình bảo mật nhiều lớp trong VPC:
 
-- **Security Group (SG)**: gắn trực tiếp vào từng máy/giao diện mạng (`table inet sg` trên mỗi host), hoạt động **stateful** (nhờ `ct state established,related accept` tự cho phép gói trả về của kết nối đã mở), chỉ chứa các luật cho phép (`accept`) trên nền `policy drop`, và mặc định cho phép lưu lượng đi ra (outbound).
-- **Network ACL (NACL) / lọc ở biên subnet**: gắn ở tầng subnet/router (ở đây là chain `forward` của `table inet filter` trên `vpcr`), kiểm soát lưu lượng đi qua giữa các subnet. Trong thực tế cloud, NACL hoạt động **stateless** (phải khai báo tường minh cả chiều vào lẫn chiều ra, bao gồm các cổng tạm thời ephemeral port).
+- **Security Group (SG)**: gắn trực tiếp vào từng máy/giao diện mạng (`table inet sg` trên mỗi host), hoạt động **stateful** (nhờ `ct state established,related accept` tự cho phép gói trả về của kết nối đã mở), khai báo các luật cho phép (`accept`) trên nền `policy drop` (trong lab này có thêm rule vệ sinh `ct state invalid drop` ở đầu chain để loại gói tin lỗi), và mặc định cho phép lưu lượng đi ra (outbound).
+- **Lọc ở biên subnet (`vpcr`) và Network ACL (NACL)**: gắn ở tầng subnet/router (ở đây là chain `forward` của `table inet filter` trên `vpcr`), kiểm soát lưu lượng đi qua giữa các subnet. Lưu ý: chain `forward` trên `vpcr` trong lab vẫn là **stateful** (`ct state established,related accept`), khác với Network ACL (NACL) trong thực tế cloud vốn hoạt động **stateless** (phải khai báo tường minh cả chiều vào lẫn chiều ra, bao gồm các cổng tạm thời ephemeral port).
 
 Hiện tại, khi đứng trên `admin` chạy:
 

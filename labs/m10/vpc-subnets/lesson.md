@@ -35,7 +35,7 @@ ping -c 2 10.100.1.10
 ping -c 2 203.0.113.10
 ```
 
-Ban đầu `privhost` ping được `pubhost` nhờ route nội bộ có sẵn trong `table 100` và `table 200`, còn khi ping `203.0.113.10` cả hai đều nhận lỗi ngay lập tức (`Destination Net Unreachable`, không bị treo timeout) do cả hai bảng đều đang đặt `unreachable default`.
+Ban đầu `privhost` ping được `pubhost` nhờ route nội bộ có sẵn trong `table 100` và `table 200`, còn khi ping `203.0.113.10` cả hai đều nhận lỗi ngay lập tức (`Destination Host Unreachable`, không bị treo timeout) do cả hai bảng đều đang đặt `unreachable default`.
 
 ## 3. Nhiệm vụ
 
@@ -50,7 +50,7 @@ ip route get 203.0.113.10 from 10.100.1.10 iif eth0
 ip route get 203.0.113.10 from 10.100.2.10 iif eth1
 ```
 
-`from 10.100.1.10 iif eth0` phải trả về `dev eth2`, còn `from 10.100.2.10 iif eth1` phải báo `Network is unreachable`.
+`from 10.100.1.10 iif eth0` phải trả về `dev eth2 table 100`, còn `from 10.100.2.10 iif eth1` phải báo `RTNETLINK answers: No route to host`.
 
 2. Trên `pubhost`, ping kiểm chứng tới `internet`:
 

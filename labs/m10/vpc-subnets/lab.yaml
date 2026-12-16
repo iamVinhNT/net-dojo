@@ -98,7 +98,7 @@ checks:
       - "10.100.1.10"
       - iif
       - eth0
-    contains: "dev eth2"
+    contains: "dev eth2 table 100"
     timeoutMs: 2000
     retryMs: 1000
   - id: reach-pub-internet

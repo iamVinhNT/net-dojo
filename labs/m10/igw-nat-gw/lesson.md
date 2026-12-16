@@ -35,7 +35,10 @@ curl -m 2 http://198.51.100.10/who
 curl -m 2 http://198.51.100.11/
 ```
 
-Lúc đầu tất cả đều timeout vì `igw` chưa có các cặp rule 1:1, `vpcr` chưa có tuyến mặc định qua `natgw`, và `natgw` chưa có rule `masquerade`.
+Lúc đầu:
+- Trên `pubhost`, lệnh bị **timeout** (gói tin tới được `internet` nhưng mang IP nguồn riêng `10.101.1.10` nên `internet` không có đường trả về).
+- Trên `privhost`, lệnh báo lỗi ngay (**không kết nối được** vì `vpcr` chưa có tuyến mặc định trỏ tới `natgw`).
+- Trên `internet`, lệnh gọi `http://198.51.100.11/` bị **Connection refused** ngay (vì `198.51.100.11` đang gắn trên `igw:eth0` nhưng chưa có rule DNAT chuyển về `pubhost`, và trên `igw` không có dịch vụ lắng nghe cổng 80).
 
 3. Kiểm tra bảng định tuyến sẵn có trên `vpcr` và `natgw` (`-4` chỉ lọc IPv4):
 
@@ -73,5 +76,4 @@ Kết quả mong đợi: `pubhost-ok`.
 
 - nftables wiki — Performing Network Address Translation (NAT): https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)
 - `ip-route(8)` man page (iproute2): https://man7.org/linux/man-pages/man8/ip-route.8.html
-- conntrack-tools manual (`conntrack(8)`): https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html
 - RFC 3022 — Traditional IP Network Address Translator (Traditional NAT): https://datatracker.ietf.org/doc/html/rfc3022
