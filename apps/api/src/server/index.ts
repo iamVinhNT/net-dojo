@@ -22,6 +22,9 @@ export {
   requestHasBody,
   scrubUrl,
   resolveAllowDevOrigins,
+  verifyUpgradeGuards,
+  type UpgradeGuardOptions,
+  type UpgradeGuardResult,
   ALLOWED_DEV_ORIGINS,
   VITE_DEV_ORIGINS,
 } from './guards.js';

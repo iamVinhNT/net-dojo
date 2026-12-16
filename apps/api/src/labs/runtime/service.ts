@@ -51,6 +51,7 @@ export interface LabRuntimeOptions {
   createNodeRunner?: CreateRunnerFn;
   now?: () => Date;
   logger?: ProgressLogger;
+  onBeforeSandboxRecreate?: () => Promise<void> | void;
 }
 
 export class LabRuntime {
@@ -61,6 +62,7 @@ export class LabRuntime {
   private readonly createRunner: CreateRunnerFn;
   private readonly now: () => Date;
   private readonly logger: ProgressLogger;
+  private onBeforeSandboxRecreate: () => Promise<void> | void;
   private readonly attempts = new AttemptStore();
 
   constructor(options: LabRuntimeOptions = {}) {
@@ -78,6 +80,22 @@ export class LabRuntime {
     };
     this.evaluate = options.evaluateChecks ?? evaluateChecks;
     this.createRunner = options.createNodeRunner ?? createDockerNodeRunner;
+    this.onBeforeSandboxRecreate =
+      options.onBeforeSandboxRecreate ?? (() => defaultOnBeforeSandboxRecreate());
+  }
+
+  setOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
+    this.onBeforeSandboxRecreate = fn;
+  }
+
+  getContainerName(): string {
+    return this.sandbox.containerName;
+  }
+
+  getActiveLab(): LoadedLab | null {
+    const activeId = this.attempts.getActiveLabId();
+    if (!activeId) return null;
+    return this.getLabs().find((l) => l.id === activeId) ?? null;
   }
 
   private findLab(labId: string): LoadedLab {
@@ -112,6 +130,7 @@ export class LabRuntime {
 
     return withSandboxLock(async () => {
       try {
+        await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
       } catch (err) {
         this.attempts.failStart(lab.id);
@@ -157,7 +176,7 @@ export class LabRuntime {
       }
 
       try {
-        // Task 8 (terminal): open terminal sessions die when the sandbox container is rebuilt.
+        await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
       } catch (err) {
         this.attempts.failStart(lab.id);
@@ -197,6 +216,11 @@ export class LabRuntime {
 }
 
 let defaultRuntime: LabRuntime | undefined;
+let defaultOnBeforeSandboxRecreate: () => Promise<void> | void = () => {};
+
+export function setDefaultOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
+  defaultOnBeforeSandboxRecreate = fn;
+}
 
 export function getLabRuntime(): LabRuntime {
   if (!defaultRuntime) {

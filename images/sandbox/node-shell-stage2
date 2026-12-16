@@ -31,10 +31,11 @@ for fd in /proc/self/fd/*; do
 done
 
 if [ "$#" -eq 0 ]; then
-  set -- /bin/bash -l
+  set -- /bin/bash --rcfile /usr/local/lib/net-dojo/bashrc -i
 fi
 cd /root
 export HOME=/root
+export NET_DOJO_NODE="$node"
 export PS1="[$node] \\w# "
 
 # Step 5: drop the dangerous capabilities from the bounding set, then step 6: run the command.

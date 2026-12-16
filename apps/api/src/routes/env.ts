@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DeleteEnvResponse, ERROR_CODES, EnvName, EnvStatusResponse, type EnvState } from '@net-dojo/shared';
 import { deleteSandbox, sandboxState } from '../env/sandbox.js';
 import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
+import { closeSandboxSessions } from '../terminal/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 
@@ -51,6 +52,7 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
     try {
       await withSandboxLock(async () => {
         try {
+          await closeSandboxSessions();
           await deleteSandbox();
         } finally {
           getLabRuntime().onSandboxDeleted();
