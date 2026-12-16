@@ -21,6 +21,9 @@ Tác giả: lead (Claude) viết thiết kế và thay đổi hợp đồng; wor
 - `apps/web/src/pages/Exam/`, `apps/web/src/pages/Result/`, shell và sidebar, `LabDetail`, `Environment`: chép từ Kube Dojo `ce7085b` rồi sửa cho hợp đồng của Net Dojo.
 - Test: `apps/web/test/exam.test.tsx`, `tests/e2e/exam.e2e.test.ts`, `apps/api/test/evaluator.test.ts`.
 
+## Tác động
+Giai đoạn B có đủ giao diện thi thử. Bộ đề thật `net-mock-1` đang được worker `sb-i14` và `sb-i58` viết (Task 16, 17). Kết quả lab cũ không có `description` thì trang hiện id của check.
+
 ## Kiểm chứng
 - Review đúng/sai: vòng 1 BLOCK (đồng hồ nhảy lùi sau Check, thiếu kiểm a11y trong e2e), vòng 2 PASS.
 - Review UI: vòng 1 BLOCK (ARIA của listbox), vòng 2 PASS.
