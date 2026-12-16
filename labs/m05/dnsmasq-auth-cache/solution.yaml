@@ -1,0 +1,44 @@
+steps:
+  - node: auth
+    file: dnsmasq.conf
+    content: |
+      port=53
+      listen-address=10.50.12.2
+      bind-interfaces
+      no-resolv
+      no-hosts
+      user=root
+      pid-file=/srv/lab/auth/dnsmasq.pid
+      log-facility=/srv/lab/auth/dns.log
+      auth-server=ns1.corp.internal,10.50.12.2
+      auth-zone=corp.internal,10.50.12.0/24
+      auth-ttl=45
+      host-record=ns1.corp.internal,10.50.12.2
+      host-record=api.corp.internal,10.50.12.50
+      host-record=mail.corp.internal,10.50.12.25
+      cname=portal.corp.internal,api.corp.internal
+      mx-host=corp.internal,mail.corp.internal,10
+  - node: auth
+    argv:
+      - /usr/sbin/dnsmasq
+      - -C
+      - /srv/lab/auth/dnsmasq.conf
+  - node: cache
+    file: dnsmasq.conf
+    content: |
+      port=53
+      listen-address=10.50.2.3
+      bind-interfaces
+      no-resolv
+      no-hosts
+      user=root
+      pid-file=/srv/lab/cache/dnsmasq.pid
+      log-facility=/srv/lab/cache/dns.log
+      server=/corp.internal/10.50.12.2
+      cache-size=200
+  - node: cache
+    argv:
+      - /usr/sbin/dnsmasq
+      - -C
+      - /srv/lab/cache/dnsmasq.conf
+explanation: "Trên auth, cấu hình dnsmasq với auth-server, auth-zone=corp.internal,10.50.12.0/24 và auth-ttl=45 để đóng vai trò máy chủ authoritative trả lời kèm cờ aa. Trên cache, cấu hình server=/corp.internal/10.50.12.2 và cache-size=200 để nhận truy vấn từ client qua eth0 (10.50.2.3), chuyển tiếp sang auth qua eth1 (10.50.12.2) và lưu đệm kết quả theo đúng TTL."

@@ -1,0 +1,11 @@
+steps:
+  - node: client
+    file: resolv.conf
+    content: |
+      nameserver 10.50.1.2
+  - node: client
+    argv:
+      - /bin/bash
+      - -c
+      - dig +short lab.test MX > /srv/lab/client/mx.txt && dig +short -x 10.50.1.20 > /srv/lab/client/ptr.txt
+explanation: "Cấu hình /srv/lab/client/resolv.conf (được gắn vào /etc/resolv.conf của client) trỏ tới nameserver 10.50.1.2 giúp mọi lệnh dig mặc định gửi truy vấn tới máy chủ DNS của lab. Sau đó dùng dig +short để truy vấn bản ghi MX và -x để truy vấn ngược PTR, lưu kết quả vào /srv/lab/client/mx.txt và /srv/lab/client/ptr.txt."

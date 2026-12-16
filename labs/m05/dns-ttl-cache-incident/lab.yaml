@@ -1,0 +1,154 @@
+id: dns-ttl-cache-incident
+title: "Sự cố phân giải sai IP cũ sau khi cập nhật bản ghi DNS"
+module: 5
+competencies:
+  - net.5.ttl-cache
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Dùng dig đối chiếu câu trả lời và giá trị TTL giữa resolver cục bộ và máy chủ authoritative"
+  - "Kiểm tra cấu hình, log truy vấn và trạng thái bộ nhớ đệm của dnsmasq để tìm nguyên nhân giữ bản ghi cũ"
+  - "Khắc phục sự cố để client nhận đúng IP mới mà vẫn duy trì cơ chế cache hợp lệ"
+topology:
+  nodes:
+    - client
+    - resolver
+    - auth
+  links:
+    - a: "client:eth0"
+      b: "resolver:eth0"
+    - a: "resolver:eth1"
+      b: "auth:eth0"
+  addresses:
+    "client:eth0":
+      - "10.50.3.10/24"
+    "resolver:eth0":
+      - "10.50.3.3/24"
+    "resolver:eth1":
+      - "10.50.13.3/24"
+    "auth:eth0":
+      - "10.50.13.2/24"
+setup:
+  steps:
+    - node: resolver
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+    - node: resolver
+      file: dnsmasq.conf
+      content: |
+        port=53
+        listen-address=10.50.3.3
+        bind-interfaces
+        no-resolv
+        no-hosts
+        user=root
+        pid-file=/srv/lab/resolver/dnsmasq.pid
+        log-queries
+        log-facility=/srv/lab/resolver/dns.log
+        server=/svc.internal/10.50.13.2
+        cache-size=150
+        min-cache-ttl=3600
+    - node: resolver
+      argv:
+        - /usr/sbin/dnsmasq
+        - -C
+        - /srv/lab/resolver/dnsmasq.conf
+    - node: auth
+      file: dnsmasq.conf
+      content: |
+        port=53
+        listen-address=10.50.13.2
+        bind-interfaces
+        no-resolv
+        no-hosts
+        user=root
+        pid-file=/srv/lab/auth/dnsmasq.pid
+        log-facility=/srv/lab/auth/dns.log
+        auth-server=ns1.svc.internal,10.50.13.2
+        auth-zone=svc.internal,10.50.13.0/24
+        auth-ttl=30
+        host-record=ns1.svc.internal,10.50.13.2
+        host-record=web.svc.internal,10.50.13.21
+    - node: auth
+      argv:
+        - /usr/sbin/dnsmasq
+        - -C
+        - /srv/lab/auth/dnsmasq.conf
+    - node: client
+      file: resolv.conf
+      content: |
+        nameserver 10.50.3.3
+    - node: client
+      argv:
+        - /usr/bin/dig
+        - +time=2
+        - +tries=1
+        - "@10.50.3.3"
+        - web.svc.internal
+    - node: auth
+      file: dnsmasq.conf
+      content: |
+        port=53
+        listen-address=10.50.13.2
+        bind-interfaces
+        no-resolv
+        no-hosts
+        user=root
+        pid-file=/srv/lab/auth/dnsmasq.pid
+        log-facility=/srv/lab/auth/dns.log
+        auth-server=ns1.svc.internal,10.50.13.2
+        auth-zone=svc.internal,10.50.13.0/24
+        auth-ttl=30
+        host-record=ns1.svc.internal,10.50.13.2
+        host-record=web.svc.internal,10.50.13.22
+    - node: auth
+      argv:
+        - /bin/bash
+        - -c
+        - "pid=$(cat /srv/lab/auth/dnsmasq.pid); kill \"$pid\"; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.05; done; /usr/sbin/dnsmasq -C /srv/lab/auth/dnsmasq.conf"
+checks:
+  - id: client-resolves-new-ip
+    description: "Client phân giải web.svc.internal qua resolver (10.50.3.3) nhận được IP mới 10.50.13.22"
+    failMessage: "Client vẫn nhận được IP cũ cho web.svc.internal khi hỏi resolver 10.50.3.3"
+    type: dns-answer
+    from: client
+    server: "10.50.3.3"
+    name: web.svc.internal
+    rtype: A
+    expect:
+      - "10.50.13.22"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: resolver-respects-auth-ttl
+    description: "Resolver trả về IP mới với TTL đếm ngược theo auth-ttl (nhỏ hơn 30 giây ở lần hỏi thứ hai)"
+    failMessage: "TTL trả về từ resolver không nằm trong khoảng đếm ngược của auth-ttl=30 (có thể do cấu hình ép TTL hoặc cache đã bị tắt)"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "dig +time=1 +tries=1 +noall +answer @10.50.3.3 web.svc.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +answer @10.50.3.3 web.svc.internal"
+    regex: "web\\.svc\\.internal\\.\\s+(?:[0-9]|[12][0-9])\\s+IN\\s+A\\s+10\\.50\\.13\\.22"
+    timeoutMs: 5000
+    retryMs: 3000
+  - id: resolver-cache-kept
+    description: "Resolver vẫn bật bộ nhớ đệm (cache-size > 0) trong /srv/lab/resolver/dnsmasq.conf"
+    failMessage: "Không được tắt cache trên resolver (cache-size phải lớn hơn 0)"
+    atStart: pass
+    type: exec-output
+    node: resolver
+    argv:
+      - /bin/cat
+      - /srv/lab/resolver/dnsmasq.conf
+    regex: "cache-size\\s*=\\s*[1-9]"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Trên client, chạy dig @10.50.3.3 web.svc.internal và chú ý cột TTL: giá trị TTL gần 3600 giây dù máy chủ authoritative chỉ đặt auth-ttl=30."
+  - "Kiểm tra /srv/lab/resolver/dnsmasq.conf và /srv/lab/resolver/dns.log trên resolver để xem vì sao resolver lưu bản ghi quá lâu."
+  - "Chỉ gửi kill -HUP sẽ xoá cache tạm thời nhưng không đọc lại cấu hình mới. Hãy sửa /srv/lab/resolver/dnsmasq.conf bỏ phần ép TTL rồi khởi động lại tiến trình dnsmasq trên resolver (giữ nguyên cache-size=150)."
