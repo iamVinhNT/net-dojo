@@ -1,0 +1,160 @@
+id: timeout-keepalive-incident
+title: "Sự cố 504 Gateway Timeout khi xử lý tác vụ chậm qua reverse proxy"
+module: 8
+competencies:
+  - net.8.timeouts-keepalive
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Phân biệt lỗi 502 Bad Gateway và 504 Gateway Timeout qua phản hồi HTTP và log của reverse proxy"
+  - "Đo thời gian phản hồi thực tế của backend để khoanh vùng nguyên nhân gây gián đoạn trên tuyến proxy"
+  - "Khắc phục sự cố để endpoint /report trả về HTTP 200 ổn định mà vẫn giữ nguyên hoạt động của các endpoint khác"
+topology:
+  nodes:
+    - client
+    - proxy
+    - backend
+  links:
+    - a: "client:eth0"
+      b: "proxy:eth0"
+    - a: "proxy:eth1"
+      b: "backend:eth0"
+  addresses:
+    "client:eth0":
+      - "192.0.2.10/24"
+    "proxy:eth0":
+      - "192.0.2.2/24"
+    "proxy:eth1":
+      - "10.80.3.1/24"
+    "backend:eth0":
+      - "10.80.3.10/24"
+setup:
+  steps:
+    - node: backend
+      file: nginx.conf
+      content: |
+        pid /srv/lab/backend/nginx.pid;
+        error_log /srv/lab/backend/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/backend/tmp;
+          proxy_temp_path /srv/lab/backend/tmp;
+          fastcgi_temp_path /srv/lab/backend/tmp;
+          uwsgi_temp_path /srv/lab/backend/tmp;
+          scgi_temp_path /srv/lab/backend/tmp;
+          server {
+            listen 8080;
+            location = /health { return 200 "ok\n"; }
+            location = /fast { return 200 "fast-ok\n"; }
+          }
+        }
+    - node: backend
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/backend/tmp
+    - node: backend
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/backend/nginx.conf
+    - node: backend
+      file: slow.sh
+      content: |
+        sleep 3
+        printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nreport-ok\n'
+    - node: backend
+      argv:
+        - /bin/bash
+        - -c
+        - "setsid /usr/bin/socat TCP-LISTEN:8081,bind=10.80.3.10,fork,reuseaddr EXEC:'/bin/bash /srv/lab/backend/slow.sh' >/dev/null 2>&1 < /dev/null &"
+    - node: proxy
+      file: nginx.conf
+      content: |
+        pid /srv/lab/proxy/nginx.pid;
+        error_log /srv/lab/proxy/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/proxy/tmp;
+          proxy_temp_path /srv/lab/proxy/tmp;
+          fastcgi_temp_path /srv/lab/proxy/tmp;
+          uwsgi_temp_path /srv/lab/proxy/tmp;
+          scgi_temp_path /srv/lab/proxy/tmp;
+
+          upstream api_fast {
+            server 10.80.3.10:8080;
+            keepalive 16;
+          }
+
+          upstream api_report {
+            server 10.80.3.10:8081;
+          }
+
+          server {
+            listen 80;
+
+            location / {
+              proxy_pass http://api_fast;
+              proxy_http_version 1.1;
+              proxy_set_header Connection "";
+            }
+
+            location /report {
+              proxy_pass http://api_report;
+              proxy_read_timeout 1s;
+            }
+          }
+        }
+    - node: proxy
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/proxy/tmp
+    - node: proxy
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/proxy/nginx.conf
+checks:
+  - id: fast-endpoint-ok
+    description: "Endpoint /fast vẫn hoạt động bình thường với HTTP 200"
+    failMessage: "Endpoint http://192.0.2.2/fast không còn trả về HTTP 200 fast-ok"
+    atStart: pass
+    type: http
+    from: client
+    url: "http://192.0.2.2/fast"
+    status: 200
+    bodyContains: "fast-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: report-endpoint-ok
+    description: "Endpoint /report qua reverse proxy trả về HTTP 200 report-ok"
+    failMessage: "Endpoint http://192.0.2.2/report chưa trả về HTTP 200 report-ok"
+    type: http
+    from: client
+    url: "http://192.0.2.2/report"
+    status: 200
+    bodyContains: "report-ok"
+    timeoutMs: 8000
+    retryMs: 10000
+  - id: backend-still-slow
+    description: "Dịch vụ backend vẫn giữ nguyên độ trễ xử lý gốc (không sửa file trên backend)"
+    failMessage: "Không sửa hoặc xóa /srv/lab/backend/slow.sh; sự cố phải được khắc phục ở cấu hình proxy"
+    atStart: pass
+    type: exec-output
+    node: backend
+    argv:
+      - /bin/cat
+      - /srv/lab/backend/slow.sh
+    contains: "sleep 3"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Trên client, chạy curl -i -w '\\ntime=%{time_total}s\\n' http://192.0.2.2/report và xem /srv/lab/proxy/error.log trên node proxy để xác định lỗi xảy ra ở bước nào."
+  - "Từ node proxy, gọi trực tiếp backend bằng curl -i -w '\\ntime=%{time_total}s\\n' http://10.80.3.10:8081/report để đo thời gian backend thực sự cần để trả lời."
+  - "Trong /srv/lab/proxy/nginx.conf ở khối location /report, tăng proxy_read_timeout lên lớn hơn thời gian xử lý của backend (ví dụ 10s), rồi chạy nginx -c /srv/lab/proxy/nginx.conf -s reload."

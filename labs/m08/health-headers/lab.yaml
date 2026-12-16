@@ -1,0 +1,167 @@
+id: health-headers
+title: "Thiết lập health check và truyền header X-Forwarded-For"
+module: 8
+competencies:
+  - net.8.health-headers
+kind: guided
+level: 3
+minutes: 20
+order: 2
+env: sandbox
+objectives:
+  - "Cấu hình active health check HTTP (option httpchk GET /health) để tự động loại backend lỗi khỏi vòng cân bằng tải"
+  - "Truyền địa chỉ IP thật của client tới backend bằng header X-Forwarded-For (option forwardfor)"
+  - "Kiểm tra trạng thái các backend qua stats socket của HAProxy (show stat)"
+topology:
+  nodes:
+    - client
+    - proxy
+    - be1
+    - be2
+  links:
+    - bridge: pubnet
+      members:
+        - "client:eth0"
+        - "proxy:eth0"
+    - bridge: privnet
+      members:
+        - "proxy:eth1"
+        - "be1:eth0"
+        - "be2:eth0"
+  addresses:
+    "client:eth0":
+      - "192.0.2.10/24"
+    "proxy:eth0":
+      - "192.0.2.2/24"
+    "proxy:eth1":
+      - "10.80.2.1/24"
+    "be1:eth0":
+      - "10.80.2.11/24"
+    "be2:eth0":
+      - "10.80.2.12/24"
+setup:
+  steps:
+    - node: be1
+      file: nginx.conf
+      content: |
+        pid /srv/lab/be1/nginx.pid;
+        error_log /srv/lab/be1/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/be1/tmp;
+          proxy_temp_path /srv/lab/be1/tmp;
+          fastcgi_temp_path /srv/lab/be1/tmp;
+          uwsgi_temp_path /srv/lab/be1/tmp;
+          scgi_temp_path /srv/lab/be1/tmp;
+          server {
+            listen 8080;
+            location = /health { return 200 "ok\n"; }
+            location / { return 200 "be1 xff=[$http_x_forwarded_for] remote=[$remote_addr]\n"; }
+          }
+        }
+    - node: be1
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/be1/tmp
+    - node: be1
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/be1/nginx.conf
+    - node: be2
+      file: nginx.conf
+      content: |
+        pid /srv/lab/be2/nginx.pid;
+        error_log /srv/lab/be2/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/be2/tmp;
+          proxy_temp_path /srv/lab/be2/tmp;
+          fastcgi_temp_path /srv/lab/be2/tmp;
+          uwsgi_temp_path /srv/lab/be2/tmp;
+          scgi_temp_path /srv/lab/be2/tmp;
+          server {
+            listen 8080;
+            location = /health { return 503 "unhealthy\n"; }
+            location / { return 200 "be2 xff=[$http_x_forwarded_for] remote=[$remote_addr]\n"; }
+          }
+        }
+    - node: be2
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/be2/tmp
+    - node: be2
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/be2/nginx.conf
+    - node: proxy
+      file: haproxy.cfg
+      content: |
+        global
+          pidfile /srv/lab/proxy/haproxy.pid
+          stats socket /srv/lab/proxy/admin.sock mode 660 level admin
+
+        defaults
+          mode http
+          timeout connect 5s
+          timeout client 30s
+          timeout server 30s
+
+        frontend http_in
+          bind 192.0.2.2:80
+          default_backend app
+
+        backend app
+          balance roundrobin
+          server be1 10.80.2.11:8080
+          server be2 10.80.2.12:8080
+    - node: proxy
+      argv:
+        - /usr/sbin/haproxy
+        - -D
+        - -f
+        - /srv/lab/proxy/haproxy.cfg
+checks:
+  - id: xff-forwarded
+    description: "Backend nhận được địa chỉ IP của client qua header X-Forwarded-For"
+    failMessage: "Backend chưa nhận được xff=[192.0.2.10] từ proxy"
+    type: http
+    from: client
+    url: "http://192.0.2.2/"
+    status: 200
+    bodyContains: "xff=[192.0.2.10]"
+    timeoutMs: 2000
+    retryMs: 5000
+  - id: health-check-routes-only-healthy
+    description: "Mọi yêu cầu từ client chỉ được chuyển tới backend khỏe mạnh (be1)"
+    failMessage: "Lưu lượng vẫn đang bị chia sang be2 dù /health của be2 trả về 503"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "for i in 1 2 3 4; do curl -sS --max-time 2 http://192.0.2.2/; done"
+    regex: "^be1 [^\\n]*\\nbe1 [^\\n]*\\nbe1 [^\\n]*\\nbe1 [^\\n]*$"
+    timeoutMs: 10000
+    retryMs: 10000
+  - id: haproxy-stat-health
+    description: "Stats socket của HAProxy ghi nhận be1 ở trạng thái UP và be2 ở trạng thái DOWN"
+    failMessage: "Trạng thái trong HAProxy stats chưa phải be1:UP và be2:DOWN"
+    type: exec-output
+    node: proxy
+    argv:
+      - /bin/bash
+      - -c
+      - "echo 'show stat' | /usr/bin/socat - UNIX-CONNECT:/srv/lab/proxy/admin.sock | /usr/bin/awk -F, '$2==\"be1\"||$2==\"be2\"{print $2\":\"$18}' | /usr/bin/sort"
+    equals: "be1:UP\nbe2:DOWN"
+    timeoutMs: 2000
+    retryMs: 10000
+hints:
+  - "Thử gọi trực tiếp /health trên hai backend từ proxy: curl -i http://10.80.2.11:8080/health trả 200, còn curl -i http://10.80.2.12:8080/health trả 503."
+  - "Trong phần backend app của /srv/lab/proxy/haproxy.cfg, thêm option forwardfor để chèn X-Forwarded-For, thêm option httpchk GET /health và gắn từ khóa check vào cuối mỗi dòng server (ví dụ: check inter 1s fall 2 rise 2)."
+  - "Nạp lại cấu hình HAProxy bằng lệnh haproxy -D -f /srv/lab/proxy/haproxy.cfg -sf $(cat /srv/lab/proxy/haproxy.pid), sau đó kiểm tra lại bằng show stat qua socat."

@@ -1,0 +1,42 @@
+steps:
+  - node: proxy
+    file: haproxy.cfg
+    content: |
+      global
+        pidfile /srv/lab/proxy/haproxy.pid
+        stats socket /srv/lab/proxy/admin.sock mode 660 level admin
+
+      defaults
+        timeout connect 5s
+        timeout client 30s
+        timeout server 30s
+
+      frontend http_l7
+        bind 192.0.2.2:80
+        mode http
+        default_backend be_l7
+
+      backend be_l7
+        mode http
+        balance roundrobin
+        http-response set-header X-Proxy-Layer L7
+        server be1 10.80.1.11:8080
+        server be2 10.80.1.12:8080
+
+      frontend tcp_l4
+        bind 192.0.2.2:8080
+        mode tcp
+        default_backend be_l4
+
+      backend be_l4
+        mode tcp
+        balance roundrobin
+        server be1 10.80.1.11:8080
+        server be2 10.80.1.12:8080
+  - node: proxy
+    argv:
+      - /usr/sbin/haproxy
+      - -D
+      - -f
+      - /srv/lab/proxy/haproxy.cfg
+explanation: "Khai báo hai tuyến proxy trên HAProxy: frontend http_l7 (mode http) trên 192.0.2.2:80 phân tích giao thức HTTP, chia tải round-robin sang be1/be2 và chèn header X-Proxy-Layer: L7; frontend tcp_l4 (mode tcp) trên 192.0.2.2:8080 chuyển tiếp luồng TCP thuần túy ở tầng 4 nên không can thiệp vào header HTTP. Khởi chạy haproxy -D để phục vụ cả hai cổng."
