@@ -1,6 +1,6 @@
 # Spec: Gia cố cuối giai đoạn A (bỏ sysAdmin, tiến độ, harness, test, bảo mật nhỏ)
 
-Doc: NETDOJO-SPC-001    Version: v3    Updated: 2026-12-16 16:20 +0700
+Doc: NETDOJO-SPC-001    Version: v4    Updated: 2026-12-16 17:10 +0700
 Status: approved    Type: spec    Owner: lead (Claude)    Approved by: người dùng, 2026-12-16
 
 ## Problem
@@ -90,7 +90,7 @@ Harness và host-diff (F5, F1/F2 sandbox, F4/F6):
 Bảo mật nhỏ:
 - AC14: Danh sách phiên terminal không trả token; token chỉ có trong response tạo phiên. Mọi route `/api/terminal/*`, kể cả GET, kiểm Origin và Sec-Fetch-Site; Origin lạ nhận 403. — verify: unit test route.
 - AC15: Regex của check `exec-output` chỉ so trên tối đa 64 KiB đầu của output. Với output 10 MB, check xong trong vòng 100 ms. — verify: unit test evaluator.
-- AC16: Credential ttyd không xuất hiện trong argv của bất kỳ tiến trình nào trên host. — verify: unit test argv của `docker exec`; probe tích hợp đọc `/proc/*/cmdline` của host trong lúc tạo phiên.
+- AC16: Credential ttyd không xuất hiện trong argv của bất kỳ tiến trình nào API chạy trên host (docker client và các tiến trình con của nó). Phần còn lại được ghi trong ARCHITECTURE: với ttyd 1.7.7, credential vẫn nằm trong cmdline của chính tiến trình ttyd trong container, nên `ps` trên host thấy được. — verify: unit test argv của `docker exec`; probe tích hợp kiểm `/proc/*/cmdline` trên host trong lúc tạo phiên, với mọi tiến trình trừ chính ttyd.
 
 Topology (UI review vòng 2, N1):
 - AC18: Khi panel hẹp làm các node xếp chồng, mỗi cạnh có đường đi riêng: cạnh nối hai node không kề nhau không chạy sau box của node khác, và không có hai nhãn interface đè lên nhau. Nhãn interface nằm sát box của chính node đó. Box hint và heading solution khi nhận focus hiện viền focus (`focus-visible:outline-solid`). — verify: unit test layout với topology dạng bridge 4 node (`bridge-forward`) ở bề rộng 574 px; kiểm bằng trình duyệt thật ở 1280 px và 390 px trên `bridge-forward` và `debug-flow-layers`; `reviewer` UI PASS.
@@ -112,4 +112,5 @@ None. Q-H1 đã được quyết, xem Decisions.
 - 2026-12-16 — Q-H1: ba worker Antigravity qua Orca như wave 4. Phần 1: AC1–AC4 và AC16. Phần 2: AC5 và AC10–AC13. Phần 3: AC6–AC9, AC14, AC15 và AC18. Lead review — người dùng chọn.
 - 2026-12-16 — UI review vòng 2 BLOCK N1 (topology `bridge-forward`) gộp vào spec này thành AC18, không mở vòng 3 — người dùng chọn.
 - 2026-12-16 — Review sandbox-isolation H1 tìm F1 (có từ trước H1). Người học chỉ có `NET_ADMIN` vẫn tạo được macvlan trên `eth0` của container qua `link-netnsid` và tới được IP host trên bridge. Thêm AC19 (lọc egress trong netns gốc của container) — người dùng chọn, thay vì `--network none` hay để sau.
+- 2026-12-16 — AC16 thu hẹp: ttyd 1.7.7 chỉ nhận credential qua `-c` và không xóa khỏi argv; tiến trình trong container hiện trong `/proc` của host. Chỉ đòi argv của tiến trình do API chạy trên host sạch; phần còn lại ghi vào ARCHITECTURE. Đổi kiến trúc terminal (ttyd nghe Unix socket) để sau — người dùng chọn.
 - 2026-12-16 — `netns-veth` dùng node do app tạo thay cho `ip netns add` của người học — lead, dựa trên spike (veth chuyển được vào namespace có sẵn khi không có `SYS_ADMIN`).

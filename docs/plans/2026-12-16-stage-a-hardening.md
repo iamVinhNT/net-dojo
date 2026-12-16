@@ -64,7 +64,7 @@ Verify: - [ ] `npm run test:int` - [ ] `npm run labs:validate` - [ ] `bash scrip
 Depends on: H1 (schema và loader)
 Write scope (sole owner): `apps/api/src/config/`, `apps/api/src/env/sandbox.ts` (chỉ phần chọn tên), `packages/shared/src/lab.ts`, `apps/api/src/labs/loader/`, `labs/m01/`, `tests/int/` (trừ file mới của H4), `scripts/`.    Off limits: `apps/web/`, `apps/api/src/terminal/`, `apps/api/src/labs/evaluator/`.
 Review: correctness, `sandbox-isolation-reviewer` (vì có test host-diff).
-Status: todo
+Status: dispatched (2026-12-16, dispatch `ctx_879225af981c`, worktree `w6-h2-harness`)
 
 ### Task H4: Terminal và evaluator: token, Origin, giới hạn regex, credential ttyd
 Type: implement    Size: M
@@ -75,7 +75,7 @@ Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:int -- term
 Depends on: H1 (session-manager, evaluator), H3 (web)
 Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/terminal.ts`, `apps/api/src/server/guards.ts`, `apps/api/src/labs/evaluator/`, `images/sandbox/` (nếu cần wrapper ttyd), `apps/web/src/components/terminal/`, `apps/web/src/lib/`, `tests/int/ttyd-credential.int.test.ts`; test của các file đó.    Off limits: phạm vi của H2.
 Review: correctness, security, `sandbox-isolation-reviewer` (terminal, process execution).
-Status: todo
+Status: dispatched (2026-12-16, dispatch `ctx_8d24bd288ab4`, worktree `w6-h4-terminal`)
 
 ### Task H5: Lọc egress của sandbox (macvlan, ipvlan qua netns gốc)
 Type: implement    Size: M
@@ -86,7 +86,7 @@ Verify: - [ ] `flock /var/tmp/net-dojo-int.lock npm run test:int -- sandbox-egre
 Depends on: H1 (image, node-shell)
 Write scope (sole owner): `apps/api/src/env/egress-filter.ts` (mới), `tests/int/sandbox-egress.int.test.ts` (mới), `apps/api/test/` (test của file mới), `docs/ARCHITECTURE.md` (D14). Một dòng gọi trong `apps/api/src/env/sandbox.ts`; H2 sửa phần chọn tên của file này, lead gộp khi merge.    Off limits: phạm vi của H2 và H4.
 Review: correctness, security, `sandbox-isolation-reviewer` (bắt buộc).
-Status: todo
+Status: dispatched (2026-12-16, dispatch `ctx_992bfdde1efb`, worktree `w6-h5-egress`)
 
 ### Checkpoint cuối
 - [ ] merge H2, H4, H5; `verify full` qua (AC17)
