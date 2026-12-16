@@ -108,7 +108,10 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
         </IconButton>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-border bg-background p-2">
+      <div
+        data-testid="topology-svg-wrapper"
+        className="shrink-0 overflow-x-auto rounded-lg border border-border bg-background p-2"
+      >
         <svg
           role="img"
           aria-label={ariaLabel}

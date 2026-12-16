@@ -39,7 +39,9 @@ function makeDetail(
     competencies: ['net.2.ns'],
     passed: opts.passed,
     objectives: ['Tạo cặp veth nối hai namespace'],
-    lesson: '## Thực hành\n\nDùng `ip link add` để nối `client` và `server`.',
+    lesson:
+      '## Thực hành\n\nDùng `ip link add` để nối `client` và `server`.\n\n' +
+      Array.from({ length: 20 }, (_, i) => `Step ${i + 1}: configure interface and verify route.`).join('\n\n'),
     sysAdmin: true,
     nodes,
     checks: [
@@ -376,6 +378,18 @@ for (const v of WALK_VARIANTS) {
     // Started lab page: Terminal tab
     await page.goto('/labs/m2-ns-veth');
     await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
+    if (v.width >= 1024) {
+      // Review round 2 item 1: sticky toolbar stays pinned at top=0 when left column scrolls
+      await page.getByTestId('lab-lesson-column').evaluate((el) => {
+        el.scrollTop = 500;
+      });
+      const toolbarTop = await page.getByTestId('lab-toolbar-wrapper').evaluate((el) => el.getBoundingClientRect().top);
+      expect(toolbarTop).toBeGreaterThanOrEqual(0);
+      expect(toolbarTop).toBeLessThanOrEqual(24);
+      await page.getByTestId('lab-lesson-column').evaluate((el) => {
+        el.scrollTop = 0;
+      });
+    }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     ).toBeLessThanOrEqual(1);
@@ -384,6 +398,11 @@ for (const v of WALK_VARIANTS) {
     // Started lab page: Topology tab
     await page.getByTestId('tab-topology').click();
     await expect(page.getByTestId('topology-svg')).toBeVisible();
+    // Review round 2 item 2: topology wrapper must not shrink below SVG height at 375px
+    const wrapperHeight = await page.getByTestId('topology-svg-wrapper').evaluate((el) => el.clientHeight);
+    const svgBox = (await page.getByTestId('topology-svg').boundingBox())!;
+    expect(wrapperHeight).toBeGreaterThanOrEqual(Math.floor(svgBox.height));
+    expect(wrapperHeight).toBeGreaterThanOrEqual(140);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     ).toBeLessThanOrEqual(1);

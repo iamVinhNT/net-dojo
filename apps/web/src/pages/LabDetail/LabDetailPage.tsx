@@ -140,7 +140,7 @@ export const LabDetailPage: React.FC = () => {
         toast.success('All checks passed.');
       }
       requestAnimationFrame(() => {
-        resultsHeadingRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+        resultsHeadingRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
         resultsHeadingRef.current?.focus();
       });
     },
@@ -247,7 +247,10 @@ export const LabDetailPage: React.FC = () => {
       className="flex flex-col lg:h-dvh lg:flex-row lg:overflow-hidden"
     >
       {/* Left column: title, toolbar (sticky only >=1024px), lesson, checks, hints, solution */}
-      <div className="flex min-w-0 flex-col gap-5 p-4 sm:py-6 lg:w-1/2 lg:overflow-y-auto lg:border-r lg:border-border xl:w-5/12 xl:max-w-[40rem]">
+      <div
+        data-testid="lab-lesson-column"
+        className="flex min-w-0 flex-col gap-5 p-4 sm:py-6 lg:w-1/2 lg:overflow-y-auto lg:border-r lg:border-border xl:w-5/12 xl:max-w-[40rem]"
+      >
         <div className="space-y-2">
           <NavLink
             to="/labs"
@@ -280,10 +283,13 @@ export const LabDetailPage: React.FC = () => {
         </div>
 
         {/* Lab toolbar: in flow below 1024px, sticky on solid bg-background from 1024px */}
-        <div className="space-y-1.5">
+        <div
+          data-testid="lab-toolbar-wrapper"
+          className="space-y-1.5 bg-background lg:sticky lg:top-0 lg:z-10"
+        >
           <div
             data-testid="lab-toolbar"
-            className="-mx-4 flex flex-wrap items-center gap-1.5 border-y border-border bg-background px-4 py-2.5 lg:sticky lg:top-0 lg:z-10"
+            className="-mx-4 flex flex-wrap items-center gap-1.5 border-y border-border bg-background px-4 py-2.5"
           >
             <Button
               type="button"

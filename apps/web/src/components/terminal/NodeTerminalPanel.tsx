@@ -63,6 +63,7 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   const [connectionKey, setConnectionKey] = useState(0);
   const [resetNotice, setResetNotice] = useState(false);
   const [evictedNotice, setEvictedNotice] = useState<string | null>(null);
+  const [endedNotice, setEndedNotice] = useState<number | null>(null);
   const [cleanedLeftovers, setCleanedLeftovers] = useState(false);
 
   const sessionsRef = useRef(sessions);
@@ -83,23 +84,29 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
     };
   }, []);
 
-  // Clean up any leftover sandbox sessions from a previous crash/reload on mount
+  // Clean up any leftover sandbox sessions from a previous crash/reload on mount (bounded by 3 s timeout)
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       try {
-        const existing = await getTerminalSessions();
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), 3_000);
+        });
+        const existing = await Promise.race([getTerminalSessions(), timeout]);
         const ownedIds = new Set(Object.values(sessionsRef.current).map((e) => e.session.id));
         const leftovers = existing.filter((s) => s.env === 'sandbox' && !ownedIds.has(s.id));
         await Promise.all(leftovers.map((s) => deleteTerminalSession(s.id).catch(() => undefined)));
       } catch {
         // Best-effort cleanup; session creation will surface any real API error.
       } finally {
+        if (timer !== undefined) clearTimeout(timer);
         if (!cancelled) setCleanedLeftovers(true);
       }
     })();
     return () => {
       cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, []);
 
@@ -116,6 +123,7 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
     setSessions({});
     setOpenError(null);
     setResetNotice(false);
+    setEndedNotice(null);
     setEvictedNotice(null);
   }, [started, resetEpoch]);
 
@@ -123,6 +131,7 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
     if (!node) return;
     setOpenError(null);
     setResetNotice(false);
+    setEndedNotice(null);
 
     const existing = sessionsRef.current[node];
     if (existing && !forceNew) {
@@ -174,10 +183,10 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   // Automatically open session for activeNode when started, after leftover cleanup, and on resetEpoch
   useEffect(() => {
     if (!started || !cleanedLeftovers || !activeNode) return;
-    if (!sessionsRef.current[activeNode] && openingNode !== activeNode && !openError && !resetNotice) {
+    if (!sessionsRef.current[activeNode] && openingNode !== activeNode && !openError && !resetNotice && endedNotice === null) {
       void openSessionForNode(activeNode);
     }
-  }, [started, cleanedLeftovers, activeNode, resetEpoch, openingNode, openError, resetNotice, openSessionForNode]);
+  }, [started, cleanedLeftovers, activeNode, resetEpoch, openingNode, openError, resetNotice, endedNotice, openSessionForNode]);
 
   const handleClosed = useCallback((info: TerminalClosedInfo) => {
     if (info.kind === 'reset') {
@@ -185,17 +194,41 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
       sessionsRef.current = {};
       setSessions({});
       setResetNotice(true);
+      return;
+    }
+    if (info.code === 1000) {
+      const node = activeNodeRef.current;
+      const nextMap = { ...sessionsRef.current };
+      delete nextMap[node];
+      sessionsRef.current = nextMap;
+      setSessions(nextMap);
+      setEndedNotice(1000);
     }
   }, []);
 
   const handleReconnect = useCallback(() => {
-    const active = sessionsRef.current[activeNode];
-    if (active && connectionState.kind === 'closed' && connectionState.code !== 1008 && connectionState.code !== 1011) {
-      setConnectionKey((k) => k + 1);
+    const node = activeNodeRef.current;
+    const active = sessionsRef.current[node];
+    if (!active || (connectionState.kind === 'closed' && (connectionState.code === 1008 || connectionState.code === 1011 || connectionState.code === 1000))) {
+      void openSessionForNode(node, true);
       return;
     }
-    void openSessionForNode(activeNode, true);
-  }, [activeNode, connectionState, openSessionForNode]);
+    void (async () => {
+      try {
+        const list = await getTerminalSessions();
+        if (!mountedRef.current) return;
+        if (list.some((s) => s.id === active.session.id)) {
+          setConnectionKey((k) => k + 1);
+          return;
+        }
+      } catch {
+        // Fall through to opening a fresh session if check fails.
+      }
+      if (mountedRef.current) {
+        void openSessionForNode(node, true);
+      }
+    })();
+  }, [connectionState, openSessionForNode]);
 
   if (!started) {
     return (
@@ -290,6 +323,24 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
             onClick={() => void openSessionForNode(activeNode, true)}
           >
             Reopen shell
+          </Button>
+        </div>
+      )}
+
+      {openingNode !== activeNode && !openError && endedNotice !== null && !activeSession && (
+        <div
+          role="status"
+          data-testid="terminal-disconnected-status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
+        >
+          <span>{describeDisconnect(endedNotice)}</span>
+          <Button
+            type="button"
+            size="sm"
+            data-testid="terminal-reconnect-button"
+            onClick={() => void openSessionForNode(activeNode, true)}
+          >
+            Reconnect
           </Button>
         </div>
       )}

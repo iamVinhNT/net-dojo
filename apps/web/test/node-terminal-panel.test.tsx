@@ -263,4 +263,50 @@ describe('NodeTerminalPanel', () => {
     unmount();
     await waitFor(() => expect(deletedIds).toContain('000000000001'));
   });
+
+  it('opens a fresh session on Reconnect or node switch when server drops session with 1000', async () => {
+    let seq = 0;
+    let activeServerSessions: Array<{ id: string; env: string; node: string; token: string; createdAt: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url.endsWith('/api/terminal/sessions') && method === 'GET') {
+          return jsonResponse(200, activeServerSessions);
+        }
+        if (url.endsWith('/api/terminal/sessions') && method === 'POST') {
+          seq += 1;
+          const body = JSON.parse(String(init?.body)) as { node: string };
+          const s = {
+            id: String(seq).padStart(12, '0'),
+            env: 'sandbox',
+            node: body.node,
+            token: TOKEN,
+            createdAt: '2026-12-16T09:00:00.000Z',
+          };
+          activeServerSessions = [s];
+          return jsonResponse(201, s);
+        }
+        if (url.includes('/api/terminal/sessions/') && method === 'DELETE') {
+          return jsonResponse(200, { ok: true });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      })
+    );
+
+    render(<NodeTerminalPanel nodes={['client', 'server']} started={true} />);
+    await waitFor(() => expect(MockWebSocket.instances.length).toBe(1));
+    act(() => MockWebSocket.instances[0]!.triggerOpen());
+
+    // Server drops session on idle timeout (close 1000) and removes it from server list
+    activeServerSessions = [];
+    act(() => MockWebSocket.instances[0]!.triggerClose(1000));
+
+    expect(await screen.findByTestId('terminal-disconnected-status')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('terminal-reconnect-button'));
+
+    await waitFor(() => expect(MockWebSocket.instances.length).toBe(2));
+    expect(MockWebSocket.instances[1]!.url).toContain('000000000002');
+  });
 });

@@ -82,10 +82,12 @@ describe('LabDetailPage', () => {
     renderLabDetail();
 
     expect(await screen.findByTestId('lab-sysadmin-note')).toBeInTheDocument();
-    // B4: toolbar is in-flow below 1024px (lg:sticky lg:top-0) and has solid bg-background (no /95)
+    // B4: toolbar wrapper is in-flow below 1024px (lg:sticky lg:top-0) and has solid bg-background (no /95)
+    const wrapper = screen.getByTestId('lab-toolbar-wrapper');
+    expect(wrapper.className).toContain('lg:sticky');
+    expect(wrapper.className).not.toMatch(/(?:^|\s)sticky(?:\s|$)/);
+    expect(wrapper.className).toContain('bg-background');
     const toolbar = screen.getByTestId('lab-toolbar');
-    expect(toolbar.className).toContain('lg:sticky');
-    expect(toolbar.className).not.toMatch(/(?:^|\s)sticky(?:\s|$)/);
     expect(toolbar.className).not.toContain('bg-background/95');
     // B6: always-mounted status region near toolbar
     expect(screen.getByTestId('lab-check-live-status')).toHaveAttribute('role', 'status');
