@@ -50,6 +50,7 @@ These bind all code written here. Violating one is a safety or correctness bug. 
 - Spike S1 (`livrables/reports/2026-12-15-spikes-s1-s3.md`): `ip netns add` in a container needs `SYS_ADMIN` and AppArmor unconfined. A writable `/proc/sys` lets root write host-global sysctls without any capability.
 - On this kernel a new network namespace starts with `ip_forward=1`. A lab that teaches forwarding must set it to 0 at setup.
 - The first WireGuard interface makes the host kernel load the `wireguard` module.
+- Lab setup and solutions make the host kernel load modules on first use (spike S4). Only `wireguard` is accepted (decision D-B1, stage B plan). Labs never use `tc ... netem` (`sch_netem`) or nft `log` (`nft_log`, `nf_log_syslog`, `nfnetlink_log`): make timeouts with an nft `drop` rule and observe packets with `counter` or `nft monitor trace`. nft `log` output from a child netns is not visible anyway (`nf_log_all_netns=0`).
 - Host interface lists change when other containers on the machine start or stop. Compare host state only after filtering interfaces of other containers.
 - Docker 29 uses the containerd image store, so `kind load docker-image` can fail. Kube Dojo falls back to pulling images directly.
 - Addresses in topologies use 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 and 2001:db8::/32 for the fake Internet, and a private 10.x range for internal networks, so they never clash with the host LAN or VPN.

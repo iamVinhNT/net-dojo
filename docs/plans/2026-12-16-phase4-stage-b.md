@@ -1,10 +1,10 @@
 # Plan: phase 4, giai đoạn B (module 4–10, thi thử sự cố)
 
 Doc: NETDOJO-PLN-004
-Version: v1.0
-Updated: 2026-12-16 20:30 +0700
+Version: v1.1
+Updated: 2026-12-16 21:45 +0700
 Status: approved    Type: plan
-Approved by: người dùng, 2026-12-16 (duyệt v0.1 không sửa, gồm các đề xuất trong plan: Task 1 sửa regex m03, bộ đề mỗi module 3–10 một sự cố, cách chạy ở mục "Cách chạy")
+Approved by: người dùng, 2026-12-16 (duyệt v0.1 không sửa, gồm các đề xuất trong plan: Task 1 sửa regex m03, bộ đề mỗi module 3–10 một sự cố, cách chạy ở mục "Cách chạy"); v1.1 duyệt 2026-12-16 không sửa: cách chạy bằng Orca worker Antigravity, D-B1, D-B2, D-B3
 Spec: `docs/PRD.md` (v5, đã duyệt), phạm vi B. Cách làm: `docs/ARCHITECTURE.md` v4.9. Nền: `main` `ac14512` (giai đoạn A và gia cố H1–H5 xong).
 Review: chưa có vòng nào.
 
@@ -89,7 +89,7 @@ Verify: - [ ] `npm run sandbox:build` - [ ] `npm run test:int -- sandbox-image s
 Depends on: 2
 Write scope (sole owner): `images/sandbox/`, `tests/int/sandbox-image.int.test.ts`, `docs/ARCHITECTURE.md` (Stack)    Off limits: `apps/`, `packages/shared`
 Shared interface/resource: Docker của host
-Status: todo
+Status: skipped (D-B2: S4 không đòi gói mới; không thêm `unbound`)
 
 ### Task 6: Nạp bộ đề và `labs:validate` cho bộ đề
 Type: implement    Size: M
@@ -179,7 +179,83 @@ Không thuộc B: AC15 của PRD (Q1), AC25–AC27 và module 11–12 (C). AC1, 
 
 ## Cách chạy
 
-Đề xuất, giống giai đoạn A: lead làm Task 1, 3, 6, 7 trong một phiên (hợp đồng và an toàn, sửa chéo nhiều), dùng subagent cho phần đọc và review. Task 2 (spike) và Task 4 (DESIGN.md) chạy song song wave 1 vì không đụng mã. Task 8 chạy song song với Task 6–7 vì e2e dùng API giả. Task 9–17 (nội dung) là chỗ hợp chia cho Orca worker Antigravity, mỗi module một worker, review bởi provider khác, harness tuần tự qua `flock`; chỉ làm khi người dùng đồng ý lúc đó.
+v1.1 thay cách chạy của v1.0 (lead làm hầu hết, worker chỉ cho nội dung). Task, AC và write scope từng task giữ nguyên, trừ Task 7 tách thành 7a, 7t, 7b như dưới đây.
+
+### Ai làm gì
+
+- Lead (Claude, phiên chính): Task 4 (cần `impeccable` và người dùng duyệt), Task 6 (đã có mã, còn review), Task 7a và 7b (chủ sandbox, gate 409, sửa chéo `routes/{labs,env,terminal,topology}.ts`: thuộc ưu tiên an toàn, không giao). Lead viết brief, review, gộp nhánh, chạy `verify.sh full` ở checkpoint, giữ `docs/`, `CHANGELOG.md`, `change-log/`, `AGENTS.md`, `mock.yaml`.
+- Worker: Orca worker Antigravity, mỗi task một worker.
+  - Lệnh: `orca orchestration worker-start --environment local --agent antigravity --model gemini-4-hydrogen --effort medium --worktree new-child --name sb-<task> --spec-file <brief>`. Id agent và model lấy từ `orca agent models --agent antigravity`.
+  - Mỗi worker có worktree và nhánh riêng `sb-<task>`, tách từ `phase4-stage-b`. Worker commit trên nhánh của mình, không push, không gộp nhánh.
+  - Tối đa 4 worker chạy cùng lúc. Worker sau bắt đầu khi có chỗ trống.
+- Review: provider khác với người viết. Lead chạy subagent Claude: `lab-content-reviewer` cho lab, `reviewer` (correctness) cho mã, `impeccable` critique/audit và `ui-ux-checklist` cho Task 8. Lỗi cần sửa gửi lại đúng worker đó bằng `orca orchestration send --to dispatch:<id>`. Tối đa hai vòng sửa, sau đó báo người dùng.
+
+### Danh sách worker
+
+| Worker | Task | Bắt đầu khi | Write scope | Worker tự verify |
+|---|---|---|---|---|
+| `sb-7t` | 7t: unit test engine và route thi | L1 xong | `apps/api/test/exam-*.test.ts` | `npx vitest run apps/api/test/exam` |
+| `sb-m04` … `sb-m10` | 9–15 (một module một worker) | D-B1 đã commit vào `AGENTS.md`; không chờ L1 hay wave 2 | `labs/mNN/` của module đó | `npm run labs:validate`, `npx vitest run apps/api/test/lab-regex-budget.test.ts`, harness của module, `npm run curriculum:coverage -- --modules <n>` |
+| `sb-web` | 8 | `DESIGN.md` được duyệt (Task 4) | `apps/web/`, `tests/e2e/` | `npx vitest run apps/web`, `npm run test:e2e` |
+| `sb-i14` | 16 (i1–i4) | Task 7 đã gộp; lab m03–m06 đã gộp | `labs/mock/net-mock-1/i1-*` … `i4-*` | `npm run labs:validate`, harness `mock` |
+| `sb-i58` | 17 (i5–i8 và ca cả bài) | Task 7 đã gộp; lab m07–m10 đã gộp | `labs/mock/net-mock-1/i5-*` … `i8-*`, `tests/int/exam.int.test.ts` (ca bộ đề thật) | harness `mock`, `npm run test:int -- exam` qua `flock` |
+
+Task 7 tách:
+- 7a (lead): `apps/api/src/exam/`, `routes/exam.ts`, đăng ký route.
+- 7t (worker): viết test theo các ca ở mục Next của `HANDOFF.md` và AC của Task 7, không sửa `apps/api/src`. Lỗi tìm thấy trong engine ghi vào báo cáo để lead sửa. Test do một agent khác viết cũng là một góc nhìn độc lập.
+- 7b (lead): gate, chủ sandbox, `resume()` lúc khởi động, test tích hợp `tests/int/exam.int.test.ts` (AC20).
+
+### Thứ tự
+
+1. L1 (lead):
+   - Review correctness Task 6 và Task 7a.
+   - Chạy `verify changed`, rồi commit trên `phase4-stage-b`. Worker tách nhánh từ commit này.
+2. Đợt 1 (4 worker): `sb-m04`, `sb-m05`, `sb-m06` chạy ngay khi D-B1 đã commit; `sb-7t` khi L1 xong. Lead làm L1 rồi 7b song song.
+3. Đợt 2: `sb-m07`, `sb-m08`, `sb-m09`, `sb-m10`, chạy khi đợt 1 trả chỗ trống. Lead làm Task 4 và chờ người dùng duyệt `DESIGN.md`.
+4. Đợt 3: `sb-web`, khi `DESIGN.md` đã duyệt và có chỗ trống.
+5. Đợt 4: trước đợt này lead ghi `labs/mock/net-mock-1/mock.yaml` (8 id sự cố, trọng số) cùng 8 thư mục chỗ giữ hợp lệ theo dải địa chỉ dưới đây, để `labs:validate` qua trong lúc hai worker viết song song. Rồi `sb-i14` và `sb-i58` chạy song song, khi điều kiện trong bảng đủ.
+6. Checkpoint sau wave 2 và checkpoint cuối giai đoạn B: lead làm, như các mục checkpoint ở trên.
+
+Gộp nhánh: lead gộp `--no-ff` vào `phase4-stage-b` theo thứ tự WORKTREE.md (API trước, rồi web và lab). Sau mỗi lần gộp, lead chạy lại harness của module đó, rồi xóa worktree và nhánh của worker. Lab không đụng mã nên gộp được ngay khi review PASS, không chờ nhau.
+
+### Dải địa chỉ của bộ đề v1 (chốt trước để 2 worker viết song song)
+
+Sự cố `iN` (N = 1…8) lấy từ module N+2 (i1 = m03 … i8 = m10). Mỗi sự cố dùng:
+- mạng nội bộ `10.<N>0.0.0/16`: `10.10.0.0/16`, `10.20.0.0/16`, … `10.80.0.0/16`;
+- "Internet giả" `198.51.100.<32·(N−1)>/27`: i1 dùng `.0/27`, i8 dùng `.224/27`;
+- IPv6 `2001:db8:<N>::/48`.
+
+Không sự cố nào dùng `192.0.2.0/24` hay `203.0.113.0/24`; hai dải này để cho lab module. Địa chỉ mà setup hay lời giải thêm vào cũng phải nằm trong dải của sự cố.
+
+### Quy tắc trong mọi brief worker
+
+- Brief tự đủ: task và AC (dẫn plan này và số task), write scope, lệnh verify, nội dung cần nộp.
+- Worker đọc `AGENTS.md`, `MAP.md` và file `context/` liên quan. Lab tham khảo: `labs/m03/`.
+- Dòng cuối brief: `Placement: this machine (local), the user named it.`
+- Lần đầu trong worktree, worker chạy `npm ci && npm run build`. Mỗi worktree có `.data/` riêng.
+- Docker dùng chung:
+  - Mọi lệnh chạy test tích hợp có dạng `flock -w 3600 /var/tmp/net-dojo-int.lock …`. Chờ đến 3600 s vì có 4 worker xếp hàng.
+  - Worker không chạy `verify.sh full`: lệnh này chạy `test:int` không qua `flock`. Worker chạy `bash scripts/verify.sh changed`, cộng harness qua `flock`.
+  - Worker không gọi `docker rm`, `docker prune`, `sudo` hay `modprobe`, và không động vào container nào không do harness tạo.
+- Nội dung:
+  - Bài giảng tiếng Việt, dẫn trang chính thức đã dùng.
+  - Không chép văn bản từ `sources/` (Q1).
+  - Lab sự cố chỉ nêu triệu chứng, không nêu lỗi đã cấy.
+  - Check không phụ thuộc Internet thật.
+  - Theo D-B1: không dùng `tc netem`, không dùng `nft log`.
+- Báo cáo `worker_done` gồm:
+  - commit trên nhánh;
+  - từng lệnh verify kèm kết quả;
+  - thời gian Start của từng lab;
+  - đoạn đề xuất cho `CHANGELOG.md` và `docs/` (lead quyết có ghi hay không);
+  - việc làm dở hoặc lỗi gặp ngoài scope.
+- Cần đổi gì ngoài write scope, hoặc gặp câu hỏi không tự quyết được: hỏi lead bằng `ask`, không tự sửa.
+
+### Quyết định đã duyệt cùng v1.1 (người dùng, 2026-12-16)
+
+- D-B1: module kernel của host. Chỉ chấp nhận `wireguard` (module 9 cần, đã biết từ S1). Lab tạo timeout bằng nft drop, không dùng `tc netem`. Lab quan sát gói bằng counter hoặc `nft monitor trace`, không dùng `nft log`. Đã ghi vào Traps của `AGENTS.md`.
+- D-B2: không thêm `unbound`, bỏ Task 5. Bài DNS dạy đệ quy bằng lý thuyết cộng với `dig` trên dnsmasq, theo đúng vai trò của dnsmasq (S4).
+- D-B3: worker dùng Antigravity `gemini-4-hydrogen`, effort `medium`, tối đa 4 worker cùng lúc. Tổng cộng 11 worker: 7t, m04–m10, web, i14, i58.
 
 ## Risks and mitigations
 
@@ -191,6 +267,9 @@ Không thuộc B: AC15 của PRD (Q1), AC25–AC27 và module 11–12 (C). AC1, 
 | `TIME_WAIT` kéo dài 60 s cố định | Check chờ lâu hoặc chập chờn | Check đọc trạng thái ngay sau thao tác, không chờ hết hạn |
 | Start bài thi với 8 topology quá chậm | Người học chờ lâu, request quá hạn | Đo trong Task 7; dựng song song theo sự cố hoặc chạy bằng job có tiến trình nếu quá 30 s |
 | Sự cố thi để lộ đáp án qua bài giảng hoặc tên node | Bài thi không đo được gì | Sự cố thi chỉ nêu triệu chứng; `lab-content-reviewer` soát |
+| Worker Antigravity vi phạm invariant hoặc viết check pass nhầm | Ưu tiên số 1 và số 2 | Write scope của worker chỉ là dữ liệu lab hoặc test; lab chạy trong sandbox D12; `lab-content-reviewer` (Claude) soát mọi lab; harness kiểm Check fail lúc đầu và pass sau lời giải |
+| 4 worker cùng cần Docker | Harness chờ lâu, timeout `flock` | `flock -w 3600`; worker không chạy `verify full`; lead chạy `full` một mình ở checkpoint |
+| Hai worker bộ đề đặt địa chỉ chồng nhau | Loader từ chối bộ đề | Dải địa chỉ chốt trước trong mục "Cách chạy"; lead viết `mock.yaml` |
 | Check pass nhầm ở lab mới | Chấm sai (ưu tiên số 2) | Harness kiểm từng check lúc Start và sau 30 s; test ngân sách regex; review nội dung |
 
 ## Open questions
