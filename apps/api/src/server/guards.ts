@@ -1,3 +1,4 @@
+import { GUARD_ERROR_CODES } from './errors.js';
 
 export const VITE_DEV_ORIGINS = [
   'http://127.0.0.1:5273',
@@ -101,6 +102,77 @@ export function requestHasBody(headers: Record<string, string | string[] | undef
     return true;
   }
   return false;
+}
+
+export interface UpgradeGuardOptions {
+  hostHeader: string | undefined;
+  originHeader: string | undefined;
+  secFetchSiteHeader: string | undefined;
+  port: number;
+  /** Whether the Vite dev origins are accepted (see resolveAllowDevOrigins). */
+  allowDevOrigins: boolean;
+  hasToken: boolean;
+}
+
+export type UpgradeGuardResult =
+  | { ok: true }
+  | { ok: false; statusCode: number; code: string; message: string };
+
+/**
+ * Guard check for WebSocket upgrade requests.
+ * Runs exact same checks as HTTP mutating routes:
+ * 1. Host header check
+ * 2. Sec-Fetch-Site (if present, must be same-origin or none)
+ * 3. Origin header (if present, must be allowed host/dev origin)
+ * 4. If neither Origin nor Sec-Fetch-Site are present: only allowed if session token is provided.
+ */
+export function verifyUpgradeGuards(options: UpgradeGuardOptions): UpgradeGuardResult {
+  const { hostHeader, originHeader, secFetchSiteHeader, port, allowDevOrigins, hasToken } =
+    options;
+
+  if (!isAllowedHost(hostHeader, port)) {
+    return {
+      ok: false,
+      statusCode: 403,
+      code: GUARD_ERROR_CODES.FORBIDDEN_HOST,
+      message: 'Forbidden: invalid Host header',
+    };
+  }
+
+  if (secFetchSiteHeader && typeof secFetchSiteHeader === 'string') {
+    if (!isAllowedSecFetchSite(secFetchSiteHeader)) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: GUARD_ERROR_CODES.FORBIDDEN_CROSS_SITE,
+        message: 'Forbidden: cross-site request rejected',
+      };
+    }
+  }
+
+  if (originHeader !== undefined) {
+    if (!isAllowedOrigin(originHeader, port, allowDevOrigins)) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: GUARD_ERROR_CODES.FORBIDDEN_ORIGIN,
+        message: 'Forbidden: origin not allowed',
+      };
+    }
+  }
+
+  const hasOrigin = originHeader !== undefined;
+  const hasSecFetchSite = Boolean(secFetchSiteHeader && typeof secFetchSiteHeader === 'string');
+  if (!hasOrigin && !hasSecFetchSite && !hasToken) {
+    return {
+      ok: false,
+      statusCode: 403,
+      code: GUARD_ERROR_CODES.FORBIDDEN_ORIGIN,
+      message: 'Forbidden: origin not allowed',
+    };
+  }
+
+  return { ok: true };
 }
 
 function safeDecode(value: string): string {

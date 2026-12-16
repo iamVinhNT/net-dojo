@@ -17,6 +17,10 @@ describe('route registry', () => {
       { method: 'GET', path: '/api/progress', mutating: false },
       { method: 'GET', path: '/api/env', mutating: false },
       { method: 'DELETE', path: '/api/env/:env', mutating: true },
+      { method: 'POST', path: '/api/terminal/sessions', mutating: true },
+      { method: 'GET', path: '/api/terminal/sessions', mutating: false },
+      { method: 'DELETE', path: '/api/terminal/sessions/:id', mutating: true },
+      { method: 'GET', path: '/api/terminal/sessions/:id/ws', mutating: false },
     ]);
   });
 
@@ -31,6 +35,8 @@ describe('route registry', () => {
       'POST /api/labs/:id/hints/:level',
       'POST /api/labs/:id/solution',
       'DELETE /api/env/:env',
+      'POST /api/terminal/sessions',
+      'DELETE /api/terminal/sessions/:id',
     ]);
   });
 });

@@ -24,6 +24,8 @@ RUN rm -rf /etc/netns && mkdir -p /srv/lab /run/netns
 COPY bin/ttyd /usr/local/bin/ttyd
 COPY node-shell /usr/local/bin/node-shell
 COPY node-shell-stage2 /usr/local/lib/net-dojo/node-shell-stage2
-RUN chmod 0755 /usr/local/bin/ttyd /usr/local/bin/node-shell /usr/local/lib/net-dojo/node-shell-stage2
+COPY bashrc /usr/local/lib/net-dojo/bashrc
+RUN chmod 0755 /usr/local/bin/ttyd /usr/local/bin/node-shell /usr/local/lib/net-dojo/node-shell-stage2 && \
+    chmod 0644 /usr/local/lib/net-dojo/bashrc
 
 CMD ["/usr/bin/sleep", "infinity"]

@@ -12,6 +12,12 @@ import {
 } from './labs.js';
 import { getProgressRoute } from './progress.js';
 import { getEnvRoute, deleteEnvRoute } from './env.js';
+import {
+  postTerminalSessionRoute,
+  getTerminalSessionsRoute,
+  deleteTerminalSessionRoute,
+  getTerminalWsRoute,
+} from './terminal.js';
 
 registerRoute(healthRoute);
 registerRoute(preflightRoute);
@@ -25,6 +31,10 @@ registerRoute(solutionLabRoute);
 registerRoute(getProgressRoute);
 registerRoute(getEnvRoute);
 registerRoute(deleteEnvRoute);
+registerRoute(postTerminalSessionRoute);
+registerRoute(getTerminalSessionsRoute);
+registerRoute(deleteTerminalSessionRoute);
+registerRoute(getTerminalWsRoute);
 
 export * from './registry.js';
 export * from './health.js';
@@ -32,3 +42,4 @@ export * from './preflight.js';
 export * from './labs.js';
 export * from './progress.js';
 export * from './env.js';
+export * from './terminal.js';

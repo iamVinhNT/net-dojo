@@ -23,6 +23,7 @@ import {
 } from './guards.js';
 import { validateWithSchema } from './validation.js';
 import { initLabCatalog, isLabCacheInitialized } from '../labs/loader/index.js';
+import { attachTerminalUpgradeHandler, shutdownTerminal } from '../terminal/index.js';
 
 export interface ServerOptions {
   host?: string;
@@ -412,6 +413,11 @@ export function buildServer(options?: ServerOptions): FastifyInstance {
       attachRoute(route);
     }
   }
+
+  attachTerminalUpgradeHandler(server.server, { allowDevOrigins });
+  server.addHook('onClose', async () => {
+    await shutdownTerminal();
+  });
 
   // F5: Wrap server.listen correctly: enforce 127.0.0.1, support callbacks, update effectivePort, throw on unhandled args
   const originalListen = server.listen.bind(server);
