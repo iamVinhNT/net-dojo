@@ -11,7 +11,7 @@ env: sandbox
 objectives:
   - "Hiểu cách conntrack theo dõi trạng thái kết nối (invalid, established, related, new)"
   - "Thiết lập tường lửa stateful với policy drop và luật ct state established,related accept"
-  - "Dùng counter có tên và nft monitor trace để quan sát gói tin bị chặn thay cho log nhân"
+  - "Dùng counter có tên để đếm gói tin bị chặn thay cho log nhân (và hiểu vai trò của nft monitor trace)"
 topology:
   nodes:
     - client
@@ -81,8 +81,8 @@ checks:
     timeoutMs: 2000
     retryMs: 1000
   - id: fw-ct-stateful
-    description: "Chain input có rule ct state established,related accept"
-    failMessage: "Chưa thấy rule ct state established,related accept trong chain inet fw input"
+    description: "Chain input có rule ct state established,related accept đứng trước rule drop"
+    failMessage: "Chưa thấy rule ct state established,related accept đứng trước rule drop trong chain inet fw input"
     type: exec-output
     node: server
     argv:
@@ -92,7 +92,22 @@ checks:
       - inet
       - fw
       - input
-    contains: "ct state established,related accept"
+    regex: "^(?:(?!counter name \"dropped_in\" drop)[\\s\\S])*ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: fw-counter-on-drop
+    description: "Chain input gắn counter có tên dropped_in vào rule drop"
+    failMessage: "Chưa thấy rule counter name \"dropped_in\" drop trong chain inet fw input"
+    type: exec-output
+    node: server
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - fw
+      - input
+    contains: "counter name \"dropped_in\" drop"
     timeoutMs: 2000
     retryMs: 1000
   - id: http-port-80-ok
@@ -146,6 +161,6 @@ checks:
     timeoutMs: 2000
     retryMs: 1000
 hints:
-  - "Trên server, tạo bảng inet fw và counter có tên dropped_in: nft add table inet fw && nft add counter inet fw dropped_in."
-  - "Tạo chain input với policy drop và thêm các rule theo thứ tự: iif \"lo\" accept, ct state invalid drop, ct state established,related accept, tcp dport 80 accept."
+  - "Trên server, tạo bảng inet fw, một bộ đếm có tên dropped_in để thống kê gói rơi, và base chain input với policy drop."
+  - "Thêm các rule theo đúng thứ tự: iif \"lo\" accept, ct state invalid drop, ct state established,related accept, tcp dport 80 accept."
   - "Ở cuối chain input, đếm các gói bị rơi bằng counter có tên trước khi drop: nft add rule inet fw input counter name \"dropped_in\" drop."

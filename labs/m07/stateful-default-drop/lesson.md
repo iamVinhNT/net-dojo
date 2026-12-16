@@ -19,7 +19,7 @@ Một cấu hình `input` chuẩn luôn đặt `ct state invalid drop` và `ct s
 
 Trong thực tế sản xuất, quản trị viên thường thêm rule `log prefix "DROP_IN: "` trước khi drop để ghi nhận gói tin bị chặn vào nhật ký nhân (`dmesg` / syslog), hoặc gửi qua `nflog` (`log group 5`) để thu bằng `tcpdump -i nflog:5`.
 
-Tuy nhiên, trong môi trường sandbox dùng network namespace con trên Linux (`nf_log_all_netns=0`), **log nhân từ `nft log` trong namespace con không hiển thị ra ngoài (`dmesg` bị chặn)**. Thay vào đó, trong bài thực hành này bạn dùng hai công cụ chuẩn xác và nhẹ hơn:
+Tuy nhiên, trong môi trường sandbox dùng network namespace con trên Linux (`nf_log_all_netns=0`), **log nhân từ `nft log` trong namespace con không hiển thị ra ngoài (`dmesg` bị chặn)**, nên **không dùng `nft log` trong sandbox này**. Thay vào đó, trong bài thực hành này bạn dùng hai công cụ chuẩn xác và nhẹ hơn:
 
 1. **Named counter (`counter`)**: khai báo bộ đếm có tên (ví dụ `dropped_in`) trong bảng để thống kê số gói và số byte chạm tới rule, kiểm tra nhanh bằng `nft list counters`.
 2. **`nft monitor trace`**: gắn `meta nftrace set 1` vào rule nghi ngờ rồi chạy `nft monitor trace` để theo dõi từng bước gói tin đi qua các chain.
@@ -65,8 +65,9 @@ timeout 3 bash -c 'exec 3<>/dev/tcp/10.70.2.10/9090; echo ok >&3; exec 3>&-' && 
 
 ## Nguồn
 
-- nftables wiki — Matching connection tracking stateful information: https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_information
+- nftables wiki — Matching connection tracking stateful metainformation: https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation
 - nftables wiki — Counters: https://wiki.nftables.org/wiki-nftables/index.php/Counters
 - nftables wiki — Ruleset debug/tracing: https://wiki.nftables.org/wiki-nftables/index.php/Ruleset_debug/tracing
+- Linux Kernel Netfilter sysctl (`nf_log_all_netns`): https://docs.kernel.org/networking/netfilter-sysctl.html
 - `nft(8)` man page: https://manpages.debian.org/bookworm/nftables/nft.8.en.html
 - `iptables-extensions(8)` man page (mục `conntrack`): https://man7.org/linux/man-pages/man8/iptables-extensions.8.html

@@ -10,8 +10,8 @@ minutes: 20
 order: 3
 env: sandbox
 objectives:
-  - "Dùng nft -a list chain, nft list counters và conntrack -L để khoanh vùng điểm chặn gói tin"
-  - "Xác định nguyên nhân lưu lượng HTTP hợp lệ từ client tới server bị chặn tại router"
+  - "Dùng nft -a list chain, tcpdump và nft monitor trace để khoanh vùng điểm chặn gói tin"
+  - "Xác định nguyên nhân lưu lượng HTTP hợp lệ từ client tới server bị hết thời gian chờ"
   - "Khôi phục kết nối HTTP cổng 80 mà vẫn giữ nguyên policy drop và chặn các cổng khác"
 topology:
   nodes:
@@ -152,10 +152,10 @@ checks:
       - inet
       - fw
       - forward
-    contains: "ct state established,related accept"
+    regex: "ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
     timeoutMs: 2000
     retryMs: 1000
 hints:
-  - "Thử curl -m 2 http://10.70.4.20/ từ client (sẽ timeout), rồi chạy nft list counters và nft -a list chain inet fw forward trên router để xem rule nào đang khớp trước."
-  - "Rule trong chain nftables được duyệt từ trên xuống dưới và dừng ở verdict đầu tiên. Kiểm tra xem có rule drop rộng nào đang đứng phía trên rule tcp dport 80 accept hay không."
+  - "Thử gọi curl -m 2 http://10.70.4.20/ từ client và bắt gói tin trên các giao diện bằng tcpdump để xem gói tin đi tới đâu, đồng thời kiểm tra cấu hình tường lửa hiện có."
+  - "Rule trong chain nftables được duyệt từ trên xuống dưới và dừng ở verdict đầu tiên. Dùng nft -a list chain inet fw forward (hoặc gắn meta nftrace set 1 và chạy nft monitor trace) để xem rule nào đang khớp trước."
   - "Xoá rule drop rộng đang chắn trước bằng handle (nft delete rule inet fw forward handle <N>) hoặc dựng lại chain forward theo đúng thứ tự: ct state trước, rồi tcp dport 80 accept, cuối cùng mới đến rule drop/policy drop."

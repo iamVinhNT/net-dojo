@@ -23,14 +23,14 @@ Khi tạo một base chain, bạn khai báo ba thuộc tính:
 
 ### Đối chiếu nftables và iptables (`iptables-nft`)
 
-Trên các bản phân phối Linux hiện đại (như Debian 12), lệnh `iptables` thực chất là **`iptables-nft`** (`iptables v1.8.9 (nf_tables)`): nó dịch cú pháp `iptables` quen thuộc xuống cùng hệ thống `nf_tables` và **conntrack** trong nhân (tức là vẫn có trạng thái kết nối — không phải "stateless"). Bạn có thể dùng công cụ `iptables-translate` để xem rule `iptables` tương ứng với lệnh `nft` nào:
+Trên các bản phân phối Linux hiện đại (như Debian 12), lệnh `iptables` thực chất là **`iptables-nft`** (`iptables v1.8.9 (nf_tables)`): nó dịch cú pháp `iptables` quen thuộc xuống cùng hệ thống `nf_tables` và **conntrack** trong nhân (tức là vẫn có trạng thái kết nối — không phải "stateless"). Lưu ý rằng `iptables` chỉ xử lý IPv4 (tương ứng bảng `ip` trong `nftables`), trong khi họ `inet` của `nftables` áp dụng cho cả IPv4 lẫn IPv6. Bạn có thể dùng `iptables-translate` để xem bản dịch trực tiếp từ `iptables` sang `nft`:
 
-| Mục đích | Cú pháp `iptables` | Cú pháp `nft` tương đương |
+| Mục đích | Cú pháp `iptables` | Kết quả từ `iptables-translate` / `nft` |
 |---|---|---|
-| Chặn mặc định đầu vào | `iptables -P INPUT DROP` | `chain input { type filter hook input priority 0; policy drop; }` |
-| Cho phép loopback | `iptables -A INPUT -i lo -j ACCEPT` | `nft add rule inet fw input iif "lo" accept` |
-| Mở cổng TCP 80 | `iptables -A INPUT -p tcp --dport 80 -j ACCEPT` | `nft add rule inet fw input tcp dport 80 accept` |
-| Chặn cổng TCP 8080 | `iptables -A INPUT -p tcp --dport 8080 -j DROP` | `nft add rule inet fw input tcp dport 8080 drop` |
+| Chặn mặc định đầu vào | `iptables -P INPUT DROP` | `iptables-translate` báo `# Translation not implemented`; trong `nft`, đặt `policy drop;` khi khai báo chain `input` |
+| Cho phép loopback | `iptables -A INPUT -i lo -j ACCEPT` | `nft 'add rule ip filter INPUT iifname "lo" counter accept'` |
+| Mở cổng TCP 80 | `iptables -A INPUT -p tcp --dport 80 -j ACCEPT` | `nft 'add rule ip filter INPUT tcp dport 80 counter accept'` |
+| Chặn cổng TCP 8080 | `iptables -A INPUT -p tcp --dport 8080 -j DROP` | `nft 'add rule ip filter INPUT tcp dport 8080 counter drop'` |
 
 Thử chạy `iptables-translate -A INPUT -p tcp --dport 80 -j ACCEPT` ngay trong terminal để quan sát kết quả dịch trực tiếp.
 
@@ -62,10 +62,10 @@ Trên node **`server`**, hãy cấu hình tường lửa cơ bản bằng `nftab
 
 ## 4. Cách tự kiểm tra
 
-1. Trên `server`, xem lại chain `input` (cờ `-n` hiển thị số cổng thay vì tên dịch vụ):
+1. Trên `server`, xem lại chain `input` (`nft` in số cổng mặc định; nếu muốn in tên dịch vụ dùng `-S`, còn `-n` in mọi giá trị ở dạng số như `priority 0`):
 
 ```sh
-nft -n list chain inet fw input
+nft list chain inet fw input
 ```
 
 2. Trên `client`, kiểm tra cổng `80` vẫn trả về mã `200` còn cổng `8080` bị `timed out`:
