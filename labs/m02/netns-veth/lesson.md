@@ -20,7 +20,7 @@ Trong Linux, thay vì trao toàn quyền `root` tuyệt đối, kernel chia đ�
 - Lệnh `ip netns add` cần thực hiện `unshare(2)` và `mount(2)` để gắn bind-mount namespace vào `/run/netns/`, đồng thời `ip -n <name>` cần `setns(2)` — tất cả đều đòi hỏi quyền `CAP_SYS_ADMIN` (xem `ip-netns(8)` và `capabilities(7)`).
 - Giữ `CAP_SYS_ADMIN` trong shell người học sẽ cho phép remount `/proc/sys` hoặc thoát khỏi ranh giới cô lập của sandbox, nên mọi shell người học trong Net Dojo đều drop `CAP_SYS_ADMIN`.
 - Thay vào đó, ứng dụng tạo sẵn ba namespace `host`, `ns-a` và `ns-b` khi khởi động lab. Shell của bạn vẫn giữ `CAP_NET_ADMIN` — như quan sát thực tế trong sandbox này, quyền đó đủ để tạo cặp `veth` (`ip link add`) và chuyển một đầu sang namespace khác (`ip link set <dev> netns <ns>`).
-- **Lưu ý về `CAP_NET_ADMIN`:** Với quyền này bạn có thể đẩy một đầu `veth` sang node khác hoặc vào namespace gốc của container (`netns 1`), nhưng không nên làm vậy; để chuyển sang thao tác trên node khác, hãy dùng thanh chọn node trên giao diện.
+- **Lưu ý về `CAP_NET_ADMIN`:** chỉ chuyển đúng đầu `veth` mà bài yêu cầu sang đúng node đích. Không chuyển interface nào vào namespace gốc của container: trong `ip link set <dev> netns 1`, số `1` nghĩa là namespace của tiến trình có PID 1, không phải một node của lab. Muốn gõ lệnh trên node khác, hãy chọn node đó trên thanh chọn node, không chuyển interface.
 
 ### Cặp `veth` (Virtual Ethernet)
 
@@ -28,7 +28,7 @@ Một cặp `veth` luôn gồm hai interface ảo nối thông trực tiếp v�
 
 ### Quy tắc `lo`
 
-Mỗi namespace mới sinh ra đều có interface `lo` ở trạng thái `DOWN` — cần đảm bảo `lo` được bật lên (`ip link set lo up`) để lưu lượng loopback (`127.0.0.1/8`) hoạt động bình thường. Trong bài này, ứng dụng đã chủ động đặt `lo` về `DOWN` trên `ns-a` và `ns-b` để bạn tự bật lại.
+Mỗi namespace mới sinh ra đều có interface `lo` ở trạng thái `DOWN` — cần đảm bảo `lo` được bật lên (`ip link set lo up`) để lưu lượng loopback (`127.0.0.1/8`) hoạt động bình thường. Trong bài này, ứng dụng đã chủ động đặt `lo` về `DOWN` trên `ns-a` và `ns-b` để bạn tự bật lại. Trên `host`, `lo` vẫn để bật và bài không chấm phần này.
 
 ## Cách quan sát
 

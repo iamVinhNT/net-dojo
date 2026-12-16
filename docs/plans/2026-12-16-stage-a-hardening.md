@@ -36,7 +36,7 @@ Depends on: none
 Write scope (sole owner): `images/sandbox/`, `packages/shared/src/lab.ts`, `packages/shared/test/lab.test.ts`, `apps/api/src/env/sandbox.ts`, `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, `apps/api/src/terminal/session-manager.ts`, `labs/m02/netns-veth/`, `apps/api/test/fixtures/labs/m02/`, `tests/int/sandbox-image.int.test.ts`, `docs/ARCHITECTURE.md`, `AGENTS.md`; test của các file đó.
 Shared: chỉ xóa dòng `sysAdmin` trong `runtime/service.ts`, `routes/labs.ts`, `packages/shared/src/labs-api.ts`, `tests/e2e/lab.e2e.test.ts`.    Off limits: `apps/web/`, `apps/api/src/progress/`, `tests/int/labs.int.test.ts`, `tests/int/host-diff.int.test.ts`.
 Review: correctness, `sandbox-isolation-reviewer` (bắt buộc), `lab-content-reviewer`.
-Status: candidate: commit `50d0be6`, `verify full` PASSED tree `ca0e4e221aad`. Được phép xóa tối thiểu thêm 5 file ngoài phạm vi (banner sysAdmin ở web, `labs.int`, `host-diff.int`). Review vòng 1 đang chạy: correctness, sandbox-isolation, nội dung. (2026-12-16, Orca `run_bf30117c9218`, dispatch `ctx_7fef12e1ed9e`, worktree `w5-h1-sysadmin`, Antigravity `gemini-4-hydrogen` medium)
+Status: ACCEPT (merge `7068fca`, 2026-12-16). Commit `50d0be6` và `8020c1b`; `verify full` PASSED tree `f5ab96cab8f8`. Vòng 1: correctness PASS, sandbox-isolation PASS (F1 thành AC19/H5), nội dung BLOCK (B1 `lo`, B2 tham chiếu lab 1). Vòng 2: nội dung PASS, correctness PASS. Lead sửa khi merge: câu cảnh báo `netns 1` và câu về `lo` trên `host` (follow-up F1, F2 vòng 2 nội dung). Để sau: probe ngoài AC2 chưa có đối chứng và chưa kiểm stderr; objective 1 chưa có bước chạy `ip netns add`.
 
 ### Task H3: Tiến độ không mất im lặng, badge Passed, topology xếp chồng
 Type: implement    Size: L
