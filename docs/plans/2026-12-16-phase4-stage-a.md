@@ -220,6 +220,9 @@ Write scope (sole owner): `labs/<module>/`    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host (harness chạy tuần tự qua `flock`)
 Cách chạy (người dùng chọn 2026-12-16): mỗi module một worker Antigravity; lab namespace của module 2 làm sau khi Task 12b merge. Harness lọc module bằng `NET_DOJO_HARNESS_MODULE=<n> npm run test:int -- labs`.
 Review Task 13 (module 0, lab `debug-flow-layers`): correctness PASS vòng 1; `lab-content-reviewer` vòng 1 BLOCK (số tầng OSI tự mâu thuẫn trong bài), vòng 2 PASS. Merge 2026-12-16; lead sửa follow-up R2-F1 (một câu) khi merge. Báo cáo: `livrables/reviews/2026-12-16-labs-m00-r1.md`, `-r2.md`. Để sau: F4 (proxy `socat` trên server qua check mà không sửa nginx), F7.
+Review Task 14 (module 1: `m01-ipv4-cidr`, `m01-arp-gateway`, `m01-subnet-debug`): correctness PASS, `lab-content-reviewer` PASS vòng 1. Người dùng chọn sửa follow-up trước khi merge; worker sửa (người học tự tính địa chỉ, regex neo cuối, check default route, bài sự cố không nêu nguyên nhân), lead kiểm diff, không mở vòng review. Merge 2026-12-16. Báo cáo: `livrables/reviews/2026-12-16-labs-m01-r1.md`.
+Review Task 15 phần 1 (module 2: `bridge-forward`, `linux-net-debug`): correctness PASS, `lab-content-reviewer` PASS vòng 1 (12 follow-up); chưa merge, chờ lab namespace sau Task 12b.
+Review Task 16 (module 3): vòng 1 BLOCK (correctness và nội dung: lab sự cố qua check khi xóa sạch firewall; bài dùng khái niệm nftables chưa giải thích); đang sửa.
 Status: todo
 
 ### Checkpoint cuối giai đoạn A

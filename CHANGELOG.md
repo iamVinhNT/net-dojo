@@ -8,6 +8,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
+- Phase 4 wave 4: 3 lab module 1 (địa chỉ và subnet, ARP và gateway, sự cố sai mask) ([chi tiết](change-log/2026-12-16-1102-labs-m01.md)).
 - Phase 4 wave 4: lab `learner.sysAdmin` chạy setup, solution và check với `node-shell --sysadmin`; namespace người học tạo còn sau khi shell đóng (D13) ([chi tiết](change-log/2026-12-16-1105-sysadmin-labs.md)).
 - Phase 4 wave 4: lab module 0 `debug-flow-layers` (sự cố, quy trình debug link → IP → route → port) ([chi tiết](change-log/2026-12-16-1059-labs-m00.md)).
 - Phase 4 wave 4: `curriculum/net-devops.yaml` (13 module), lệnh `npm run curriculum:coverage`, harness lab lọc theo module và kiểm Start < 10 s ([chi tiết](change-log/2026-12-16-1047-curriculum-coverage.md)).
