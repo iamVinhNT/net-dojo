@@ -1,10 +1,10 @@
 steps:
-  - node: i4-b
+  - node: i4-web
     argv:
-      - /usr/sbin/ip
-      - addr
-      - add
-      - "10.40.1.2/24"
-      - dev
-      - eth0
-explanation: "Gán 10.40.1.2/24 cho eth0 của i4-b."
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        openssl x509 -req -in /srv/lab/i4-web/pki/app.csr -CA /srv/lab/i4-web/pki/ca.crt -CAkey /srv/lab/i4-web/pki/ca.key -CAcreateserial -out /srv/lab/i4-web/pki/app.crt -days 365 -extfile /srv/lab/i4-web/pki/app.ext
+        /usr/sbin/nginx -s reload -c /srv/lab/i4-web/nginx.conf
+explanation: "Chứng chỉ /srv/lab/i4-web/pki/app.crt được tạo với -days -1 nên đã hết hạn ngay từ lúc phát hành, khiến curl báo lỗi xác thực chứng chỉ. Ký lại app.crt từ app.csr bằng ca.crt và ca.key với -days 365 cùng app.ext (chứa SAN DNS:app.example) rồi reload nginx sẽ khôi phục kết nối HTTPS hợp lệ."

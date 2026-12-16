@@ -1,10 +1,25 @@
 steps:
-  - node: i2-b
+  - node: i2-api
+    file: nginx.conf
+    content: |
+      pid /srv/lab/i2-api/nginx.pid;
+      error_log /srv/lab/i2-api/error.log;
+      events {}
+      http {
+        access_log off;
+        client_body_temp_path /srv/lab/i2-api/tmp;
+        proxy_temp_path /srv/lab/i2-api/tmp;
+        fastcgi_temp_path /srv/lab/i2-api/tmp;
+        uwsgi_temp_path /srv/lab/i2-api/tmp;
+        scgi_temp_path /srv/lab/i2-api/tmp;
+        server {
+          listen 8080;
+          location / { return 200 "i2-api-ok\n"; }
+        }
+      }
+  - node: i2-api
     argv:
-      - /usr/sbin/ip
-      - addr
-      - add
-      - "10.20.1.2/24"
-      - dev
-      - eth0
-explanation: "Gán 10.20.1.2/24 cho eth0 của i2-b."
+      - /bin/bash
+      - -c
+      - "pid=$(cat /srv/lab/i2-api/nginx.pid); kill \"$pid\"; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.05; done; /usr/sbin/nginx -c /srv/lab/i2-api/nginx.conf"
+explanation: "nginx trên i2-api được cấu hình listen 127.0.0.1:8080 nên chỉ nhận kết nối từ loopback nội bộ, khiến các yêu cầu từ i2-client tới 10.20.1.20:8080 bị từ chối (RST). Đổi sang listen 8080; trong /srv/lab/i2-api/nginx.conf rồi khởi động lại nginx bằng pid file riêng giúp dịch vụ lắng nghe trên mọi giao diện và phục vụ được i2-client."

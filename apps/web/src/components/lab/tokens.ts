@@ -40,6 +40,7 @@ export const labColors = {
   dangerDialogText: token('text-danger', 'text', [POPOVER]),
   dangerDialogIcon: token('text-danger', 'icon', [POPOVER]),
   dangerPageText: token('text-danger', 'text', []),
+  warningPageText: token('text-warning', 'text', []),
   dangerCardPanel: token(`${DANGER_TINT} text-foreground`, 'text', [CARD]),
   dangerCardPanelIcon: token('text-danger', 'icon', [CARD, DANGER_TINT]),
 

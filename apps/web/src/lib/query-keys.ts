@@ -24,4 +24,10 @@ export const queryKeys = {
     all: ['progress'] as const,
     summary: () => [...queryKeys.progress.all, 'summary'] as const,
   },
+  exam: {
+    all: ['exam'] as const,
+    mocks: () => [...queryKeys.exam.all, 'mocks'] as const,
+    session: () => [...queryKeys.exam.all, 'session'] as const,
+    results: () => [...queryKeys.exam.all, 'results'] as const,
+  },
 } as const;

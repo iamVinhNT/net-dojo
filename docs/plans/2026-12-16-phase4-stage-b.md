@@ -125,7 +125,7 @@ Verify: - [ ] `npx vitest run apps/web` - [ ] `npm run test:e2e` - [ ] review UI
 Depends on: 3, 4 (e2e dùng API giả nên song song được với Task 6, 7)
 Write scope (sole owner): `apps/web/`, `tests/e2e/`    Off limits: `apps/api`, `packages/shared`
 Shared interface/resource: hợp đồng thi của Task 3
-Status: todo
+Status: ACCEPT (worker `sb-web`; review đúng/sai và UI: vòng 1 BLOCK, vòng 2 PASS, `livrables/reviews/2026-12-17-web-exam-r{1,2}.md`; lead thêm `CheckResult.description` ở `d502b29`)
 
 ### Checkpoint: sau wave 2
 - [ ] chạy app thật với bộ đề fixture: bắt đầu thi, làm sự cố 1 trong terminal, chuyển qua lại, tải lại trang, Submit, xem Result; trong lúc thi hint, lời giải, Reset lab và Delete sandbox bị chặn; host-diff sạch; `verify.sh full` qua
@@ -141,14 +141,14 @@ Verify: - [ ] `npm run labs:validate` - [ ] `NET_DOJO_HARNESS_MODULE=<n> flock -
 Depends on: 1, 2 (và 5 nếu module cần gói mới)
 Write scope (sole owner): `labs/mNN/` của module đó    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host (harness tuần tự qua `flock`)
-Status: in progress. Theo module:
+Status: ACCEPT (cả 7 module đã gộp). Theo module:
 - m04 ACCEPT (`ee88fcb`; review r1 BLOCK, r2 PASS; harness trên nhánh chính 5/5).
 - m06 ACCEPT (`df58499`; r1 BLOCK, r2 PASS; harness 5/5).
 - m07 ACCEPT (`76a363e`; r1 BLOCK, r2 PASS).
 - m08 ACCEPT (`03fa2e6`; r1 BLOCK, r2 PASS).
 - m05 ACCEPT (`da92562`; r1 BLOCK, r2 PASS).
 - m10 ACCEPT (r1 BLOCK, r2 BLOCK một lỗi B5; người dùng chọn worker sửa, lead kiểm: `livrables/reviews/2026-12-17-labs-m10-lead-verify.md`).
-- m09: r2 BLOCK một lỗi (B3, `pgrep` tự khớp); người dùng chọn worker sửa, lead kiểm.
+- m09 ACCEPT (`d32f02f`; r2 BLOCK một lỗi B3, worker sửa, lead kiểm: `livrables/reviews/2026-12-17-labs-m09-lead-verify.md`).
 
 Báo cáo review ở `livrables/reviews/2026-12-16-labs-mNN-rN.md`.
 
@@ -161,7 +161,7 @@ Verify: - [ ] `npm run labs:validate` - [ ] `NET_DOJO_HARNESS_MODULE=mock flock 
 Depends on: 6, 7, và lab module tương ứng (Task 9–15)
 Write scope (sole owner): `labs/mock/net-mock-1/` (`mock.yaml`, `i1-*` đến `i4-*`)    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host
-Status: todo
+Status: ACCEPT (worker `sb-i14`; review r1 BLOCK, r2 PASS: `livrables/reviews/2026-12-17-mock-i14-r{1,2}.md`)
 
 ### Task 17: Bộ đề v1, sự cố i5–i8 và chạy thử cả bài
 Type: implement    Size: M

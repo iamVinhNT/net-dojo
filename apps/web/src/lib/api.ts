@@ -3,6 +3,9 @@ import {
   ApiError,
   DeleteEnvResponse,
   EnvStatusResponse,
+  ExamCheckResponse,
+  ExamResultsResponse,
+  ExamSessionResponse,
   HealthResponse,
   LabCheckResponse,
   LabDetailResponse,
@@ -11,6 +14,7 @@ import {
   LabResetResponse,
   LabSolutionResponse,
   LabStartResponse,
+  MocksResponse,
   ProgressResponse,
   TerminalSessionSummary,
   TopologyResponse,
@@ -118,3 +122,17 @@ export const createTerminalSession = (node: string) =>
   });
 export const deleteTerminalSession = (id: string) =>
   requestJson(`/api/terminal/sessions/${id}`, DeleteTerminalSessionResponse, { method: 'DELETE' });
+
+export const getMocks = () => getJson('/api/mocks', MocksResponse);
+export const getExamSession = () => getJson('/api/exam/session', ExamSessionResponse);
+export const getExamResults = () => getJson('/api/exam/results', ExamResultsResponse);
+export const startExam = (mock: string) =>
+  requestJson('/api/exam/start', ExamSessionResponse, { method: 'POST', body: { mock } });
+export const switchExamIncident = (lab: string) =>
+  requestJson('/api/exam/switch', ExamSessionResponse, { method: 'POST', body: { lab } });
+export const checkExamIncident = () =>
+  requestJson('/api/exam/check', ExamCheckResponse, { method: 'POST', body: {} });
+export const submitExam = () =>
+  requestJson('/api/exam/submit', ExamSessionResponse, { method: 'POST', body: {} });
+export const abandonExam = () =>
+  requestJson('/api/exam/abandon', ExamSessionResponse, { method: 'POST', body: {} });

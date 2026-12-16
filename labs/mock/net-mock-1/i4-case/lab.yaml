@@ -1,36 +1,110 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i4-case
-title: "Sự cố 4"
+title: "Sự cố xác thực TLS khi truy cập dịch vụ HTTPS"
 module: 6
 competencies:
-  - net.6.sni-mtls
+  - net.6.tls-ca-chain
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i4-a ping được i4-b ở 10.40.1.2"
+  - "Dùng curl và openssl để kiểm tra lỗi kết nối HTTPS tới app.example"
+  - "Kiểm tra chi tiết chứng chỉ máy chủ và chuỗi tin cậy trong /srv/lab/i4-web/pki/"
+  - "Khôi phục kết nối HTTPS hợp lệ tới https://app.example/ được ký bởi Lab Root CA"
 topology:
   nodes:
-    - i4-a
-    - i4-b
+    - i4-client
+    - i4-web
   links:
-    - a: "i4-a:eth0"
-      b: "i4-b:eth0"
+    - a: "i4-client:eth0"
+      b: "i4-web:eth0"
   addresses:
-    "i4-a:eth0":
-      - "10.40.1.1/24"
+    "i4-client:eth0":
+      - "10.40.1.10/24"
+    "i4-web:eth0":
+      - "10.40.1.20/24"
+setup:
+  steps:
+    - node: i4-web
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i4-web/pki
+        - /srv/lab/i4-web/tmp
+    - node: i4-web
+      argv:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/i4-web/pki/ca.key -out /srv/lab/i4-web/pki/ca.crt -subj "/CN=Lab Root CA" -days 365
+          openssl req -newkey rsa:2048 -nodes -keyout /srv/lab/i4-web/pki/app.key -out /srv/lab/i4-web/pki/app.csr -subj "/CN=app.example"
+          printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:app.example\n' > /srv/lab/i4-web/pki/app.ext
+          openssl x509 -req -in /srv/lab/i4-web/pki/app.csr -CA /srv/lab/i4-web/pki/ca.crt -CAkey /srv/lab/i4-web/pki/ca.key -CAcreateserial -out /srv/lab/i4-web/pki/app.crt -days -1 -extfile /srv/lab/i4-web/pki/app.ext
+    - node: i4-web
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i4-web/nginx.pid;
+        error_log /srv/lab/i4-web/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i4-web/tmp;
+          proxy_temp_path /srv/lab/i4-web/tmp;
+          fastcgi_temp_path /srv/lab/i4-web/tmp;
+          uwsgi_temp_path /srv/lab/i4-web/tmp;
+          scgi_temp_path /srv/lab/i4-web/tmp;
+          server {
+            listen 443 ssl;
+            server_name app.example;
+            ssl_certificate /srv/lab/i4-web/pki/app.crt;
+            ssl_certificate_key /srv/lab/i4-web/pki/app.key;
+            location / {
+              return 200 "i4-https-ok\n";
+            }
+          }
+        }
+    - node: i4-web
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i4-web/nginx.conf
 checks:
-  - id: icmp-a-b
-    description: "i4-a ping được 10.40.1.2"
-    type: reachable
-    from: i4-a
-    to: "10.40.1.2"
-    proto: icmp
-    expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+  - id: https-client-ok
+    description: "i4-client kết nối HTTPS tới https://app.example/ xác thực thành công qua ca.crt và nhận HTTP 200"
+    failMessage: "curl --cacert /srv/lab/i4-web/pki/ca.crt tới https://app.example/ chưa trả về 200 0"
+    type: exec-output
+    node: i4-client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code} %{ssl_verify_result}"
+      - --max-time
+      - "3"
+      - --cacert
+      - /srv/lab/i4-web/pki/ca.crt
+      - --resolve
+      - app.example:443:10.40.1.20
+      - https://app.example/
+    equals: "200 0"
+    timeoutMs: 4000
+    retryMs: 2000
+  - id: cert-san-and-ca
+    description: "Chứng chỉ máy chủ trả về qua TLS có SAN DNS:app.example và được ký bởi Lab Root CA"
+    failMessage: "Chứng chỉ trên cổng 443 chưa có SAN DNS:app.example hoặc không phải do Lab Root CA ký"
+    type: exec-output
+    node: i4-client
+    argv:
+      - /bin/bash
+      - -c
+      - "cert=$(mktemp); trap 'rm -f \"$cert\"' EXIT; echo | /usr/bin/openssl s_client -connect 10.40.1.20:443 -servername app.example -CAfile /srv/lab/i4-web/pki/ca.crt 2>/dev/null | /usr/bin/openssl x509 -out \"$cert\" && /usr/bin/openssl verify -CAfile /srv/lab/i4-web/pki/ca.crt \"$cert\" >/dev/null && /usr/bin/openssl x509 -in \"$cert\" -noout -issuer -ext subjectAltName"
+    regex: "issuer=.*CN\\s*=\\s*Lab Root CA[^\\n]*\\nX509v3 Subject Alternative Name: *\\n *DNS:app\\.example\\b"
+    timeoutMs: 4000
+    retryMs: 2000
 hints:
-  - "Xem địa chỉ của i4-b bằng ip -br addr."
-  - "i4-b chưa có địa chỉ trong 10.40.1.0/24."
-  - "Gán 10.40.1.2/24 cho eth0 của i4-b."
+  - "Chạy curl -v --cacert /srv/lab/i4-web/pki/ca.crt --resolve app.example:443:10.40.1.20 https://app.example/ từ i4-client để xem lý do từ chối chứng chỉ."
+  - "Trên i4-web, kiểm tra chứng chỉ hiện tại bằng openssl x509 -in /srv/lab/i4-web/pki/app.crt -noout -issuer -subject -dates -ext subjectAltName."
+  - "Ký lại /srv/lab/i4-web/pki/app.crt bằng /srv/lab/i4-web/pki/ca.crt và ca.key với thời hạn hợp lệ (ví dụ -days 365) và phần mở rộng subjectAltName=DNS:app.example, rồi chạy nginx -s reload -c /srv/lab/i4-web/nginx.conf."
