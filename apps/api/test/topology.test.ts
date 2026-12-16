@@ -23,6 +23,7 @@ import {
   parseIpAddrJson,
   parseIpRoutesJson,
   readLiveTopology,
+  readNodeState,
 } from '../src/labs/topology/index.js';
 import { ProgressStore } from '../src/progress/index.js';
 import { buildServer } from '../src/server/index.js';
@@ -134,6 +135,24 @@ describe('topology mapping and parser', () => {
       { to: '2001:db8:1::/64', dev: 'eth0' },
       { to: '2001:db8:2::/64', via: '2001:db8:1::1', dev: 'eth0' },
     ]);
+  });
+
+  it('skips ff00::/8 multicast routes but keeps unicast ff::/64 (00ff::)', () => {
+    const v6 = JSON.stringify([
+      { dst: 'ff02::/16', dev: 'eth0' },
+      { dst: 'ff::/64', dev: 'eth0' },
+    ]);
+    expect(parseIpRoutesJson('[]', v6)).toEqual([{ to: 'ff::/64', dev: 'eth0' }]);
+  });
+
+  it('rejects sw-* node names in readNodeState', async () => {
+    await expect(
+      readNodeState('sw-br0', {
+        exec: async () => {
+          throw new Error('should not execute');
+        },
+      }),
+    ).rejects.toThrow(/sw-/);
   });
 
   it('throws generic TopologyReadError on malformed or unexpected ip JSON', () => {

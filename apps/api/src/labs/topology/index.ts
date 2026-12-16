@@ -72,7 +72,7 @@ export function isIPv6LinkLocal(addr: string): boolean {
 function isMulticastPrefix(dst: string): boolean {
   const addr = (dst.split('/')[0] ?? '').toLowerCase();
   if (addr.includes(':')) {
-    return /^ff[0-9a-f]{0,2}:/.test(addr);
+    return /^ff[0-9a-f]{2}:/.test(addr);
   }
   const firstOctet = Number.parseInt(addr.split('.')[0] ?? '', 10);
   return Number.isInteger(firstOctet) && firstOctet >= 224 && firstOctet <= 239;
