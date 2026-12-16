@@ -1,6 +1,6 @@
 # PRD: Net Dojo
-Doc: NETDOJO-PRD-001    Version: v4    Updated: 2026-12-16 00:45 +0700
-Status: approved    Type: spec    Owner: Claude (Lead), người dùng duyệt    Approved by: người dùng, 2026-12-15 (v1 không sửa; v2 chỉ đổi header; v3 sửa AC6 theo D8, người dùng đồng ý 2026-12-15; v4 sửa AC6 theo D12, người dùng chọn 2026-12-16)
+Doc: NETDOJO-PRD-001    Version: v5    Updated: 2026-12-16 08:26 +0700
+Status: approved    Type: spec    Owner: Claude (Lead), người dùng duyệt    Approved by: người dùng, 2026-12-15 (v1 không sửa; v2 chỉ đổi header; v3 sửa AC6 theo D8, người dùng đồng ý 2026-12-15; v4 sửa AC6 theo D12, người dùng chọn 2026-12-16; v5 ghi khoảng trống nft trong verify của AC4, người dùng chọn 2026-12-16)
 
 Căn cứ: design đã duyệt `docs/specs/2026-12-15-net-dojo-design.md` (NETDOJO-DES-001 v1.0). Các giả định 1–7 và phạm vi MVP (a) được người dùng chấp nhận ngày 2026-12-15.
 
@@ -36,7 +36,7 @@ Sandbox và an toàn
 - AC1: Start một lab tạo container `net-dojo-sandbox` mới từ image ghim theo digest và dựng đúng topology khai báo: mỗi node là một network namespace có interface, địa chỉ và route như trong `lab.yaml`. — verify: test tích hợp so `ip -j addr` và `ip -j route` của từng node với topology của 3 lab mẫu.
 - AC2: Start lab trong sandbox mạng xong dưới 10 giây khi image đã có sẵn. — verify: test tích hợp đo thời gian Start cho mọi lab module 0–10, ngưỡng 10 s.
 - AC3: Reset xóa và tạo lại sandbox, đưa lab về trạng thái đầu. Sau Reset, Check trả đúng kết quả như lúc vừa Start. — verify: harness lab: áp lời giải, Reset, Check phải fail đúng như trước khi làm.
-- AC4: Sau khi Start, làm, Check, Reset và Delete một lab, route, rule nftables/iptables, `resolv.conf` và danh sách interface của host không đổi, trừ bridge và rule Docker dành cho container của app. — verify: test tích hợp chụp `ip -j route`, `ip -j link`, `nft -j list ruleset` của host trước và sau, so sánh sau khi lọc phần của Docker cho `net-dojo-*`.
+- AC4: Sau khi Start, làm, Check, Reset và Delete một lab, route, rule nftables/iptables, `resolv.conf` và danh sách interface của host không đổi, trừ bridge và rule Docker dành cho container của app. — verify: test tích hợp chụp `ip -j route`, `ip -j link`, `nft -j list ruleset` của host trước và sau, so sánh sau khi lọc phần của Docker cho `net-dojo-*`. Phần nftables không có test tự động vì đọc ruleset của host cần root; nó được bảo đảm bằng thiết kế (app không gọi `nft` hay `iptables` trên host, chỉ Docker tạo rule) — người dùng chọn 2026-12-16.
 - AC5: App chỉ tạo và xóa container, volume, network và cluster tên `net-dojo-*`. Một container mồi `kube-dojo-decoy` và một container không tên tiền tố vẫn còn sau toàn bộ test. — verify: test tích hợp có container mồi.
 - AC6: Container sandbox chạy `--read-only` với đúng danh sách tmpfs trong `docs/ARCHITECTURE.md`, không chạy `--network host`, không mount Docker socket, không mount thư mục host nào, và chỉ có tập capability của D12 (`CapDrop` là `ALL`, `CapAdd` đúng danh sách trong `docs/ARCHITECTURE.md`, `no-new-privileges`). Chỉ `net-dojo-dind` và các node `net-dojo-k8s-*` do kind tạo được chạy privileged (D8). Workstation chỉ mount `.data/kubeconfig`, ở chế độ chỉ đọc. — verify: test đọc `docker inspect` của từng container app tạo (`ReadonlyRootfs`, `Tmpfs`, `CapDrop`, `CapAdd`, `SecurityOpt`, `Privileged`, `Mounts`, `NetworkMode`).
 - AC7: Lab chạy được khi máy không có Internet, sau lần tải image đầu. — verify: test tích hợp chạy harness mọi lab với sandbox không có route ra ngoài.

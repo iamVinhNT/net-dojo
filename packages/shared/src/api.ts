@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EnvName } from './ids.js';
 
 /** Every error code the API may return (docs/ARCHITECTURE.md "Contracts", plus the guard codes copied from Kube Dojo). */
 export const ERROR_CODES = {
@@ -34,3 +35,21 @@ export const HealthResponse = z.strictObject({
   version: z.string(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
+
+/** State of one learning environment (`GET /api/env`). */
+export const EnvState = z.strictObject({
+  state: z.enum(['running', 'stopped', 'absent']),
+  imageTag: z.string().nullable(),
+  startedAt: z.string().nullable(),
+});
+export type EnvState = z.infer<typeof EnvState>;
+
+export const EnvStatusResponse = z.strictObject({
+  sandbox: EnvState,
+  dind: EnvState,
+  k8s: EnvState,
+});
+export type EnvStatusResponse = z.infer<typeof EnvStatusResponse>;
+
+export const DeleteEnvResponse = z.strictObject({ ok: z.literal(true), env: EnvName });
+export type DeleteEnvResponse = z.infer<typeof DeleteEnvResponse>;

@@ -12,6 +12,8 @@ export const LAB_ERROR_CODES = {
   INVALID_HINT_LEVEL: 'INVALID_HINT_LEVEL',
   LAB_SETUP_FAILED: 'LAB_SETUP_FAILED',
   LAB_CHECK_INFRA_ERROR: 'LAB_CHECK_INFRA_ERROR',
+  /** The lab files failed validation when the API started; see the API log. */
+  LAB_CATALOG_INVALID: 'LAB_CATALOG_INVALID',
 } as const;
 export type LabErrorCode = (typeof LAB_ERROR_CODES)[keyof typeof LAB_ERROR_CODES];
 

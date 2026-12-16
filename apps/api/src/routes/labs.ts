@@ -52,7 +52,7 @@ export const getLabsRoute: RouteDefinition<unknown, unknown, unknown, LabSummary
   handler: async (_req, reply) => {
     const loadError = getLabLoadError();
     if (loadError) {
-      reply.code(503).send(createApiError('LAB_CATALOG_INVALID', 'Lab catalog failed validation at startup'));
+      reply.code(503).send(createApiError(LAB_ERROR_CODES.LAB_CATALOG_INVALID, 'Lab catalog failed validation at startup'));
       return reply;
     }
     const labs = [...getLoadedLabs()].sort(
@@ -78,7 +78,7 @@ export const getLabDetailRoute: RouteDefinition<LabIdParams, unknown, unknown, u
   handler: async (req, reply) => {
     const loadError = getLabLoadError();
     if (loadError) {
-      reply.code(503).send(createApiError('LAB_CATALOG_INVALID', 'Lab catalog failed validation at startup'));
+      reply.code(503).send(createApiError(LAB_ERROR_CODES.LAB_CATALOG_INVALID, 'Lab catalog failed validation at startup'));
       return reply;
     }
     const lab = getLoadedLabs().find((l) => l.id === req.params.id);

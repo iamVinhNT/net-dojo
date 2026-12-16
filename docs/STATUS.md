@@ -10,7 +10,7 @@ Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
 | 2. Architecture → `docs/ARCHITECTURE.md` | Xong, người dùng duyệt v4 2026-12-15 (review bảo mật vòng 3 PASS) | Spike S1–S3 và S1b `livrables/reports/2026-12-15-spikes-s1-s3.md`; người dùng chọn sandbox phương án 1, chấp nhận D8 và D11; review `livrables/reviews/2026-12-15-architecture-security-r3.md` |
 | UI context (impeccable init) | Xong 2026-12-15 | `PRODUCT.md`; DESIGN.md chờ phase 3 |
 | 3. Skeleton (chép từ Kube Dojo) | Xong 2026-12-16, commit `b3f2984` | Plan `docs/plans/2026-12-15-phase3-skeleton.md` (duyệt 2026-12-15); `verify.sh full` xem mục Verify phase 3 |
-| 4. Tính năng theo thứ tự MVP | Giai đoạn A: wave 1 xong, sắp sang wave 2 | `docs/plans/2026-12-16-phase4-stage-a.md` (duyệt 2026-12-16) |
+| 4. Tính năng theo thứ tự MVP | Giai đoạn A: wave 1 xong; wave 2 Task 4–6 đã merge, còn Task 7 | `docs/plans/2026-12-16-phase4-stage-a.md` (duyệt 2026-12-16) |
 | 5. Phát hành | Không áp dụng như sản phẩm công khai: app chỉ chạy cục bộ | — |
 
 ## Verify khung context (2026-12-15)
@@ -31,4 +31,4 @@ Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
 
 ## Bước tiếp theo
 
-Wave 1 của giai đoạn A xong: Task 1, 2, 3 ACCEPT sau review; Task 10 ACCEPT (`DESIGN.md` v2 duyệt 2026-12-16). D12 chốt 2026-12-16 (`--cap-drop ALL`). Sau checkpoint wave 1 là wave 2 (Task 4–7). Follow-up đã biết: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); terminal phải tự kiểm Origin và Host vì proxy Vite không chuyển WebSocket; `DOCKER_HOST` mặc định cho kind (giai đoạn C).
+Wave 1 của giai đoạn A xong (commit `782d90f`). Wave 2: Task 4, 5, 6 do worker Antigravity viết, ACCEPT sau review và đã merge vào `main` (`ffe5efc`, `70fe759`, `62e0bb6`, 2026-12-16; chưa push). Tiếp theo: Task 7 (runtime, tiến độ, POST routes), rồi checkpoint wave 2 bằng curl. Người dùng chọn 2026-12-16: phần nft của AC4 là khoảng trống bảo đảm bằng thiết kế (PRD v5). Follow-up đã biết: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); terminal phải tự kiểm Origin và Host vì proxy Vite không chuyển WebSocket; `DOCKER_HOST` mặc định cho kind (giai đoạn C).

@@ -89,6 +89,10 @@ async function takeHostSnapshot(
 
   const ignoredNames = new Set(rawLinks.filter(isIgnoredIface).map((l) => l.ifname));
   for (const b of testBridges) ignoredNames.add(b);
+  // The four ip calls run concurrently, so a veth of another container can show up in the
+  // route list but not yet in the link list; judge route devices by name as well.
+  const isIgnoredDev = (dev: string | undefined) =>
+    !!dev && (ignoredNames.has(dev) || isIgnoredIface({ ifname: dev }));
 
   return {
     links: rawLinks.map((l) => l.ifname).filter((n) => !ignoredNames.has(n)).sort(),
@@ -104,8 +108,8 @@ async function takeHostSnapshot(
         })),
       }))
       .sort((a, b) => a.ifname.localeCompare(b.ifname)),
-    routesV4: rawR4.filter((r) => !r.dev || !ignoredNames.has(r.dev)).map(normalizeRoute),
-    routesV6: rawR6.filter((r) => !r.dev || !ignoredNames.has(r.dev)).map(normalizeRoute),
+    routesV4: rawR4.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
+    routesV6: rawR6.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
     resolvConf: fs.readFileSync('/etc/resolv.conf', 'utf8'),
   };
 }

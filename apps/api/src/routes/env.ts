@@ -1,16 +1,10 @@
 import { z } from 'zod';
-import { ERROR_CODES, EnvName } from '@net-dojo/shared';
-import { deleteSandbox, sandboxState, type SandboxState } from '../env/sandbox.js';
+import { DeleteEnvResponse, ERROR_CODES, EnvName, EnvStatusResponse, type EnvState } from '@net-dojo/shared';
+import { deleteSandbox, sandboxState } from '../env/sandbox.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 
-export interface EnvStatusResponse {
-  sandbox: SandboxState;
-  dind: SandboxState;
-  k8s: SandboxState;
-}
-
-const ABSENT_ENV: SandboxState = {
+const ABSENT_ENV: EnvState = {
   state: 'absent',
   imageTag: null,
   startedAt: null,
@@ -20,6 +14,9 @@ export const getEnvRoute: RouteDefinition<unknown, unknown, unknown, EnvStatusRe
   method: 'GET',
   path: '/api/env',
   mutating: false,
+  schemas: {
+    response: EnvStatusResponse,
+  },
   handler: async () => {
     const sandbox = await sandboxState();
     return {
@@ -41,6 +38,7 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
   mutating: true,
   schemas: {
     params: EnvParams,
+    response: DeleteEnvResponse,
   },
   handler: async (req, reply) => {
     const { env } = req.params;
@@ -50,6 +48,6 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
         .send(createApiError(ERROR_CODES.NOT_FOUND, `Environment "${env}" is not supported yet`));
     }
     await deleteSandbox();
-    return { ok: true, env };
+    return { ok: true as const, env };
   },
 };

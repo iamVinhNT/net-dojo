@@ -78,7 +78,10 @@ Verify: - [ ] `npm run test:int -- sandbox-env host-diff` - [ ] review `sandbox-
 Depends on: 1, 2, 3
 Write scope (sole owner): `apps/api/src/env/`, `apps/api/src/routes/env.ts`, `tests/int/sandbox-env.int.test.ts`, `tests/int/host-diff.int.test.ts`    Off limits: `packages/shared`
 Shared interface/resource: Docker của host; chạy tuần tự với Task 7 khi test
-Status: todo
+Review: vòng 1 (commit `dc1f481`) correctness BLOCK: Start lỗi ở bước dựng topology để lại container dựng dở vẫn chạy; `sandbox-isolation-reviewer` BLOCK: test nft khi chạy root không so sánh gì. Cờ chạy, tên, vào node, `ip -batch` đều đạt; Start khoảng 5 s. Đã giao worker sửa kèm: kiểm `net-dojo-net` là internal, tag image theo regex và `--pull never`, host-diff có bước Reset và lọc hẹp, từ khóa `name`/`dev` trong batch, tên peer bridge không trùng tên bridge, decoy sống qua cả lượt test (globalSetup). Phát hiện: `wg-quick` bị từ chối do profile AppArmor `wg-quick` của host gắn theo đường dẫn vào binary trong container (vì `apparmor=unconfined`), không phải thiếu cap; D12 giữ nguyên, lab gọi `bash /usr/bin/wg-quick` hoặc `wg setconf` + `ip`; ghi vào ARCHITECTURE khi merge. dnsmasq, haproxy, sshd chạy được với D12. Để Task 7: khóa Start/Delete chạy song song, đóng phiên terminal khi Reset. Khi merge: đưa `EnvStatusResponse` vào shared.
+Vòng 2 (commit `d1b794a`): `sandbox-isolation-reviewer` PASS (decoy sống qua lượt test, `docker events` chỉ thấy đối tượng của test); correctness BLOCK: host-diff chập chờn khoảng 1/9 lần vì vitest chạy song song file `sandbox-env` tạo network giữa lúc host-diff chụp trạng thái. Mọi mục sửa khác đạt. Hết 2 vòng. Người dùng quyết (2026-12-16): worker sửa nhỏ `fileParallelism: false` cho test tích hợp, lead tự kiểm bằng chạy lặp, không mở vòng 3 (`ctx_24588fd91553`); phần nft của AC4 ghi là khoảng trống, bảo đảm bằng thiết kế (app không gọi nft/iptables trên host), không có test tự động; merge cả Task 4, 5, 6 sau khi Task 4 xong.
+Sửa nhỏ `ed3255e`: worker chạy lặp 14/15 (một lần lệch route IPv6 kernel); lead chạy lại 20/20 riêng `host-diff` và 20/20 cặp `sandbox-env host-diff`; nguyên nhân còn lại là bốn lệnh `ip` chạy đồng thời nên veth của container khác có thể vào bảng route trước bảng link, lead sửa lọc route theo tên lúc merge.
+Status: ACCEPT (merge `62e0bb6`, 2026-12-16)
 
 ### Task 5: Loader lab và `labs:validate`
 Type: implement    Size: M
@@ -89,7 +92,8 @@ Verify: - [ ] `npx vitest run apps/api/test/labs-loader` - [ ] `npm run labs:val
 Depends on: 2
 Write scope (sole owner): `apps/api/src/labs/loader/`, `apps/api/src/cli/labs-validate.ts`, `apps/api/src/routes/labs.ts` (phần GET)    Off limits: `packages/shared`
 Shared interface/resource: none
-Status: todo
+Review: vòng 1 correctness PASS, security PASS (commit `dc72070`). Thư mục module đặt tên `labs/mNN/<id>` (NN hai chữ số), lệch với `module` của lab thì bị từ chối. Follow-up giao lại worker trong cùng nhánh (`ctx_f12da0cb59e4`): báo chu trình prerequisite sai, lỗi dây chuyền prerequisite, giới hạn 256 KiB mỗi file, nạp lab một lần khi API khởi động, gộp đoạn đọc file lặp, test hồi quy alias/tag/`__proto__`/symlink. Đã xong ở `ecc099c` (244 unit qua); khi merge thêm `LAB_CATALOG_INVALID` vào `LAB_ERROR_CODES` của shared (route trả 503 khi danh mục lỗi lúc khởi động). Để sau: `dev` tạo bởi bước setup (vd `wg0`) bị từ chối, xem lại ở module WireGuard; web phải sanitize `lesson.md` khi render.
+Status: ACCEPT (merge `ffe5efc`, 2026-12-16)
 
 ### Task 6: Evaluator 5 loại check
 Type: implement    Size: M
@@ -100,7 +104,9 @@ Verify: - [ ] `npx vitest run apps/api/test/evaluator`
 Depends on: 2, 3
 Write scope (sole owner): `apps/api/src/labs/evaluator/`    Off limits: `packages/shared`, `apps/api/src/env/`
 Shared interface/resource: interface runner của Task 3
-Status: todo
+Review: vòng 1 (commit `c0e1e56`) correctness BLOCK, `sandbox-isolation-reviewer` BLOCK: (1) check quá hạn chỉ giết client `docker exec` trên host, lệnh trong container vẫn chạy; (2) ICMP `expect: timeout` đạt với mọi mã thoát khác 0 của ping (xóa route cũng đạt). Đã giao worker sửa kèm: chỉ khớp lỗi Docker trên stderr của docker, mã 64/65 phải có tiền tố `node-shell:`, runner tự kiểm `NodeName`, `dns-answer` đọc status (SERVFAIL/REFUSED không đạt), test tích hợp dùng đủ cap D12 và có ca âm. Để sau: `bodyContains` không kèm `status` đạt cả 5xx; ngân sách 120 s có thể cắt các check cuối; so `via` IPv6 theo chuỗi.
+Vòng 2 (commit `0ce6d0f`): correctness PASS, `sandbox-isolation-reviewer` PASS. Probe thật: check quá hạn thoát 137, không còn tiến trình sót trong container; test mới fail trên mã vòng 1 (5/14). Để sau thêm: mã 124 từ chính lệnh lab bị coi là timeout; dnsmasq `--no-resolv` trả REFUSED cho tên lạ nên `expect: []` phải dùng tên dnsmasq biết; profile AppArmor của host có thể gắn vào `dig`, `nc`, `ip` trong sandbox.
+Status: ACCEPT (merge `70fe759`, 2026-12-16)
 
 ### Task 7: Runtime lab, tiến độ và harness
 Type: implement    Size: L
