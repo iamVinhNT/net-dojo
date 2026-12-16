@@ -91,6 +91,15 @@ describe('env/sandbox', () => {
     const runner: DockerRunner = async (cmd, args, opts) => {
       calls.push({ cmd, args, input: opts?.input });
       const res = handler?.(args, opts?.input);
+      if (args[2] === 'inspect' && args[4] === '{{json .NetworkSettings.Networks}}' && res?.exitCode !== 1) {
+        return {
+          stdout: JSON.stringify({
+            'net-dojo-net': { MacAddress: '02:42:0a:c8:00:02', IPAddress: '10.200.0.2' },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
       const exitCode = res?.exitCode ?? 0;
       if (exitCode !== 0) {
         throw new ProcessError(`docker exited with code ${exitCode}`, exitCode, res?.stdout ?? '', res?.stderr ?? '');
