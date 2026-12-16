@@ -64,7 +64,7 @@ Verify: - [ ] `npm run test:int` - [ ] `npm run labs:validate` - [ ] `bash scrip
 Depends on: H1 (schema và loader)
 Write scope (sole owner): `apps/api/src/config/`, `apps/api/src/env/sandbox.ts` (chỉ phần chọn tên), `packages/shared/src/lab.ts`, `apps/api/src/labs/loader/`, `labs/m01/`, `tests/int/` (trừ file mới của H4), `scripts/`.    Off limits: `apps/web/`, `apps/api/src/terminal/`, `apps/api/src/labs/evaluator/`.
 Review: correctness, `sandbox-isolation-reviewer` (vì có test host-diff).
-Status: REPAIR (2026-12-16). Candidate `a40ed54`, `verify full` PASSED tree `50a462906e93`. Vòng 1: correctness PASS, sandbox-isolation BLOCK (AC5: teardown xóa decoy theo tên `net-dojo-sandbox`, có thể xóa sandbox thật nếu người học bấm Start khi test chạy). Đã gửi sửa (dispatch `ctx_3975b650e431`): xóa theo ID, bỏ `knownVeths`, lọc tên bridge test theo tiền tố, chụp lại host-diff một lần khi chỉ khác veth chưa có master, ghi ID `net-dojo-net`.
+Status: ACCEPT (merge vào `main`, 2026-12-16). Commit `a40ed54`, `e2f64f9`; `verify full` PASSED tree `bb4e78bfa602`. Vòng 1: correctness PASS, sandbox-isolation BLOCK (AC5, decoy xóa theo tên). Vòng 2: sandbox-isolation PASS. Lead thêm `atStart`, `argv[0]` tuyệt đối và biến `NET_DOJO_SANDBOX_*` vào ARCHITECTURE v4.8. Để sau: `docker run -d` lỗi lúc start bỏ sót decoy (dùng `docker create` rồi `start`); gắn label cho decoy; unit test cho `assertHostSnapshotUnchanged`; file solution m01/m02 còn dùng `ip`/`sysctl` tương đối.
 
 ### Task H4: Terminal và evaluator: token, Origin, giới hạn regex, credential ttyd
 Type: implement    Size: M

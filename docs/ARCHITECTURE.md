@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v4.7    Updated: 2026-12-16 19:15 +0700
+Doc: NETDOJO-ARC-001    Version: v4.8    Updated: 2026-12-16 19:30 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v4.8: schema lab có `atStart: pass`, `argv[0]` tuyệt đối; biến `NET_DOJO_SANDBOX_CONTAINER`/`NET_DOJO_SANDBOX_NETWORK` cho test (Task H2, AC5, AC10, AC13).
 
 v4.7: credential ttyd đi qua biến môi trường và `ttyd-wrapper`, không còn trong argv của tiến trình API chạy trên host; ghi rủi ro còn lại (Task H4, AC16).
 
@@ -142,7 +144,7 @@ topology:               # chỉ cho env: sandbox
   routes: { client: [ { to: default, via: 10.10.1.1 } ] }     # cấu trúc, không phải chuỗi lệnh
 setup:
   steps:
-    - { node: router, argv: [sysctl, -w, net.ipv4.ip_forward=0] }   # chạy qua node-shell router
+    - { node: router, argv: [/usr/sbin/sysctl, -w, net.ipv4.ip_forward=0] }   # chạy qua node-shell router
     - { node: web, file: nginx.conf, content: "..." }               # ghi /srv/lab/web/nginx.conf qua node-shell
 checks:
   - { id: c1, type: reachable, from: client, to: 10.10.2.20, proto: tcp, port: 80, expect: reachable, timeoutMs: 3000, retryMs: 10000 }   # expect: reachable | refused | timeout
@@ -150,10 +152,15 @@ checks:
   - { id: c3, type: dns-answer, from: client, name: web.lab.test, rtype: A, expect: [10.10.2.20] }
   - { id: c4, type: http, from: client, url: http://web.lab.test/, status: 200, bodyContains: ok }
 # solution.yaml: { explanation: "...", steps: [ ...cùng dạng với setup.steps ] }
-  - { id: c5, type: exec-output, node: router, argv: [nft, -j, list, ruleset], contains: "..." }
+  - { id: c5, type: exec-output, node: router, argv: [/usr/sbin/nft, -j, list, ruleset], contains: "..." }
+  - { id: c6, type: exec-output, node: router, argv: [/usr/sbin/nft, list, chain, inet, filter, forward], contains: "policy drop", atStart: pass }   # check giữ nền, đã đạt lúc Start
 ```
 
-Tên node, interface và bridge theo regex `^[a-z][a-z0-9-]{0,14}$`. Tên node không được bắt đầu bằng `sw-` (dành cho namespace bridge ẩn, D10). Tên interface tối đa 15 ký tự theo giới hạn của Linux. Loader từ chối loại check lạ, node không có trong topology, và dải địa chỉ ngoài `10.0.0.0/8` hoặc các dải tài liệu (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32).
+Tên node, interface và bridge theo regex `^[a-z][a-z0-9-]{0,14}$`. Tên node không được bắt đầu bằng `sw-` (dành cho namespace bridge ẩn, D10). Tên interface tối đa 15 ký tự theo giới hạn của Linux. Loader từ chối loại check lạ, node không có trong topology, và dải địa chỉ ngoài `10.0.0.0/8` hoặc các dải tài liệu (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32). `argv[0]` của setup step và check `exec-output` phải là đường dẫn tuyệt đối.
+
+`atStart: pass` (tùy chọn): mặc định harness bắt buộc mọi check fail lúc Start; chỉ đặt `atStart: pass` cho check kiểm trạng thái nền hoặc không hồi quy vốn đã đạt từ đầu (ví dụ firewall phải giữ nguyên).
+
+Test tích hợp đặt `NET_DOJO_SANDBOX_CONTAINER` và `NET_DOJO_SANDBOX_NETWORK` để API dùng container và network riêng; giá trị phải khớp `^net-dojo-test-[a-z0-9][a-z0-9-]{0,40}$`, nếu không API từ chối khởi động. Không đặt thì dùng `net-dojo-sandbox` và `net-dojo-net`.
 
 ## Contracts
 
