@@ -9,6 +9,9 @@ export interface LabCheckResultListProps {
   results: readonly CheckResult[];
   headingRef?: React.RefObject<HTMLHeadingElement | null>;
   progressSaveWarning?: boolean;
+  /** Optional suffix to keep heading id and testids unique when multiple lists render on one page. */
+  idSuffix?: string;
+  headingLabel?: string;
 }
 
 export function formatCheckSummary(
@@ -31,22 +34,27 @@ export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({
   results,
   headingRef,
   progressSaveWarning = false,
+  idSuffix,
+  headingLabel,
 }) => {
   const byId = new Map(results.map((r) => [r.id, r]));
   const passedCount = results.filter((r) => r.passed && !r.error).length;
+  const headingId = idSuffix ? `check-results-heading-${idSuffix}` : 'check-results-heading';
+  const sectionTestId = idSuffix ? `lab-check-results-${idSuffix}` : 'lab-check-results';
+  const summaryTestId = idSuffix ? `check-results-summary-${idSuffix}` : 'check-results-summary';
 
   return (
-    <section aria-labelledby="check-results-heading" className="space-y-2.5" data-testid="lab-check-results">
+    <section aria-labelledby={headingId} className="space-y-2.5" data-testid={sectionTestId}>
       <div className="flex items-center justify-between gap-2">
         <h2
-          id="check-results-heading"
+          id={headingId}
           ref={headingRef}
           tabIndex={-1}
           className="scroll-mt-24 text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
         >
-          Check results
+          {headingLabel ?? 'Check results'}
         </h2>
-        <span data-testid="check-results-summary" className="text-xs font-medium text-muted-foreground tabular-nums">
+        <span data-testid={summaryTestId} className="text-xs font-medium text-muted-foreground tabular-nums">
           {passedCount} of {checks.length} checks passed
         </span>
       </div>

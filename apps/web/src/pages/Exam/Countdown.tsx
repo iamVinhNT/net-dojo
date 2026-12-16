@@ -47,7 +47,7 @@ export const Countdown: React.FC<CountdownProps> = ({
         sev === 'danger' && tone('dangerPageText')
       )}
     >
-      {formatCountdown(remaining)} left{isEstimate ? ' (estimate)' : ''}
+      {formatCountdown(remaining)} left{isEstimate ? ' (est.)' : ''}
     </span>
   );
 };

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { seedTheme } from './helpers/focus-walk.js';
+import { WALK_VARIANTS, expectFocusVisible, seedTheme, walkFocus } from './helpers/focus-walk.js';
 
 const MOCKS = [
   {
@@ -42,7 +42,15 @@ function makeSession(opts?: {
       lastCheck: checked
         ? {
             at: '2026-12-16T10:05:00.000Z',
-            checks: [{ id: 'c-reach', passed: true, weight: 1, message: 'OK' }],
+            checks: [
+              {
+                id: 'c-reach',
+                description: `Client reaches server in incident ${slot}`,
+                passed: true,
+                weight: 1,
+                message: 'OK',
+              },
+            ],
           }
         : null,
     };
@@ -69,6 +77,7 @@ function makeSession(opts?: {
             checks: [
               {
                 id: 'c-reach',
+                description: `Client reaches server in incident ${inc.slot}`,
                 passed: idx < 6,
                 weight: 1,
                 message: idx < 6 ? 'OK' : idx === 7 ? 'runner timeout' : 'Packet loss 100%',
@@ -170,7 +179,15 @@ test('exam flow: start, switch incident, check, reload mid-exam, submit, and vie
       body: JSON.stringify({
         lab: 'i2-inc',
         checkedAt: '2026-12-16T10:05:00.000Z',
-        checks: [{ id: 'c-reach', passed: true, weight: 1, message: 'OK' }],
+        checks: [
+          {
+            id: 'c-reach',
+            description: 'Client reaches server in incident 2',
+            passed: true,
+            weight: 1,
+            message: 'OK',
+          },
+        ],
       }),
     });
   });
@@ -351,5 +368,195 @@ for (const width of [1280, 375] as const) {
       return doc.scrollWidth > doc.clientWidth;
     });
     expect(overflow).toBe(false);
+  });
+}
+
+test('starting progress, failed start, abandon, EXAM_BUSY retry, and switch before topology', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seedTheme(page, 'light');
+  await setupCommonRoutes(page);
+
+  await page.route('**/api/mocks', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCKS) })
+  );
+  await page.route('**/api/exam/results', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [] }) })
+  );
+
+  const testStartedAt = Date.now();
+  let session: ReturnType<typeof makeSession> | null = null;
+  let starting: { mock: string; state: 'running' | 'failed'; done: number; total: number; error?: string } | null = {
+    mock: 'net-mock-1',
+    state: 'running',
+    done: 2,
+    total: 8,
+  };
+  await page.route('**/api/exam/session', (route) => {
+    if (Date.now() - testStartedAt > 1_200 && starting?.state === 'running') {
+      starting = { mock: 'net-mock-1', state: 'failed', done: 2, total: 8, error: 'Setup failed on i3' };
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ session, starting }),
+    });
+  });
+
+  await page.goto('/exam');
+  await expect(page.getByTestId('exam-start-progress')).toContainText('Building incident 3 of 8');
+  await expect(page.getByTestId('exam-start-failed')).toContainText('Setup failed on i3');
+
+  // Start again opens dialog and starts active session
+  await page.route('**/api/exam/start', (route) => {
+    starting = null;
+    session = makeSession({ current: 'i1-inc', remainingSeconds: 3000 });
+    return route.fulfill({
+      status: 202,
+      contentType: 'application/json',
+      body: JSON.stringify({ session, starting: null }),
+    });
+  });
+  await page.getByRole('button', { name: 'Start again' }).click();
+  await expect(page.getByTestId('exam-start-dialog')).toBeVisible();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(page.getByTestId('exam-runner')).toBeVisible();
+
+  // Switch incident before opening Topology tab: topology is only fetched for i2-inc
+  const topologyRequests: string[] = [];
+  await page.route('**/api/labs/*/topology', (route) => {
+    topologyRequests.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        declared: { nodes: ['i2-client', 'i2-server'], links: [], addresses: {}, routes: {} },
+        live: [
+          { node: 'i2-client', interfaces: [{ name: 'eth0', up: true, addresses: [] }], routes: [] },
+          { node: 'i2-server', interfaces: [{ name: 'eth0', up: true, addresses: [] }], routes: [] },
+        ],
+        readAt: '2026-12-16T10:02:00.000Z',
+      }),
+    });
+  });
+  await page.route('**/api/exam/switch', (route) => {
+    const body = route.request().postDataJSON() as { lab: string };
+    session = makeSession({ current: body.lab, remainingSeconds: 2990 });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ session, starting: null }),
+    });
+  });
+
+  await page.getByTestId('exam-incident-item-2').click();
+  await expect(page.getByRole('heading', { name: 'Incident 2 fault' })).toBeVisible();
+  await page.getByTestId('tab-topology').click();
+  await expect(page.getByTestId('topology-panel')).toBeVisible();
+  expect(topologyRequests.every((u) => u.includes('/api/labs/i2-inc/topology'))).toBe(true);
+
+  // EXAM_BUSY then Retry succeeds
+  let checkAttempts = 0;
+  await page.route('**/api/exam/check', (route) => {
+    checkAttempts += 1;
+    if (checkAttempts === 1) {
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'EXAM_BUSY', message: 'busy' } }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        lab: 'i2-inc',
+        checkedAt: '2026-12-16T10:03:00.000Z',
+        checks: [{ id: 'c-reach', description: 'Client reaches server', passed: true, weight: 1, message: 'OK' }],
+      }),
+    });
+  });
+  await page.getByTestId('exam-check-button').click();
+  await expect(page.getByTestId('exam-busy-notice')).toBeVisible();
+  await page.getByTestId('exam-busy-retry').click();
+  await expect(page.getByTestId('lab-check-results')).toContainText('Client reaches server');
+
+  // Abandon returns session: null and shows notice
+  await page.route('**/api/exam/abandon', (route) => {
+    session = null;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ session: null, starting: null }),
+    });
+  });
+  await page.getByTestId('exam-abandon-button').click();
+  await expect(page.getByTestId('exam-abandon-dialog')).toBeVisible();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(page.getByTestId('exam-abandoned-notice')).toBeVisible();
+});
+
+for (const v of WALK_VARIANTS) {
+  test(`Exam runner and Result focus walk and no horizontal scroll (${v.name}) (B2, AC31)`, async ({ page }) => {
+    await page.setViewportSize({ width: v.width, height: v.height });
+    await seedTheme(page, v.theme);
+    await setupCommonRoutes(page);
+
+    const activeSession = makeSession({ current: 'i1-inc', remainingSeconds: 1800 });
+    const lockedSession = makeSession({ remainingSeconds: 0, status: 'locked', reason: 'submit' });
+    await page.route('**/api/exam/session', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ session: activeSession, starting: null }),
+      })
+    );
+    await page.route('**/api/exam/results', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ results: [lockedSession.result!] }),
+      })
+    );
+    await page.route('**/api/labs/i1-inc/topology', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          declared: { nodes: ['i1-client', 'i1-server'], links: [], addresses: {}, routes: {} },
+          live: [
+            { node: 'i1-client', interfaces: [{ name: 'eth0', up: true, addresses: [] }], routes: [] },
+            { node: 'i1-server', interfaces: [{ name: 'eth0', up: true, addresses: [] }], routes: [] },
+          ],
+          readAt: '2026-12-16T10:02:00.000Z',
+        }),
+      })
+    );
+
+    await page.goto('/exam');
+    await expect(page.getByTestId('exam-runner')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    expectFocusVisible(await walkFocus(page, { forcedColors: v.forcedColors, max: 80 }), 6);
+
+    await page.getByTestId('tab-topology').click();
+    await expect(page.getByTestId('topology-svg')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    ).toBeLessThanOrEqual(1);
+
+    // Result page focus walk + unique check result ids when two rows are open
+    await page.goto('/exam/results/1');
+    await expect(page.getByTestId('result-summary')).toBeVisible();
+    await page.getByTestId('result-incident-1').getByRole('button').click();
+    await page.getByTestId('result-incident-2').getByRole('button').click();
+    await expect(page.getByTestId('lab-check-results-incident-1')).toBeVisible();
+    await expect(page.getByTestId('lab-check-results-incident-2')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    expectFocusVisible(await walkFocus(page, { forcedColors: v.forcedColors, max: 80 }), 6);
   });
 }

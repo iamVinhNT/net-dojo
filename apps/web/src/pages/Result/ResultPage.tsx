@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, XCircle } from 'lucide-react';
+import { MOCK_INCIDENTS, MOCK_MINUTES, MOCK_PASS_PERCENT, type MockSummary } from '@net-dojo/shared';
 import { LabCheckResultList } from '@/components/lab/LabCheckResultList.js';
 import { tone } from '@/components/lab/tokens.js';
 import { PageHeader } from '@/components/layout/PageHeader.js';
@@ -10,21 +11,39 @@ import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent } from '@/components/ui/card.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible.js';
-import { getExamResults } from '@/lib/api.js';
+import { getExamResults, getMocks, startExam } from '@/lib/api.js';
 import { queryKeys } from '@/lib/query-keys.js';
 import { cn } from '@/lib/utils.js';
+import { ExamStartDialog } from '@/pages/Exam/ExamStartDialog.js';
 import { formatAttemptDate, formatDuration, formatScore } from '@/pages/Exam/format.js';
 import { resultByAttemptNumber, resultElapsedSeconds } from './helpers.js';
 
 export const ResultPage: React.FC = () => {
   const { n: rawN = '' } = useParams<{ n: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const attemptN = Number(rawN);
   const [openSlots, setOpenSlots] = useState<Record<number, boolean>>({});
+  const [startDialogMock, setStartDialogMock] = useState<MockSummary | null>(null);
 
   const resultsQuery = useQuery({
     queryKey: queryKeys.exam.results(),
     queryFn: getExamResults,
+  });
+
+  const mocksQuery = useQuery({
+    queryKey: queryKeys.exam.mocks(),
+    queryFn: getMocks,
+  });
+
+  const startMutation = useMutation({
+    mutationFn: (mockId: string) => startExam(mockId),
+    onSuccess: (res) => {
+      setStartDialogMock(null);
+      queryClient.setQueryData(queryKeys.exam.session(), res);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+      navigate('/exam');
+    },
   });
 
   useEffect(() => {
@@ -177,9 +196,15 @@ export const ResultPage: React.FC = () => {
                     </div>
                   </button>
                 </CollapsibleTrigger>
-                <CollapsibleContent className="border-t border-border bg-background/50 px-4 py-4 space-y-4">
+                <CollapsibleContent className="space-y-4 border-t border-border bg-background/50 px-4 py-4">
                   <LabCheckResultList
-                    checks={inc.checks.map((c) => ({ id: c.id, description: c.id, weight: c.weight }))}
+                    idSuffix={`incident-${inc.slot}`}
+                    headingLabel={`Incident ${inc.slot} check results`}
+                    checks={inc.checks.map((c) => ({
+                      id: c.id,
+                      description: c.description ?? c.id,
+                      weight: c.weight,
+                    }))}
                     results={inc.checks}
                   />
                   <div>
@@ -204,10 +229,49 @@ export const ResultPage: React.FC = () => {
             Back to Exam
           </Link>
         </Button>
-        <Button type="button" variant="default" size="sm" onClick={() => navigate('/exam')}>
+        <Button
+          type="button"
+          variant="default"
+          size="sm"
+          data-testid="result-start-again"
+          onClick={() => {
+            startMutation.reset();
+            const found = mocksQuery.data?.find((m) => m.id === result.mock);
+            setStartDialogMock(
+              found ?? {
+                id: result.mock,
+                title: result.mock,
+                minutes: MOCK_MINUTES,
+                passPercent: result.passPercent || MOCK_PASS_PERCENT,
+                incidents: result.incidents.slice(0, MOCK_INCIDENTS).map((inc) => ({
+                  slot: inc.slot,
+                  lab: inc.lab,
+                  title: inc.title,
+                  module: inc.module,
+                  weight: inc.weight,
+                })),
+              }
+            );
+          }}
+        >
           Start again
         </Button>
       </div>
+
+      <ExamStartDialog
+        mock={startDialogMock}
+        isPending={startMutation.isPending}
+        error={startMutation.error}
+        onOpenChange={(open) => {
+          if (!open) {
+            startMutation.reset();
+            setStartDialogMock(null);
+          }
+        }}
+        onConfirm={() => {
+          if (startDialogMock) startMutation.mutate(startDialogMock.id);
+        }}
+      />
     </div>
   );
 };

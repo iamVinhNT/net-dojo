@@ -20,6 +20,7 @@ export const ExamPage: React.FC = () => {
   const [startRequested, setStartRequested] = useState(false);
   const [timeZero, setTimeZero] = useState(false);
   const [abandonedNotice, setAbandonedNotice] = useState(false);
+  const [focusRunnerHeading, setFocusRunnerHeading] = useState(false);
   const { region: liveRegion, announce } = useAnnouncer();
 
   const onAbandoned = useCallback(() => setAbandonedNotice(true), []);
@@ -49,12 +50,13 @@ export const ExamPage: React.FC = () => {
     }
   }, [timeZero, active, announce, refetch]);
 
-  // Announce when setup finishes and the exam becomes active.
+  // Announce when setup finishes and the exam becomes active, and focus the runner heading.
   const lastStatus = useRef<string | null>(null);
   const status = session?.status ?? null;
   useEffect(() => {
     if (data && lastStatus.current !== null && lastStatus.current !== 'active' && status === 'active') {
       announce('Exam started. The timer is running.');
+      setFocusRunnerHeading(true);
     }
     if (data) lastStatus.current = status ?? 'none';
   }, [data, status, announce]);
@@ -135,6 +137,7 @@ export const ExamPage: React.FC = () => {
           announce={announce}
           onZero={setTimeZero}
           onAbandoned={onAbandoned}
+          focusHeadingOnMount={focusRunnerHeading}
         />
       </>
     );

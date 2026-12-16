@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import type { LabKind } from '@net-dojo/shared';
 import { ConfirmDialog } from '@/components/layout/ConfirmDialog.js';
 import { PageState } from '@/components/layout/PageState.js';
+import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
 import { formatCheckSummary, LabCheckResultList } from '@/components/lab/LabCheckResultList.js';
 import { LabMarkdown } from '@/components/lab/LabMarkdown.js';
 import { tone } from '@/components/lab/tokens.js';
@@ -24,7 +25,6 @@ import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip.js';
 import { useExamSession } from '@/pages/Exam/use-exam-session.js';
 import {
   checkLab,
@@ -50,24 +50,6 @@ function focusRevealed(elementId: string): void {
   el?.scrollIntoView({ behavior: 'auto', block: 'start' });
   el?.focus();
 }
-
-const EXAM_GATED_TOOLTIP = 'Disabled while an exam is running.';
-
-const ExamGatedButton: React.FC<{ gated: boolean; children: React.ReactElement }> = ({ gated, children }) => {
-  if (!gated) return children;
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span tabIndex={0} className="inline-flex rounded-md">
-            {children}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>{EXAM_GATED_TOOLTIP}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-};
 
 export const LabDetailPage: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
@@ -359,7 +341,7 @@ export const LabDetailPage: React.FC = () => {
             data-testid="lab-toolbar"
             className="-mx-4 flex flex-wrap items-center gap-1.5 border-y border-border bg-background px-4 py-2.5"
           >
-            <ExamGatedButton gated={examRunning}>
+            <ExamGatedControl gated={examRunning}>
               <Button
                 type="button"
                 variant="outline"
@@ -383,7 +365,7 @@ export const LabDetailPage: React.FC = () => {
                 )}
                 <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
               </Button>
-            </ExamGatedButton>
+            </ExamGatedControl>
 
             <Button
               type="button"
@@ -402,7 +384,7 @@ export const LabDetailPage: React.FC = () => {
               <span>Check</span>
             </Button>
 
-            <ExamGatedButton gated={examRunning}>
+            <ExamGatedControl gated={examRunning}>
               <Button
                 type="button"
                 variant="outline"
@@ -415,9 +397,9 @@ export const LabDetailPage: React.FC = () => {
                 <Lightbulb className="size-3.5" aria-hidden="true" />
                 <span>{hintButtonLabel}</span>
               </Button>
-            </ExamGatedButton>
+            </ExamGatedControl>
 
-            <ExamGatedButton gated={examRunning}>
+            <ExamGatedControl gated={examRunning}>
               <Button
                 type="button"
                 variant="outline"
@@ -433,9 +415,9 @@ export const LabDetailPage: React.FC = () => {
                 <KeyRound className="size-3.5" aria-hidden="true" />
                 <span>Solution</span>
               </Button>
-            </ExamGatedButton>
+            </ExamGatedControl>
 
-            <ExamGatedButton gated={examRunning}>
+            <ExamGatedControl gated={examRunning}>
               <Button
                 type="button"
                 variant="outline"
@@ -451,7 +433,7 @@ export const LabDetailPage: React.FC = () => {
                 <Undo2 className="size-3.5" aria-hidden="true" />
                 <span>Reset</span>
               </Button>
-            </ExamGatedButton>
+            </ExamGatedControl>
           </div>
 
           <div

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Loader2, RotateCw, Send } from 'lucide-react';
 import { EXAM_ERROR_CODES, type ExamSessionIncident, type ExamSessionView } from '@net-dojo/shared';
@@ -25,6 +25,7 @@ export interface ExamRunnerProps {
   announce: (text: string) => void;
   onZero: (zero: boolean) => void;
   onAbandoned: () => void;
+  focusHeadingOnMount?: boolean;
 }
 
 function incidentCheckStatus(inc: ExamSessionIncident): string {
@@ -40,6 +41,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
   announce,
   onZero,
   onAbandoned,
+  focusHeadingOnMount = false,
 }) => {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'terminal' | 'topology'>('terminal');
@@ -50,6 +52,13 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
   const [timeZero, setTimeZero] = useState(false);
 
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const runnerHeadingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    if (focusHeadingOnMount) {
+      runnerHeadingRef.current?.focus();
+    }
+  }, [focusHeadingOnMount]);
 
   const currentIncident =
     session.incidents.find((inc) => inc.lab === session.current) ?? session.incidents[0]!;
@@ -73,20 +82,25 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
       setExamBusy(false);
     },
     onSuccess: async (res) => {
-      queryClient.setQueryData(queryKeys.exam.session(), (prev: unknown) => {
-        if (!prev || typeof prev !== 'object') return prev;
-        const data = prev as { session?: ExamSessionView | null; starting?: unknown };
-        if (!data.session) return prev;
-        return {
-          ...data,
-          session: {
-            ...data.session,
-            incidents: data.session.incidents.map((inc) =>
-              inc.lab === res.lab ? { ...inc, lastCheck: { at: res.checkedAt, checks: res.checks } } : inc
-            ),
-          },
-        };
-      });
+      const previousUpdatedAt = queryClient.getQueryState(queryKeys.exam.session())?.dataUpdatedAt;
+      queryClient.setQueryData(
+        queryKeys.exam.session(),
+        (prev: unknown) => {
+          if (!prev || typeof prev !== 'object') return prev;
+          const data = prev as { session?: ExamSessionView | null; starting?: unknown };
+          if (!data.session) return prev;
+          return {
+            ...data,
+            session: {
+              ...data.session,
+              incidents: data.session.incidents.map((inc) =>
+                inc.lab === res.lab ? { ...inc, lastCheck: { at: res.checkedAt, checks: res.checks } } : inc
+              ),
+            },
+          };
+        },
+        previousUpdatedAt ? { updatedAt: previousUpdatedAt } : undefined
+      );
       await queryClient.invalidateQueries({ queryKey: queryKeys.labs.topology(res.lab) });
       announce(formatCheckSummary(res.checks.length, res.checks));
       requestAnimationFrame(() => {
@@ -123,10 +137,13 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
     },
   });
 
-  const handleCountdownZero = (zero: boolean) => {
-    setTimeZero(zero);
-    onZero(zero);
-  };
+  const handleCountdownZero = useCallback(
+    (zero: boolean) => {
+      setTimeZero(zero);
+      onZero(zero);
+    },
+    [onZero]
+  );
 
   const handleSwitch = (lab: string) => {
     if (lab === currentIncident.lab || switchMutation.isPending) return;
@@ -140,11 +157,11 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
       {/* Left column: sticky bar, incident list/select, incident details, Check */}
       <div
         data-testid="exam-incident-column"
-        className="flex min-w-0 flex-col gap-5 p-4 sm:py-6 lg:w-1/2 lg:overflow-y-auto lg:border-r lg:border-border xl:w-5/12 xl:max-w-[40rem]"
+        className="flex min-w-0 flex-col gap-5 px-4 pb-6 pt-0 lg:w-1/2 lg:overflow-y-auto lg:border-r lg:border-border xl:w-5/12 xl:max-w-[40rem]"
       >
         <div
           data-testid="exam-sticky-bar"
-          className="sticky top-12 z-20 -mx-4 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-4 py-2.5 lg:top-0 lg:z-10"
+          className="sticky top-12 z-20 -mx-4 flex items-center justify-between gap-2 border-b border-border bg-background px-4 py-2.5 lg:top-0 lg:z-10"
         >
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-foreground">{session.title}</p>
@@ -157,7 +174,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
               onMark={announce}
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               type="button"
               variant="outline"
@@ -216,7 +233,6 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
         <div className="hidden lg:block">
           <p className="mb-2 text-xs font-medium text-muted-foreground">Incidents</p>
           <ul
-            role="listbox"
             aria-label="Exam incidents"
             data-testid="exam-incident-list"
             className="divide-y divide-border rounded-lg border border-border bg-card"
@@ -224,9 +240,10 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
             {session.incidents.map((inc) => {
               const selected = inc.lab === currentIncident.lab;
               return (
-                <li key={inc.lab} role="option" aria-selected={selected}>
+                <li key={inc.lab}>
                   <button
                     type="button"
+                    aria-current={selected ? 'true' : undefined}
                     data-testid={`exam-incident-item-${inc.slot}`}
                     disabled={switchMutation.isPending}
                     onClick={() => handleSwitch(inc.lab)}
@@ -252,7 +269,11 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
         </div>
 
         <div className="space-y-2">
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+          <h1
+            ref={runnerHeadingRef}
+            tabIndex={-1}
+            className="font-display text-2xl font-semibold tracking-tight text-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
             {currentIncident.title}
           </h1>
           <p className="font-mono text-xs text-muted-foreground">
@@ -333,7 +354,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
           <LabCheckResultList
             checks={currentIncident.lastCheck.checks.map((c) => ({
               id: c.id,
-              description: c.id,
+              description: c.description ?? c.id,
               weight: c.weight,
             }))}
             results={currentIncident.lastCheck.checks}

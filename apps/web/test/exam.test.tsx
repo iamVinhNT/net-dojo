@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ERROR_CODES, EXAM_ERROR_CODES, type ExamResult } from '@net-dojo/shared';
 import { ApiRequestError } from '../src/lib/api.js';
 import { describeApiError } from '../src/lib/errors.js';
 import { Countdown } from '../src/pages/Exam/Countdown.js';
+import { ExamPage } from '../src/pages/Exam/ExamPage.js';
 import {
   countdownAnnouncement,
   formatCountdown,
@@ -15,6 +16,7 @@ import {
   timerSeverity,
 } from '../src/pages/Exam/format.js';
 import { attemptNumber, resultByAttemptNumber, resultElapsedSeconds } from '../src/pages/Result/helpers.js';
+import { EnvironmentPage } from '../src/pages/Environment/index.js';
 import { LabDetailPage } from '../src/pages/LabDetail/index.js';
 
 afterEach(() => {
@@ -237,5 +239,150 @@ describe('LabDetailPage during active exam', () => {
     expect(screen.getByTestId('lab-hint-button')).toBeDisabled();
     expect(screen.getByTestId('lab-solution-button')).toBeDisabled();
     expect(screen.getByTestId('lab-reset-button')).toBeDisabled();
+  });
+});
+
+describe('ExamRunner timer stability on Check (B1)', () => {
+  it('does not jump the countdown back when Check updates cached session', async () => {
+    vi.useFakeTimers();
+    const startMs = 1_000_000;
+    vi.setSystemTime(startMs);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/exam/session')) {
+          return new Response(
+            JSON.stringify({
+              starting: null,
+              session: {
+                id: 'ex-1',
+                mock: 'net-mock-1',
+                title: 'Mock Exam 1',
+                startedAt: '2026-12-16T10:00:00.000Z',
+                deadlineAt: '2026-12-16T11:00:00.000Z',
+                remainingSeconds: 3000,
+                status: 'active',
+                current: 'i1-arp',
+                incidents: [
+                  {
+                    slot: 1,
+                    lab: 'i1-arp',
+                    title: 'Incident 1',
+                    module: 3,
+                    weight: 10,
+                    objectives: ['Fix'],
+                    brief: 'Symptoms',
+                    nodes: ['i1-client'],
+                    lastCheck: null,
+                  },
+                ],
+                result: null,
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/api/exam/check')) {
+          return new Response(
+            JSON.stringify({
+              lab: 'i1-arp',
+              checkedAt: '2026-12-16T10:00:08.000Z',
+              checks: [{ id: 'c1', description: 'Reachable', passed: true, weight: 1, message: 'OK' }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/api/terminal/sessions')) {
+          return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'not found' } }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        });
+      })
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/exam']}>
+          <Routes>
+            <Route path="/exam" element={<ExamPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByTestId('exam-countdown')).toHaveTextContent('50:00 left');
+
+    // Advance 8 seconds before Check
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(screen.getByTestId('exam-countdown')).toHaveTextContent('49:52 left');
+
+    fireEvent.click(screen.getByTestId('exam-check-button'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(screen.getByTestId('lab-check-results')).toHaveTextContent('Reachable');
+    expect(screen.getByTestId('exam-countdown')).toHaveTextContent('49:52 left');
+  });
+});
+
+describe('EnvironmentPage during active exam (F6)', () => {
+  it('disables Delete sandbox while an exam is running', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/preflight')) {
+          return new Response(JSON.stringify({ ok: true, checks: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.endsWith('/api/env')) {
+          return new Response(
+            JSON.stringify({
+              sandbox: { state: 'running', imageTag: 'net-dojo-sandbox:0.1.0', startedAt: null },
+              dind: { state: 'absent', imageTag: null, startedAt: null },
+              k8s: { state: 'absent', imageTag: null, startedAt: null },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/api/exam/session')) {
+          return new Response(
+            JSON.stringify({
+              starting: { mock: 'net-mock-1', state: 'running', done: 2, total: 8 },
+              session: null,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      })
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/environment']}>
+          <Routes>
+            <Route path="/environment" element={<EnvironmentPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const deleteBtn = await screen.findByTestId('delete-sandbox-button');
+    expect(deleteBtn).toBeDisabled();
   });
 });

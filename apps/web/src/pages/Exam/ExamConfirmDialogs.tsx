@@ -131,7 +131,7 @@ export const AbandonDialog: React.FC<AbandonDialogProps> = ({
     open={open}
     onOpenChange={onOpenChange}
     title="Abandon the exam?"
-    description="This ends the session immediately. Nothing is graded or kept."
+    description="This ends the exam session immediately. Your incident work is discarded and nothing is graded."
     removed={[
       'Your current exam session and any unsaved work in the sandbox',
     ]}
