@@ -17,6 +17,7 @@ describe('route registry', () => {
       { method: 'GET', path: '/api/progress', mutating: false },
       { method: 'GET', path: '/api/env', mutating: false },
       { method: 'DELETE', path: '/api/env/:env', mutating: true },
+      { method: 'GET', path: '/api/labs/:id/topology', mutating: false },
     ]);
   });
 

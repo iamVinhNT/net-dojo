@@ -12,6 +12,7 @@ import {
 } from './labs.js';
 import { getProgressRoute } from './progress.js';
 import { getEnvRoute, deleteEnvRoute } from './env.js';
+import { getTopologyRoute } from './topology.js';
 
 registerRoute(healthRoute);
 registerRoute(preflightRoute);
@@ -25,6 +26,7 @@ registerRoute(solutionLabRoute);
 registerRoute(getProgressRoute);
 registerRoute(getEnvRoute);
 registerRoute(deleteEnvRoute);
+registerRoute(getTopologyRoute);
 
 export * from './registry.js';
 export * from './health.js';
@@ -32,3 +34,4 @@ export * from './preflight.js';
 export * from './labs.js';
 export * from './progress.js';
 export * from './env.js';
+export * from './topology.js';
