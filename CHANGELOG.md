@@ -10,6 +10,7 @@
 - Route `/api/terminal/*`, kể cả GET, kiểm Origin và Sec-Fetch-Site; danh sách phiên không còn trả token; regex `exec-output` chỉ chạy trên 64 KiB đầu và regex lab có lookahead được neo; credential ttyd không còn trong argv của tiến trình API chạy trên host ([chi tiết](change-log/2026-12-16-1701-stage-a-hardening-h4.md)).
 
 ### Fixed
+- Regex conntrack và nft của module 3 chạy tuyến tính, chấp nhận dòng có accounting; test ngân sách thời gian cho mọi regex lab ([chi tiết](change-log/2026-12-16-2126-m03-regex-budget.md)).
 - Tiến độ lab không mất mà không báo (`progressSaved: false`, hồi phục sau file hỏng, Check lỗi hạ tầng không tính lượt, Start lỗi giữ lab đang chạy); badge Passed lấy từ tiến độ đã lưu; topology xếp chồng không còn cạnh chạy sau box và nhãn đè nhau; viền focus cho hint, solution, Check results ([chi tiết](change-log/2026-12-16-1525-stage-a-hardening-h3.md)).
 
 ### Changed
@@ -17,6 +18,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
+- Hợp đồng thi thử (`exam-api.ts`): bộ đề 8 sự cố `i1-`…`i8-`, module 1–10, dải địa chỉ riêng, API thi; ARCHITECTURE v5.0 mục "Thi thử" ([chi tiết](change-log/2026-12-16-2126-exam-contract.md)).
 - Phase 4 wave 4: 3 lab module 2 (namespace và veth với `learner.sysAdmin`, bridge và `ip_forward`, sự cố Linux networking) ([chi tiết](change-log/2026-12-16-1130-labs-m02.md)).
 - Phase 4 wave 4: 3 lab module 3 (SNAT/MASQUERADE, DNAT, sự cố NAT) bằng nftables ([chi tiết](change-log/2026-12-16-1059-labs-m03.md)).
 - Phase 4 wave 4: 3 lab module 1 (địa chỉ và subnet, ARP và gateway, sự cố sai mask) ([chi tiết](change-log/2026-12-16-1102-labs-m01.md)).

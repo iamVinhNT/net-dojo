@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v4.9    Updated: 2026-12-16 20:05 +0700
+Doc: NETDOJO-ARC-001    Version: v5.0    Updated: 2026-12-16 21:00 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v5.0: thi thử (giai đoạn B, Task 3): bộ đề `labs/mock/<id>/`, quy tắc sự cố `iN-`, chủ của sandbox (lab hoặc phiên thi), Start bài thi chạy nền với tiến trình, hợp đồng trong `packages/shared/src/exam-api.ts`. Phần mới, chưa qua duyệt lại; các mục cũ không đổi.
 
 v4.9: D14, lọc egress ở netns gốc của sandbox (`nft` `netdev egress` trên `eth0`: IPv4 chỉ qua khi đúng IP nguồn và `meta skuid 0`, ARP qua mark ngẫu nhiên mỗi lần Start) chặn thoát qua macvlan/ipvlan (Task H5, AC19).
 
@@ -87,7 +89,17 @@ Trình duyệt ── HTTP/WS ──> web (Vite dev 127.0.0.1:5273; bản build 
   `nsenter` không mount lại `/sys`, nên trong node `/sys/class/net` vẫn là của namespace gốc của container. Bài giảng và check dùng `ip`, không đọc `/sys/class/net`; phase 4 kiểm điều này.
 
   Shell đã bỏ `SYS_ADMIN` không vào được node khác (`ip netns exec`, `nsenter` đều cần cap này). Nhưng với `NET_ADMIN` (D1) nó vẫn tạo được veth có đầu kia nằm ở node khác hoặc ở namespace gốc của container (`ip link add … peer name y netns 1`); host không bị ảnh hưởng, và check không tin vào việc node này cô lập khỏi node kia. Muốn sang node khác thì dùng thanh chọn node. Bài giảng phải nói điều này.
-- Reset: `docker rm -f net-dojo-sandbox`, tạo lại, dựng lại topology. Thi thử: một sandbox, 8 sự cố với tiền tố `i1-`…`i8-`, mỗi sự cố dùng một dải 10.x riêng.
+- Reset: `docker rm -f net-dojo-sandbox`, tạo lại, dựng lại topology. Thi thử: một sandbox, 8 sự cố với tiền tố `i1-`…`i8-`, mỗi sự cố dùng một dải địa chỉ riêng.
+- **Chủ của sandbox**: tại một thời điểm sandbox thuộc đúng một chủ, hoặc lab đang chạy (`{ kind: lab, lab }`), hoặc phiên thi (`{ kind: exam, session, current }`). API giữ chủ trong bộ nhớ, cùng chỗ với lab đang chạy hiện nay; khi API khởi động lại, phiên thi còn hiệu lực trong `exam-session.json` lấy lại quyền chủ. Terminal chỉ mở phiên tới node thuộc topology của chủ: với lab là các node của lab, với phiên thi là node của cả 8 sự cố (web chỉ hiện node của sự cố `current`; `switch` không đóng shell đang mở). `GET /api/labs/:id/topology` phục vụ id của lab đang chạy, hoặc id của sự cố `current` khi phiên thi là chủ; id khác trả 409 `LAB_NOT_STARTED`. Đổi chủ (Start lab, Start bài thi, Delete sandbox) đóng mọi phiên terminal đang mở.
+
+### Thi thử
+
+- Bộ đề: `labs/mock/<mock-id>/mock.yaml` (`id`, `title`, `minutes: 60`, `passPercent: 70`, `incidents`: đúng 8 mục `{ lab, weight }`) và mỗi sự cố một thư mục `labs/mock/<mock-id>/<lab-id>/` cùng dạng với lab thường (`lab.yaml`, `lesson.md`, `solution.yaml`). Sự cố thứ N trong danh sách dùng tiền tố `iN-` cho id lab, mọi node và mọi bridge; `kind: incident`; `module` thuộc 1–10 (AC24); địa chỉ trong `topology.addresses` của hai sự cố không chung mạng nào, kể cả các dải tài liệu. Kiểm bằng `MockDefinition`, `incidentIssues`, `overlappingIncidents` trong `packages/shared/src/exam-api.ts`. Sự cố thi không vào danh mục lab; mọi route lab trả 404 cho id của nó, trừ Topology như trên.
+- Start bài thi (`POST /api/exam/start`, 202): từ chối với 409 `EXAM_ACTIVE` khi có phiên `active` hoặc một Start đang chạy (phiên `locked`, `abandoned` và Start `failed` không chặn). Ở nền và giữ khóa sandbox suốt quá trình: xóa sandbox cũ, đặt phiên thi làm chủ, tạo một sandbox mới rồi dựng lần lượt topology và setup của từng sự cố (mỗi sự cố là một `Topology` riêng, nên giới hạn 24 node áp cho từng sự cố). `GET /api/exam/session` trả `starting` (`done`/`total`, lỗi nếu có) cho tới khi phiên tồn tại; `starting` lỗi còn đó tới Start sau. Lỗi khi dựng thì xóa sandbox, không tạo phiên. Phiên chỉ được ghi vào file khi dựng xong, nên API chết giữa chừng để lại một sandbox dở không có chủ; Start sau thay nó.
+- Phiên: hạn = giờ bắt đầu cộng 60 phút, tính ở server (AC21). `switch` chỉ đổi `current`; không đụng sandbox, nên phần đã làm của sự cố khác còn nguyên (AC20). `check` chấm các check của sự cố `current` và trả kết quả từng check; không ghi vào `progress.json`. `submit`, hoặc lần gọi `session`/`results` đầu tiên sau hạn, khóa phiên và chấm cả 8 sự cố; điểm = tổng trọng số nhân tỉ lệ trọng số check đạt của từng sự cố, đạt khi từ 70%. Check không chạy được lúc chấm cuối thì tính là không đạt và đánh dấu `infraError`. `abandon` kết thúc phiên không chấm; sau đó `session` là null. Phiên `locked` còn trả trong `session` (kèm `result`) tới Start sau. `start`, `switch`, `submit`, `abandon` trả cùng dạng với `GET /api/exam/session` (`ExamSessionResponse`). Route thi gặp khóa sandbox đang giữ thì trả 409 `EXAM_BUSY`.
+- Khởi động lại API: phiên `active` trong file lấy lại quyền chủ sandbox. Nếu container hay namespace không còn (ví dụ Docker đã khởi động lại), Check trả check lỗi hạ tầng, lúc chấm cuối các check đó tính là không đạt và mang `error`; người học có thể `abandon`.
+- Trong lúc có phiên chưa khóa (kể cả đang Start): `hints`, `solution`, `start`, `reset` của mọi lab và `DELETE /api/env/sandbox` trả 409 `EXAM_IN_PROGRESS` (AC22).
+- `exam-session.json`: `{ version, session, results }`, ghi atomic; `results` giữ các phiên đã chấm, mới nhất trước. Đọc lỗi thì route thi và cổng `EXAM_IN_PROGRESS` trả 503 `EXAM_STATE_UNREADABLE` và file được giữ nguyên.
 
 ### Terminal
 
@@ -126,7 +138,7 @@ Mọi thứ nằm trong `.data/` (gitignored), chỉ API đọc và ghi.
 | File | Nội dung | Ghi chú |
 |---|---|---|
 | `progress.json` | `{ version, labs: { <labId>: { passedAt, attempts, lastCheck } } }` | Ghi atomic; đọc lỗi thì báo, không ghi đè |
-| `exam-session.json` | phiên thi: bộ đề, giờ bắt đầu, hạn, trạng thái khóa, kết quả từng check | Cổng `EXAM_IN_PROGRESS` đọc từ đây; đọc lỗi thì đóng cổng với 503 như Kube Dojo |
+| `exam-session.json` | `{ version, session, results }`: phiên thi (bộ đề, giờ bắt đầu, hạn, sự cố đang chọn, trạng thái khóa) và các kết quả đã chấm | Cổng `EXAM_IN_PROGRESS` đọc từ đây; đọc lỗi thì đóng cổng với 503 như Kube Dojo |
 | `bin/` | kind, kubectl, ttyd ghim sha256 | `versions/tools.lock.json` |
 | `kubeconfig` | kubeconfig của `net-dojo-k8s` | Không bao giờ đụng `~/.kube/config` |
 | `sandbox-image.tag`, `workstation-image.tag` | tag image đã dựng | |
@@ -195,7 +207,7 @@ Route nào làm thay đổi trạng thái đều khai `mutating: true`, và test
 | `GET /api/labs/:id/topology` | | Topology khai báo cùng trạng thái thật (`ip -j addr`, `ip -j route` theo node) |
 | `GET /api/env/k8s/nodes/:node/view/:view` | | `view` ∈ `nft`, `iptables`, `routes`, `conntrack`; chỉ đọc |
 | `GET /api/progress` | | Tiến độ |
-| `GET /api/mocks`, `POST /api/exam/start`, `switch`, `check`, `submit`, `abandon`, `GET /api/exam/session`, `results` | ✓ trừ `mocks` | Giống Kube Dojo. `session` và `results` khai `mutating` vì chúng khóa và chấm phiên quá hạn |
+| `GET /api/mocks`, `POST /api/exam/start`, `switch`, `check`, `submit`, `abandon`, `GET /api/exam/session`, `results` | ✓ trừ `mocks` | Mục "Thi thử". `session` và `results` khai `mutating` vì chúng khóa và chấm phiên quá hạn. Mã lỗi thêm: `EXAM_ACTIVE`, `EXAM_NOT_ACTIVE`, `EXAM_MOCK_NOT_FOUND`, `EXAM_INCIDENT_NOT_FOUND`, `EXAM_BUSY` (409, `EXAM_MOCK_NOT_FOUND` và `EXAM_INCIDENT_NOT_FOUND` là 404) |
 | `POST /api/terminal/sessions` `{ env, node }`, `GET`, `DELETE /:id`, `GET /:id/ws` | ✓ | Phiên terminal |
 
 Màn hình và luồng:

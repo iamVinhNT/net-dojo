@@ -117,7 +117,7 @@ checks:
       - tcp
       - --dport
       - "80"
-    regex: "src=10\\.30\\.3\\.10\\s+dst=203\\.0\\.113\\.50\\b.*dst=203\\.0\\.113\\.1\\b"
+    regex: "src=10\\.30\\.3\\.10\\s+dst=203\\.0\\.113\\.50\\s+sport=\\d+\\s+dport=80\\s+(?:packets=\\d+\\s+bytes=\\d+\\s+)?(?:\\[UNREPLIED\\]\\s+)?src=\\S+\\s+dst=203\\.0\\.113\\.1\\b"
     timeoutMs: 2000
     retryMs: 1000
   - id: filter-forward-preserved
@@ -133,7 +133,7 @@ checks:
       - inet
       - filter
       - forward
-    regex: "policy drop;[\\s\\S]*ct state established,related accept"
+    regex: "^(?:(?!policy drop;)[\\s\\S])*policy drop;[\\s\\S]*ct state established,related accept"
     timeoutMs: 2000
     retryMs: 1000
 hints:
