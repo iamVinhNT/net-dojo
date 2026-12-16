@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v4.6    Updated: 2026-12-16 15:20 +0700
+Doc: NETDOJO-ARC-001    Version: v4.7    Updated: 2026-12-16 19:15 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v4.7: credential ttyd đi qua biến môi trường và `ttyd-wrapper`, không còn trong argv của tiến trình API chạy trên host; ghi rủi ro còn lại (Task H4, AC16).
 
 v4.6: bỏ `learner.sysAdmin` (E1), D13 chuyển superseded (người dùng quyết định 2026-12-16).
 
@@ -87,7 +89,7 @@ Trình duyệt ── HTTP/WS ──> web (Vite dev 127.0.0.1:5273; bản build 
 
 Giữ giao thức WS của Kube Dojo (`apps/api/src/terminal/PROTOCOL.md` bên đó): token theo phiên, kiểm Origin, proxy tới ttyd qua IPv4 của container trên mạng Docker.
 
-- Mỗi phiên là một tiến trình ttyd do API khởi động bằng argv cố định: `docker exec -d net-dojo-sandbox /usr/local/bin/ttyd -i <IP container> -p <port> -c <cred> -W /usr/local/bin/node-shell <node>`. Tên node phải khớp regex và thuộc topology đang chạy. Credential là chuỗi ngẫu nhiên 128 bit, sinh riêng cho mỗi phiên. Nó nằm trong argv, nên ai đọc được process list của host thì thấy; chấp nhận vì máy chỉ có một người dùng (giống Kube Dojo).
+- Mỗi phiên là một tiến trình ttyd do API khởi động bằng argv cố định: `docker exec -d -e NET_DOJO_TTYD_CREDENTIAL net-dojo-sandbox /usr/local/lib/net-dojo/ttyd-wrapper <IP container> <port> <node>`. Wrapper (`images/sandbox/ttyd-wrapper`, `bash -p`, `PATH` cố định) đọc credential từ biến môi trường, xóa biến đó rồi `exec` `/usr/local/bin/ttyd -i <IP> -p <port> -c <cred> -W /usr/local/bin/node-shell <node>`. Tên node phải khớp regex và thuộc topology đang chạy. Credential là chuỗi ngẫu nhiên 128 bit, sinh riêng cho mỗi phiên, đi vào docker client qua môi trường (`tools/exec.ts` chỉ nhận nó từ `overrides`), không nằm trong argv của tiến trình nào API chạy trên host. Rủi ro còn lại: ttyd 1.7.7 chỉ nhận credential qua `-c` và giữ nó trong cmdline của chính nó, nên `ps` trên host vẫn thấy; chấp nhận vì máy chỉ có một người dùng (AC16 của `docs/specs/2026-12-16-stage-a-hardening.md` v4). Hướng nâng cấp: ttyd nghe Unix socket, bỏ `-c`.
 - Thanh chọn node mở phiên mới cho node khác. Tối đa 4 phiên mỗi lúc.
 - Module 11: ttyd trong `net-dojo-dind`, shell `sh`. Image `docker:29-dind` không có ttyd; lúc tạo dind, API chép bản ttyd tĩnh đã ghim sha256 (`.data/bin/`) vào container bằng `docker cp`. Bản phát hành `ttyd.x86_64` là binary tĩnh; phase 4 kiểm nó chạy được trên Alpine.
 - Module 12: ttyd trong workstation như Kube Dojo.

@@ -6,6 +6,7 @@
 
 ### Security
 - Bỏ `learner.sysAdmin` và cờ `node-shell --sysadmin`: không shell, setup hay check nào của người học giữ `SYS_ADMIN`; lab `netns-veth` dùng node `host`, `ns-a`, `ns-b` do app tạo; D13 superseded ([chi tiết](change-log/2026-12-16-1520-remove-learner-sysadmin.md)).
+- Route `/api/terminal/*`, kể cả GET, kiểm Origin và Sec-Fetch-Site; danh sách phiên không còn trả token; regex `exec-output` chỉ chạy trên 64 KiB đầu và regex lab có lookahead được neo; credential ttyd không còn trong argv của tiến trình API chạy trên host ([chi tiết](change-log/2026-12-16-1701-stage-a-hardening-h4.md)).
 
 ### Fixed
 - Tiến độ lab không mất mà không báo (`progressSaved: false`, hồi phục sau file hỏng, Check lỗi hạ tầng không tính lượt, Start lỗi giữ lab đang chạy); badge Passed lấy từ tiến độ đã lưu; topology xếp chồng không còn cạnh chạy sau box và nhãn đè nhau; viền focus cho hint, solution, Check results ([chi tiết](change-log/2026-12-16-1525-stage-a-hardening-h3.md)).

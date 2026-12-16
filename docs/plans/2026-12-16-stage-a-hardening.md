@@ -75,7 +75,7 @@ Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:int -- term
 Depends on: H1 (session-manager, evaluator), H3 (web)
 Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/terminal.ts`, `apps/api/src/server/guards.ts`, `apps/api/src/labs/evaluator/`, `images/sandbox/` (nếu cần wrapper ttyd), `apps/web/src/components/terminal/`, `apps/web/src/lib/`, `tests/int/ttyd-credential.int.test.ts`; test của các file đó.    Off limits: phạm vi của H2.
 Review: correctness, security, `sandbox-isolation-reviewer` (terminal, process execution).
-Status: REPAIR (2026-12-16). Candidate `8cb746a`, `verify full` PASSED tree `6846bbb2c018`. Vòng 1: correctness PASS, sandbox-isolation PASS, security BLOCK (AC15: 4 regex lab mở đầu bằng lookahead không neo, O(n²), 1,7–5,6 s trên 64 KiB). Đã gửi sửa (dispatch `ctx_f7da6a1d77ae`): neo `^(?=…)`, test chặn lookahead không neo, credential chỉ lấy từ `overrides`, probe phải thấy `ttyd-wrapper`. Lead cập nhật bullet Terminal trong ARCHITECTURE lúc merge.
+Status: ACCEPT (merge vào `main`, 2026-12-16). Commit `8cb746a`, `068c7f3`; `verify full` PASSED tree `c13d5b94cab6`. Vòng 1: correctness PASS, sandbox-isolation PASS, security BLOCK (AC15, lookahead không neo). Vòng 2: security PASS. Lead cập nhật bullet Terminal trong ARCHITECTURE v4.7. Để sau: 3 regex m03 (`nat-conntrack-incident:120`, `:135`, `dnat-port-forward:97`) vẫn bậc hai, 46–110 ms trên 64 KiB; guard test chỉ bắt `(?=` ở đầu và payload thời gian không chứa token của m03; probe ttyd nên đòi cmdline có `-c`.
 
 ### Task H5: Lọc egress của sandbox (macvlan, ipvlan qua netns gốc)
 Type: implement    Size: M
