@@ -1,30 +1,26 @@
+import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   LAB_ERROR_CODES,
+  LabCheckResponse,
+  LabDetailResponse,
+  LabHintParam,
+  LabHintResponse,
   LabIdParam,
   LabListResponse,
-  LabDetailResponse,
+  LabResetResponse,
+  LabSolutionResponse,
+  LabStartResponse,
   type LabAttempt,
   type LabSummary,
 } from '@net-dojo/shared';
 import { getLabLoadError, getLoadedLabs, type LoadedLab } from '../labs/loader/index.js';
+import { LabRuntimeError, getLabRuntime } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 
-/**
- * Task 7 seam: replace with progress/runtime lookup.
- */
 function getLabProgressState(labId: string): { passed: boolean; attempt: LabAttempt } {
-  void labId;
-  return {
-    passed: false,
-    attempt: {
-      started: false,
-      hintLevel: 0,
-      solutionShown: false,
-      passed: false,
-    },
-  };
+  return getLabRuntime().getProgressState(labId);
 }
 
 function toLabSummary(lab: LoadedLab): LabSummary {
@@ -42,6 +38,24 @@ function toLabSummary(lab: LoadedLab): LabSummary {
   };
 }
 
+function ensureCatalogValid(reply: FastifyReply): boolean {
+  const loadError = getLabLoadError();
+  if (loadError) {
+    reply
+      .code(503)
+      .send(createApiError(LAB_ERROR_CODES.LAB_CATALOG_INVALID, 'Lab catalog failed validation at startup'));
+    return false;
+  }
+  return true;
+}
+
+function handleLabError(err: unknown, reply: FastifyReply): FastifyReply {
+  if (err instanceof LabRuntimeError) {
+    return reply.code(err.statusCode).send(createApiError(err.code, err.message));
+  }
+  throw err;
+}
+
 export const getLabsRoute: RouteDefinition<unknown, unknown, unknown, LabSummary[]> = {
   method: 'GET',
   path: '/api/labs',
@@ -50,11 +64,7 @@ export const getLabsRoute: RouteDefinition<unknown, unknown, unknown, LabSummary
     response: LabListResponse,
   },
   handler: async (_req, reply) => {
-    const loadError = getLabLoadError();
-    if (loadError) {
-      reply.code(503).send(createApiError(LAB_ERROR_CODES.LAB_CATALOG_INVALID, 'Lab catalog failed validation at startup'));
-      return reply;
-    }
+    if (!ensureCatalogValid(reply)) return reply;
     const labs = [...getLoadedLabs()].sort(
       (a, b) =>
         a.module - b.module ||
@@ -66,6 +76,7 @@ export const getLabsRoute: RouteDefinition<unknown, unknown, unknown, LabSummary
 };
 
 type LabIdParams = z.infer<typeof LabIdParam>;
+type LabHintParams = z.infer<typeof LabHintParam>;
 
 export const getLabDetailRoute: RouteDefinition<LabIdParams, unknown, unknown, unknown> = {
   method: 'GET',
@@ -76,11 +87,7 @@ export const getLabDetailRoute: RouteDefinition<LabIdParams, unknown, unknown, u
     response: LabDetailResponse,
   },
   handler: async (req, reply) => {
-    const loadError = getLabLoadError();
-    if (loadError) {
-      reply.code(503).send(createApiError(LAB_ERROR_CODES.LAB_CATALOG_INVALID, 'Lab catalog failed validation at startup'));
-      return reply;
-    }
+    if (!ensureCatalogValid(reply)) return reply;
     const lab = getLoadedLabs().find((l) => l.id === req.params.id);
     if (!lab) {
       reply.code(404).send(createApiError(LAB_ERROR_CODES.LAB_NOT_FOUND, `Lab '${req.params.id}' not found`));
@@ -101,5 +108,95 @@ export const getLabDetailRoute: RouteDefinition<LabIdParams, unknown, unknown, u
       })),
       attempt,
     };
+  },
+};
+
+export const startLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unknown> = {
+  method: 'POST',
+  path: '/api/labs/:id/start',
+  mutating: true,
+  schemas: {
+    params: LabIdParam,
+    response: LabStartResponse,
+  },
+  handler: async (req, reply) => {
+    if (!ensureCatalogValid(reply)) return reply;
+    try {
+      return await getLabRuntime().startLab(req.params.id);
+    } catch (err) {
+      return handleLabError(err, reply);
+    }
+  },
+};
+
+export const checkLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unknown> = {
+  method: 'POST',
+  path: '/api/labs/:id/check',
+  mutating: true,
+  schemas: {
+    params: LabIdParam,
+    response: LabCheckResponse,
+  },
+  handler: async (req, reply) => {
+    if (!ensureCatalogValid(reply)) return reply;
+    try {
+      return await getLabRuntime().checkLab(req.params.id);
+    } catch (err) {
+      return handleLabError(err, reply);
+    }
+  },
+};
+
+export const resetLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unknown> = {
+  method: 'POST',
+  path: '/api/labs/:id/reset',
+  mutating: true,
+  schemas: {
+    params: LabIdParam,
+    response: LabResetResponse,
+  },
+  handler: async (req, reply) => {
+    if (!ensureCatalogValid(reply)) return reply;
+    try {
+      return await getLabRuntime().resetLab(req.params.id);
+    } catch (err) {
+      return handleLabError(err, reply);
+    }
+  },
+};
+
+export const hintLabRoute: RouteDefinition<LabHintParams, unknown, unknown, unknown> = {
+  method: 'POST',
+  path: '/api/labs/:id/hints/:level',
+  mutating: true,
+  schemas: {
+    params: LabHintParam,
+    response: LabHintResponse,
+  },
+  handler: async (req, reply) => {
+    if (!ensureCatalogValid(reply)) return reply;
+    try {
+      return getLabRuntime().getHint(req.params.id, req.params.level);
+    } catch (err) {
+      return handleLabError(err, reply);
+    }
+  },
+};
+
+export const solutionLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unknown> = {
+  method: 'POST',
+  path: '/api/labs/:id/solution',
+  mutating: true,
+  schemas: {
+    params: LabIdParam,
+    response: LabSolutionResponse,
+  },
+  handler: async (req, reply) => {
+    if (!ensureCatalogValid(reply)) return reply;
+    try {
+      return getLabRuntime().getSolution(req.params.id);
+    } catch (err) {
+      return handleLabError(err, reply);
+    }
   },
 };

@@ -1,0 +1,282 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ERROR_CODES, LAB_ERROR_CODES, type CheckResult } from '@net-dojo/shared';
+import type { LoadedLab } from '../src/labs/loader/index.js';
+import {
+  EnvNotReadyError,
+  InvalidHintLevelError,
+  LabBusyError,
+  LabNotFoundError,
+  LabNotStartedError,
+  LabRuntime,
+  LabSetupFailedError,
+  clearSandboxLock,
+  withSandboxLock,
+  type EvaluateChecksFn,
+  type SandboxOps,
+} from '../src/labs/runtime/index.js';
+import { ProgressStore } from '../src/progress/index.js';
+
+function makeLab(overrides: Partial<LoadedLab> = {}): LoadedLab {
+  return {
+    id: 'fixture-gateway',
+    title: 'Gateway lab',
+    module: 1,
+    competencies: ['net.1.routing'],
+    kind: 'incident',
+    level: 1,
+    minutes: 10,
+    env: 'sandbox',
+    learner: { sysAdmin: false },
+    objectives: ['Fix forwarding'],
+    topology: {
+      nodes: ['client', 'router'],
+      links: [{ a: 'client:eth0', b: 'router:eth0' }],
+      addresses: { 'client:eth0': ['10.10.1.2/24'], 'router:eth0': ['10.10.1.1/24'] },
+      routes: {},
+    },
+    setup: { steps: [] },
+    checks: [
+      {
+        id: 'c1',
+        description: 'Check 1',
+        type: 'exec-output',
+        node: 'router',
+        argv: ['/usr/sbin/sysctl', '-n', 'net.ipv4.ip_forward'],
+        equals: '1',
+        weight: 1,
+        timeoutMs: 3000,
+        retryMs: 0,
+      },
+    ],
+    hints: ['Hint 1', 'Hint 2', 'Hint 3'],
+    dir: '/tmp/fake',
+    lesson: '# Lesson',
+    solution: {
+      steps: [{ node: 'router', argv: ['/usr/sbin/sysctl', '-w', 'net.ipv4.ip_forward=1'] }],
+      explanation: 'Enable ip_forward on router.',
+    },
+    ...overrides,
+  };
+}
+
+describe('LabRuntime', () => {
+  let tmpDir: string;
+  let progressFile: string;
+  let progress: ProgressStore;
+  let labs: LoadedLab[];
+  let startSandboxMock: ReturnType<typeof vi.fn<SandboxOps['startSandbox']>>;
+  let evaluateChecksMock: ReturnType<typeof vi.fn<EvaluateChecksFn>>;
+
+  beforeEach(() => {
+    clearSandboxLock();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-runtime-test-'));
+    progressFile = path.join(tmpDir, 'progress.json');
+    progress = new ProgressStore(progressFile, { now: () => new Date('2026-12-16T08:00:00.000Z') });
+    labs = [makeLab(), makeLab({ id: 'other-lab', title: 'Other' })];
+    startSandboxMock = vi.fn<SandboxOps['startSandbox']>().mockResolvedValue(undefined);
+    evaluateChecksMock = vi.fn<EvaluateChecksFn>().mockResolvedValue({
+      allPassed: false,
+      checks: [{ id: 'c1', passed: false, weight: 1, message: 'Expected 1, got 0' }],
+    });
+  });
+
+  afterEach(() => {
+    clearSandboxLock();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function createRuntime(now = () => new Date('2026-12-16T08:00:00.000Z')) {
+    return new LabRuntime({
+      getLabs: () => labs,
+      progress,
+      sandbox: {
+        containerName: 'net-dojo-test-sandbox',
+        startSandbox: startSandboxMock,
+      },
+      evaluateChecks: evaluateChecksMock,
+      createNodeRunner: () => async () => ({ code: 0, stdout: '', stderr: '' }),
+      now,
+      logger: { error: vi.fn() },
+    });
+  }
+
+  it('rejects unknown lab with LabNotFoundError (404)', async () => {
+    const rt = createRuntime();
+    await expect(rt.startLab('missing')).rejects.toThrow(LabNotFoundError);
+    await expect(rt.checkLab('missing')).rejects.toThrow(LabNotFoundError);
+    await expect(rt.resetLab('missing')).rejects.toThrow(LabNotFoundError);
+    expect(() => rt.getHint('missing', 1)).toThrow(LabNotFoundError);
+    expect(() => rt.getSolution('missing')).toThrow(LabNotFoundError);
+  });
+
+  it('rejects non-sandbox lab on Start with ENV_NOT_READY (409)', async () => {
+    labs = [makeLab({ id: 'dind-lab', env: 'dind', topology: undefined })];
+    const rt = createRuntime();
+    await expect(rt.startLab('dind-lab')).rejects.toThrow(EnvNotReadyError);
+    try {
+      await rt.startLab('dind-lab');
+    } catch (err) {
+      expect((err as EnvNotReadyError).code).toBe(ERROR_CODES.ENV_NOT_READY);
+      expect((err as EnvNotReadyError).statusCode).toBe(409);
+    }
+  });
+
+  it('rejects concurrent sandbox operations with LAB_BUSY (409) without queuing', async () => {
+    let resolveStart!: () => void;
+    startSandboxMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+
+    const rt = createRuntime();
+    const first = rt.startLab('fixture-gateway');
+
+    await expect(rt.startLab('other-lab')).rejects.toThrow(LabBusyError);
+    await expect(withSandboxLock(async () => {})).rejects.toThrow(LabBusyError);
+
+    resolveStart();
+    await first;
+  });
+
+  it('rejects Check and Reset with LAB_NOT_STARTED (409) when lab is not active', async () => {
+    const rt = createRuntime();
+    await expect(rt.checkLab('fixture-gateway')).rejects.toThrow(LabNotStartedError);
+    await expect(rt.resetLab('fixture-gateway')).rejects.toThrow(LabNotStartedError);
+
+    await rt.startLab('fixture-gateway');
+    // Starting another lab deactivates the first
+    await rt.startLab('other-lab');
+    await expect(rt.checkLab('fixture-gateway')).rejects.toThrow(LabNotStartedError);
+    expect(rt.getProgressState('fixture-gateway').attempt.started).toBe(false);
+  });
+
+  it('sanitizes setup failures into LAB_SETUP_FAILED (500) without leaking host paths', async () => {
+    startSandboxMock.mockRejectedValue(new Error('ENOENT: /home/vinhnt/secret/path/file failed'));
+    const rt = createRuntime();
+
+    try {
+      await rt.startLab('fixture-gateway');
+      expect.unreachable('should have thrown');
+    } catch (err) {
+      expect(err).toBeInstanceOf(LabSetupFailedError);
+      expect((err as LabSetupFailedError).code).toBe(LAB_ERROR_CODES.LAB_SETUP_FAILED);
+      expect((err as LabSetupFailedError).statusCode).toBe(500);
+      expect((err as LabSetupFailedError).message).not.toContain('/home/vinhnt');
+    }
+  });
+
+  it('enforces sequential hints 1..3 without requiring lab start and updates hintLevel', () => {
+    const rt = createRuntime();
+
+    expect(() => rt.getHint('fixture-gateway', 2)).toThrow(InvalidHintLevelError);
+    expect(() => rt.getHint('fixture-gateway', 0)).toThrow(InvalidHintLevelError);
+    expect(() => rt.getHint('fixture-gateway', 4)).toThrow(InvalidHintLevelError);
+
+    const h1 = rt.getHint('fixture-gateway', 1);
+    expect(h1).toMatchObject({ level: 1, hint: 'Hint 1' });
+    expect(h1.attempt.hintLevel).toBe(1);
+
+    // Can re-read level 1
+    expect(rt.getHint('fixture-gateway', 1).attempt.hintLevel).toBe(1);
+    // Cannot jump to 3
+    expect(() => rt.getHint('fixture-gateway', 3)).toThrow(InvalidHintLevelError);
+
+    const h2 = rt.getHint('fixture-gateway', 2);
+    expect(h2.attempt.hintLevel).toBe(2);
+
+    const h3 = rt.getHint('fixture-gateway', 3);
+    expect(h3.attempt.hintLevel).toBe(3);
+  });
+
+  it('tracks assisted flag on pass when hint or solution was opened', async () => {
+    const rt = createRuntime();
+    await rt.startLab('fixture-gateway');
+
+    // Hint opened -> assisted
+    rt.getHint('fixture-gateway', 1);
+    evaluateChecksMock.mockResolvedValueOnce({
+      allPassed: true,
+      checks: [{ id: 'c1', passed: true, weight: 1, message: 'ok' }],
+    });
+
+    const check1 = await rt.checkLab('fixture-gateway');
+    expect(check1.allPassed).toBe(true);
+    expect(check1.attempt.passed).toBe(true);
+    expect(progress.getLab('fixture-gateway')?.assisted).toBe(true);
+    expect(progress.getLab('fixture-gateway')?.passedAt).toBe('2026-12-16T08:00:00.000Z');
+
+    // Second lab: solution shown -> assisted
+    await rt.startLab('other-lab');
+    const sol = rt.getSolution('other-lab');
+    expect(sol.explanation).toBe('Enable ip_forward on router.');
+    expect(sol.attempt.solutionShown).toBe(true);
+
+    evaluateChecksMock.mockResolvedValueOnce({
+      allPassed: true,
+      checks: [{ id: 'c1', passed: true, weight: 1, message: 'ok' }],
+    });
+    await rt.checkLab('other-lab');
+    expect(progress.getLab('other-lab')?.assisted).toBe(true);
+  });
+
+  it('returns allPassed false when any check has error: true', async () => {
+    const rt = createRuntime();
+    await rt.startLab('fixture-gateway');
+
+    const errorChecks: CheckResult[] = [
+      { id: 'c1', passed: true, weight: 1, message: 'ok', error: true },
+    ];
+    evaluateChecksMock.mockResolvedValueOnce({
+      allPassed: true,
+      checks: errorChecks,
+    });
+
+    const res = await rt.checkLab('fixture-gateway');
+    expect(res.allPassed).toBe(false);
+    expect(res.attempt.passed).toBe(false);
+    expect(progress.getLab('fixture-gateway')?.passedAt).toBeUndefined();
+  });
+
+  it('still answers Check when progress file is corrupt/unreadable without writing', async () => {
+    fs.writeFileSync(progressFile, '{corrupt', 'utf8');
+    const rt = createRuntime();
+    await rt.startLab('fixture-gateway');
+
+    evaluateChecksMock.mockResolvedValueOnce({
+      allPassed: true,
+      checks: [{ id: 'c1', passed: true, weight: 1, message: 'ok' }],
+    });
+
+    const res = await rt.checkLab('fixture-gateway');
+    expect(res.allPassed).toBe(true);
+    expect(fs.existsSync(progressFile)).toBe(false);
+  });
+
+  it('rebuilds sandbox on Reset and clears passed and lastResult while keeping hint/solution flags', async () => {
+    const rt = createRuntime();
+    await rt.startLab('fixture-gateway');
+    rt.getHint('fixture-gateway', 1);
+    rt.getSolution('fixture-gateway');
+
+    evaluateChecksMock.mockResolvedValueOnce({
+      allPassed: true,
+      checks: [{ id: 'c1', passed: true, weight: 1, message: 'ok' }],
+    });
+    await rt.checkLab('fixture-gateway');
+
+    const resetRes = await rt.resetLab('fixture-gateway');
+    expect(startSandboxMock).toHaveBeenCalledTimes(2);
+    expect(resetRes.attempt).toMatchObject({
+      started: true,
+      hintLevel: 1,
+      solutionShown: true,
+      passed: false,
+    });
+    expect(resetRes.attempt.lastResult).toBeUndefined();
+  });
+});

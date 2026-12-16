@@ -9,6 +9,12 @@ describe('route registry', () => {
       { method: 'GET', path: '/api/preflight', mutating: false },
       { method: 'GET', path: '/api/labs', mutating: false },
       { method: 'GET', path: '/api/labs/:id', mutating: false },
+      { method: 'POST', path: '/api/labs/:id/start', mutating: true },
+      { method: 'POST', path: '/api/labs/:id/check', mutating: true },
+      { method: 'POST', path: '/api/labs/:id/reset', mutating: true },
+      { method: 'POST', path: '/api/labs/:id/hints/:level', mutating: true },
+      { method: 'POST', path: '/api/labs/:id/solution', mutating: true },
+      { method: 'GET', path: '/api/progress', mutating: false },
       { method: 'GET', path: '/api/env', mutating: false },
       { method: 'DELETE', path: '/api/env/:env', mutating: true },
     ]);
@@ -18,6 +24,13 @@ describe('route registry', () => {
     const mutating = listRoutes()
       .filter((r) => r.mutating)
       .map((r) => `${r.method} ${r.path}`);
-    expect(mutating).toEqual(['DELETE /api/env/:env']);
+    expect(mutating).toEqual([
+      'POST /api/labs/:id/start',
+      'POST /api/labs/:id/check',
+      'POST /api/labs/:id/reset',
+      'POST /api/labs/:id/hints/:level',
+      'POST /api/labs/:id/solution',
+      'DELETE /api/env/:env',
+    ]);
   });
 });
