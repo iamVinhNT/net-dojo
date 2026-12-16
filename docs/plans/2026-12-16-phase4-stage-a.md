@@ -182,7 +182,7 @@ Sửa sau vòng 2 ở `fd8e1bd`; lead tự kiểm bằng script của reviewer: 
 Status: ACCEPT (11a merge `76f160c`, 11b merge `697ab43`, 2026-12-16)
 
 ### Checkpoint: sau wave 3
-- [ ] chạy app thật: Start một lab fixture, làm trong terminal, xem Topology đổi, Check, Reset; review UI
+- [x] chạy app thật: Start một lab fixture, làm trong terminal, xem Topology đổi, Check, Reset; review UI (2026-12-16, `main` `1470133`, API build với lab fixture `fixture-gateway` và data dir tạm, web dev 5273, trình duyệt Playwright: Start → terminal client prompt `[client]`, `ip netns identify` ra `client`, ping server mất gói; Check 1/2; tab Topology hiện địa chỉ `10.10.1.77/24` vừa thêm; terminal router `sysctl -w net.ipv4.ip_forward=1` → Check 2/2, lab Passed; Reset có xác nhận nêu `net-dojo-sandbox` → terminal router nối lại, `ip_forward = 0`, Check 1/2; Delete sandbox có xác nhận → không còn container hay network `net-dojo-*`. Host: route IPv4/IPv6, link không phải veth và `resolv.conf` không đổi. Review UI đã làm ở Task 11a/11b. Quan sát: một lần phiên terminal client bị `DELETE` bởi bước dọn phiên tồn của một view lab khác (log có `GET /api/labs` không do lead thao tác), shell đang mở bị ngắt; Check lặp lại không tái hiện. Hành vi đã biết: tab mới xóa mọi phiên tồn thay vì nhận lại. Ghi chú: data dir tạm thiếu `sandbox-image.tag` thì Start trả `LAB_SETUP_FAILED` trong khi Environment vẫn báo 5/5 check đạt; nên thêm check image tag vào preflight.)
 
 ### Wave 4 (nội dung, song song theo module)
 
