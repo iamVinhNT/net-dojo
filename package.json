@@ -23,7 +23,8 @@
     "pretest:e2e": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/web",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
     "sandbox:build": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/sandbox-build.js",
-    "labs:validate": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/labs-validate.js"
+    "labs:validate": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/labs-validate.js",
+    "curriculum:coverage": "npm run build --workspace=@net-dojo/shared && npm run build --workspace=@net-dojo/api && node apps/api/dist/cli/curriculum-coverage.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

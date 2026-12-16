@@ -1,0 +1,131 @@
+# Lộ trình Net Dojo (0-12), căn cứ theo docs/specs/2026-12-15-net-dojo-design.md (§7.5) và docs/PRD.md (AC13).
+modules:
+  - id: 0
+    title: "Cách học và cách debug"
+    competencies:
+      - id: net.0.layer-model
+        title: "Đọc mô hình tầng và xác định tầng lỗi"
+      - id: net.0.debug-flow
+        title: "Áp dụng quy trình debug link -> IP -> route -> port"
+
+  - id: 1
+    title: "IP và subnet"
+    competencies:
+      - id: net.1.ipv4-cidr
+        title: "Tính toán và gán địa chỉ IPv4, CIDR, subnet"
+      - id: net.1.arp-gateway
+        title: "Kiểm tra phân giải ARP và kết nối qua gateway"
+      - id: net.1.subnet-debug
+        title: "Chẩn đoán sự cố sai subnet mask"
+
+  - id: 2
+    title: "Linux networking"
+    competencies:
+      - id: net.2.netns-veth
+        title: "Tạo network namespace và nối cặp veth bằng lệnh ip"
+      - id: net.2.bridge-forward
+        title: "Cấu hình bridge Linux và bật ip_forward"
+      - id: net.2.linux-net-debug
+        title: "Chẩn đoán sự cố định tuyến hoặc trạng thái link giữa namespace"
+
+  - id: 3
+    title: "NAT và forwarding"
+    competencies:
+      - id: net.3.snat-masquerade
+        title: "Cấu hình SNAT và MASQUERADE bằng nftables"
+      - id: net.3.dnat-port-forward
+        title: "Cấu hình DNAT và chuyển tiếp cổng bằng nftables"
+      - id: net.3.nat-conntrack-debug
+        title: "Chẩn đoán sự cố thiếu rule NAT hoặc conntrack"
+
+  - id: 4
+    title: "TCP/UDP và quan sát"
+    competencies:
+      - id: net.4.tcp-udp-states
+        title: "Phân biệt bắt tay TCP, UDP và các trạng thái kết nối"
+      - id: net.4.ss-tcpdump
+        title: "Quan sát socket bằng ss và bắt gói tin bằng tcpdump"
+      - id: net.4.timeout-refused
+        title: "Phân biệt và chẩn đoán timeout, connection refused, TIME_WAIT"
+
+  - id: 5
+    title: "DNS"
+    competencies:
+      - id: net.5.resolv-dig
+        title: "Kiểm tra resolv.conf và truy vấn bản ghi DNS bằng dig"
+      - id: net.5.dnsmasq-authoritative
+        title: "Cấu hình DNS phân giải đệ quy và authoritative với dnsmasq"
+      - id: net.5.ttl-cache
+        title: "Hiểu và kiểm tra ảnh hưởng của TTL và bộ nhớ đệm DNS"
+
+  - id: 6
+    title: "HTTP và TLS"
+    competencies:
+      - id: net.6.http-curl-nginx
+        title: "Kiểm tra HTTP status, header bằng curl và cấu hình nginx"
+      - id: net.6.tls-ca-chain
+        title: "Tạo CA bằng openssl và xác thực chuỗi chứng chỉ TLS"
+      - id: net.6.sni-mtls
+        title: "Cấu hình SNI và xác thực hai chiều mTLS"
+
+  - id: 7
+    title: "Firewall"
+    competencies:
+      - id: net.7.nftables-basics
+        title: "Tạo table, chain và hook cơ bản trong nftables"
+      - id: net.7.stateful-default-drop
+        title: "Thiết lập tường lửa stateful với chính sách default drop và log"
+      - id: net.7.iptables-mapping
+        title: "Đối chiếu rule giữa nftables và iptables"
+
+  - id: 8
+    title: "Proxy và load balancer"
+    competencies:
+      - id: net.8.reverse-proxy-l4-l7
+        title: "Cấu hình reverse proxy và cân bằng tải L4/L7"
+      - id: net.8.health-headers
+        title: "Thiết lập health check và truyền header X-Forwarded"
+      - id: net.8.timeouts-keepalive
+        title: "Tinh chỉnh timeout, keep-alive và hiểu vai trò CDN"
+
+  - id: 9
+    title: "VPN và tunnel"
+    competencies:
+      - id: net.9.wireguard
+        title: "Thiết lập đường hầm VPN peer-to-peer với WireGuard"
+      - id: net.9.ssh-tunnel
+        title: "Chuyển tiếp cổng an toàn qua SSH tunnel"
+      - id: net.9.mtu-pmtud
+        title: "Chẩn đoán phân mảnh gói tin và điều chỉnh MTU"
+
+  - id: 10
+    title: "Mạng cloud (mô phỏng)"
+    competencies:
+      - id: net.10.vpc-subnets
+        title: "Thiết kế VPC với subnet public/private và route table"
+      - id: net.10.igw-nat-gw
+        title: "Đấu nối internet gateway và NAT gateway cho subnet"
+      - id: net.10.sg-bastion
+        title: "Bảo vệ tài nguyên bằng security group và bastion host"
+
+  - id: 11
+    title: "Docker networking"
+    competencies:
+      - id: net.11.docker-bridge-ports
+        title: "Hiểu mạng bridge mặc định và cơ chế publish port"
+      - id: net.11.user-defined-dns
+        title: "Dùng network tự định nghĩa và DNS nội bộ trong Docker"
+      - id: net.11.docker-nat-rules
+        title: "Kiểm tra các rule NAT và lọc gói do Docker tạo"
+
+  - id: 12
+    title: "Kubernetes networking"
+    competencies:
+      - id: net.12.pod-cni
+        title: "Hiểu mô hình mạng Pod và vai trò của CNI"
+      - id: net.12.service-kube-proxy
+        title: "Theo dõi định tuyến Service qua kube-proxy (nftables/iptables)"
+      - id: net.12.coredns-ndots
+        title: "Chẩn đoán phân giải tên miền với CoreDNS và cấu hình ndots"
+      - id: net.12.ingress-gateway-netpol
+        title: "Cấu hình Ingress/Gateway API và kiểm soát lưu lượng bằng NetworkPolicy"
