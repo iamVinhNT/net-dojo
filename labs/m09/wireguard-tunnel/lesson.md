@@ -7,11 +7,12 @@
 Khi cấu hình giao diện WireGuard (`wg0`) bằng `ip` và `wg`:
 
 - **`ip link add wg0 type wireguard`**: tạo giao diện mạng ảo kiểu WireGuard. Lưu ý: lần đầu tiên tạo giao diện `wireguard` trong môi trường lab, kernel của máy chủ host sẽ tự động nạp module nhân `wireguard` nếu chưa có sẵn.
-- **`AllowedIPs`**: vừa đóng vai trò **bộ lọc truy cập** (chỉ chấp nhận gói tin từ peer có IP nguồn nằm trong danh sách này sau khi giải mã), vừa chỉ định các dải IP nào được phép gửi sang peer đó (định tuyến dựa trên khóa mật mã — *Cryptokey Routing*).
+- **Handshake**: trước khi truyền gói dữ liệu, hai peer thực hiện quá trình **handshake** (bắt tay mật mã theo giao thức Noise) để xác thực lẫn nhau bằng khóa công khai và thiết lập khóa phiên đối xứng tạm thời.
+- **`AllowedIPs`**: vừa đóng vai trò **bộ lọc truy cập** (chỉ chấp nhận gói tin từ peer có IP nguồn nằm trong danh sách này sau khi giải mã), vừa chỉ định các dải IP nào được phép gửi sang peer đó (định tuyến dựa trên khóa mật mã — *Cryptokey Routing*). Lưu ý: khác với `wg-quick` vốn tự động thêm route theo `AllowedIPs`, lệnh **`wg setconf` không tự tạo route**; tuyến đường tới `10.90.0.0/24` qua `wg0` có được là nhờ lệnh `ip addr add 10.90.0.1/24 dev wg0`.
 - **`Endpoint`**: địa chỉ IP và cổng UDP ngoài mạng (underlay) nơi peer đối diện đang lắng nghe.
-- **`PersistentKeepalive`**: gửi gói giữ kết nối định kỳ (ví dụ mỗi `5` giây) để duy trì trạng thái NAT hoặc khởi tạo handshake chủ động.
+- **`PersistentKeepalive`**: gửi gói giữ kết nối định kỳ để duy trì trạng thái NAT hoặc khởi tạo handshake chủ động. Lab này chọn `5` giây để handshake diễn ra nhanh; trong thực tế `wg(8)` gợi ý giá trị `25` giây.
 
-*(Lưu ý về môi trường sandbox: không dùng `wg-quick` vì công cụ này bị profile AppArmor của máy chủ chặn; đồng thời `wg setconf` không đọc được file cấu hình trực tiếp mà phải nhận qua `/dev/stdin` bằng pipe `cat wg0.conf | wg setconf wg0 /dev/stdin`.)*
+*(Lưu ý về môi trường: trên máy này, không dùng `wg-quick` vì công cụ này bị profile AppArmor của host chặn; đồng thời `wg setconf` không đọc được file cấu hình trực tiếp mà phải nhận qua `/dev/stdin` bằng pipe `cat wg0.conf | wg setconf wg0 /dev/stdin`.)*
 
 ## 2. Cách quan sát
 
@@ -72,7 +73,7 @@ ip link set wg0 up
 
 ## 4. Cách tự kiểm tra
 
-1. Trên `peer-a`, kiểm tra tuyến đường tới `10.90.0.2` đã đi qua `wg0` (`-j` in đầu ra dạng JSON, `-4` lọc IPv4):
+1. Trên `peer-a`, kiểm tra tuyến đường tới `10.90.0.2` đã đi qua `wg0` (cờ `-j` của `ip(8)` in đầu ra dạng JSON, `-4` lọc IPv4):
 
 ```sh
 ip -j -4 route get 10.90.0.2
@@ -97,4 +98,6 @@ Bạn có thể mở thêm `tcpdump -ni eth0 udp port 51820` trên `router` đ�
 
 - WireGuard — Quick Start & Conceptual Overview: https://www.wireguard.com/quickstart/
 - `wg(8)` man page (lệnh `setconf`, `show`, `genkey`, `pubkey`): https://manpages.debian.org/bookworm/wireguard-tools/wg.8.en.html
-- `ip-link(8)` và `ip-route(8)` man pages (tùy chọn `-j` JSON output): https://man7.org/linux/man-pages/man8/ip-route.8.html
+- `ip(8)` man page (tùy chọn `-j` JSON output): https://man7.org/linux/man-pages/man8/ip.8.html
+- `ip-link(8)` man page: https://man7.org/linux/man-pages/man8/ip-link.8.html
+- `ip-route(8)` man page: https://man7.org/linux/man-pages/man8/ip-route.8.html

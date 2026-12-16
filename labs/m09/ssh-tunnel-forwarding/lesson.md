@@ -15,13 +15,15 @@ Các tùy chọn thường dùng khi dựng tunnel chạy nền:
 
 ## 2. Cách quan sát
 
-Trên `client`, kiểm tra khả năng đi thẳng tới `internal` (`10.90.1.50`):
+Trên `client`, kiểm tra khả năng đi thẳng tới `internal` (`10.90.1.50`) bằng `curl -v` (cờ `-v` hiển thị chi tiết lỗi mạng thay vì chỉ báo `Couldn't connect to server`):
 
 ```sh
-curl -m 2 http://10.90.1.50:8080/
+curl -v -m 2 http://10.90.1.50:8080/
 ```
 
-Lệnh sẽ báo `Network is unreachable` vì `client` không có route tới mạng `10.90.1.0/24`. Tuy nhiên `client` kết nối được tới `bastion` (`198.51.100.1`), và trong `/srv/lab/client/ssh_config` đã cấu hình sẵn khóa `id_ed25519` cùng định nghĩa `Host bastion` và `Host internal` (`ProxyJump bastion`).
+Lệnh sẽ báo `Network is unreachable` vì `client` không có route tới mạng `10.90.1.0/24` (và `bastion` tắt chuyển tiếp IP). Tuy nhiên `client` kết nối được tới `bastion` (`198.51.100.1`), và trong `/srv/lab/client/ssh_config` đã cấu hình sẵn khóa `id_ed25519`, chế độ `StrictHostKeyChecking accept-new` (tự tin khóa mới ở lần đầu, từ chối nếu khóa đổi) cùng định nghĩa `Host bastion` và `Host internal` (`ProxyJump bastion`).
+
+Khi kết nối SSH thành công lần đầu, khóa công khai của máy chủ đích được lưu vào file **`known_hosts`** (`/srv/lab/client/known_hosts`) để xác minh danh tính máy chủ ở các lần kết nối sau, tránh tấn công giả mạo (MITM).
 
 Trên `client` hiện có một dịch vụ nhỏ lắng nghe tại `127.0.0.1:7000`:
 

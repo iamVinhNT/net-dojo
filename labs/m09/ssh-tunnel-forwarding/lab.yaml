@@ -38,6 +38,11 @@ topology:
         dev: eth0
 setup:
   steps:
+    - node: bastion
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
     - node: client
       file: nginx.conf
       content: |
@@ -111,7 +116,7 @@ setup:
           User root
           IdentityFile /srv/lab/client/id_ed25519
           UserKnownHostsFile /srv/lab/client/known_hosts
-          StrictHostKeyChecking no
+          StrictHostKeyChecking accept-new
           BatchMode yes
 
         Host bastion
@@ -169,6 +174,18 @@ checks:
     equals: "internal-api-v1"
     timeoutMs: 3000
     retryMs: 2000
+  - id: local-forward-ssh
+    description: "Tiến trình ssh trên client đang giữ cổng chuyển tiếp 18080"
+    failMessage: "Không thấy tiến trình ssh lắng nghe trên cổng 18080 của client"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - ss -Htln 'sport = :18080' | grep -q ':18080' && pgrep -af 'ssh.*18080'
+    contains: "18080"
+    timeoutMs: 2000
+    retryMs: 1000
   - id: remote-forward-curl
     description: "bastion truy cập được dịch vụ client:7000 qua cổng chuyển tiếp ngược 127.0.0.1:19000"
     failMessage: "Chưa truy cập được http://127.0.0.1:19000/ trên bastion (kiểm tra tunnel -R)"
@@ -183,6 +200,18 @@ checks:
     equals: "client-metrics-ok"
     timeoutMs: 3000
     retryMs: 2000
+  - id: remote-forward-ssh
+    description: "Tiến trình sshd trên bastion đang giữ socket lắng nghe cổng 19000"
+    failMessage: "Không thấy tiến trình sshd lắng nghe trên cổng 19000 của bastion"
+    type: exec-output
+    node: bastion
+    argv:
+      - /usr/bin/ss
+      - -Htlnp
+      - "sport = :19000"
+    regex: '"sshd"'
+    timeoutMs: 2000
+    retryMs: 1000
   - id: proxyjump-known-hosts
     description: "client đã kết nối tới internal (10.90.1.50) thông qua ProxyJump bastion"
     failMessage: "Chưa thấy host key của 10.90.1.50 trong /srv/lab/client/known_hosts (chạy ssh -F /srv/lab/client/ssh_config internal ...)"

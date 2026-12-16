@@ -72,7 +72,7 @@ checks:
     proto: icmp
     expect: reachable
     timeoutMs: 2000
-    retryMs: 5000
+    retryMs: 15000
   - id: wg-handshake
     description: "WireGuard trên peer-a ghi nhận phiên handshake hợp lệ với peer-b"
     failMessage: "wg show wg0 latest-handshakes trên peer-a chưa có dấu thời gian handshake (> 0)"
@@ -85,7 +85,7 @@ checks:
       - latest-handshakes
     regex: '\t[1-9][0-9]+$'
     timeoutMs: 2000
-    retryMs: 3000
+    retryMs: 2000
 hints:
   - "Dùng wg genkey và wg pubkey để tạo cặp khóa trên cả peer-a và peer-b, rồi tạo giao diện wg0 bằng ip link add."
   - "Viết cấu hình [Interface] và [Peer] (AllowedIPs, Endpoint, PersistentKeepalive) vào /srv/lab/<node>/wg0.conf, rồi nạp qua /dev/stdin bằng cat ... | wg setconf wg0 /dev/stdin (vì AppArmor chặn wg đọc file trực tiếp)."
