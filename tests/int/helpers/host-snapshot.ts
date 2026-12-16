@@ -40,7 +40,6 @@ export interface HostSnapshot {
 }
 
 export interface HostBaseline {
-  knownVeths: Set<string>;
   baselineBridges: Set<string>;
 }
 
@@ -51,13 +50,12 @@ export function isDockerBridgeName(name: string): boolean {
 /**
  * Returns interface names to ignore in host-diff:
  * - our own test bridges and any interface whose master is one of them
- * - new veth* interfaces ONLY when their master is a baseline bridge or a Docker bridge (AC12)
+ * - veth* interfaces whose master is a baseline bridge or a Docker bridge (AC12)
  */
 export function filterIgnoredHostLinks(
   links: readonly IpLinkEntry[],
   opts: {
     testBridges: ReadonlySet<string>;
-    knownVeths?: ReadonlySet<string>;
     baselineBridges?: ReadonlySet<string>;
   },
 ): Set<string> {
@@ -81,6 +79,17 @@ export function filterIgnoredHostLinks(
   return ignored;
 }
 
+export function parseTestNetworkBridgeNames(stdout: string): Set<string> {
+  const bridges = new Set<string>();
+  for (const line of stdout.trim().split('\n').filter(Boolean)) {
+    const [name, id] = line.split('\t');
+    if (name && id && name.startsWith('net-dojo-test-')) {
+      bridges.add(`br-${id.slice(0, 12)}`);
+    }
+  }
+  return bridges;
+}
+
 export async function getTestBridgeNames(networkName: string | null): Promise<Set<string>> {
   const bridges = new Set<string>();
   if (networkName) {
@@ -90,10 +99,17 @@ export async function getTestBridgeNames(networkName: string | null): Promise<Se
     }
   }
   // Concurrent integration tests (e.g. sandbox-env) create net-dojo-test-* networks in parallel.
-  const listRes = await run('docker', ['network', 'ls', '--filter', 'name=net-dojo-test', '--format', '{{.ID}}']);
+  const listRes = await run('docker', [
+    'network',
+    'ls',
+    '--filter',
+    'name=net-dojo-test',
+    '--format',
+    '{{.Name}}\t{{.ID}}',
+  ]);
   if (listRes.code === 0) {
-    for (const id of listRes.stdout.trim().split('\n').filter(Boolean)) {
-      bridges.add(`br-${id.slice(0, 12)}`);
+    for (const b of parseTestNetworkBridgeNames(listRes.stdout)) {
+      bridges.add(b);
     }
   }
   return bridges;
@@ -103,14 +119,12 @@ export async function collectHostBaseline(): Promise<HostBaseline> {
   const res = await run('ip', ['-j', 'link']);
   expect(res.code, res.stderr).toBe(0);
   const links = JSON.parse(res.stdout) as IpLinkEntry[];
-  const knownVeths = new Set<string>();
   const baselineBridges = new Set<string>();
   for (const l of links) {
-    if (l.ifname.startsWith('veth')) knownVeths.add(l.ifname);
     if (l.master) baselineBridges.add(l.master);
     if (isDockerBridgeName(l.ifname)) baselineBridges.add(l.ifname);
   }
-  return { knownVeths, baselineBridges };
+  return { baselineBridges };
 }
 
 function normalizeRoute(r: IpRouteEntry): IpRouteEntry {
@@ -150,7 +164,6 @@ export async function takeHostSnapshot(
 
   const ignoredNames = filterIgnoredHostLinks(rawLinks, {
     testBridges,
-    knownVeths: baseline?.knownVeths,
     baselineBridges: baseline?.baselineBridges,
   });
 
@@ -175,4 +188,58 @@ export async function takeHostSnapshot(
     resolvConf: fs.readFileSync('/etc/resolv.conf', 'utf8'),
     sysctls: readHostSysctls(),
   };
+}
+
+function symmetricDiffStrings(a: readonly string[], b: readonly string[]): string[] {
+  const setA = new Set(a);
+  const setB = new Set(b);
+  const diff: string[] = [];
+  for (const x of setA) if (!setB.has(x)) diff.push(x);
+  for (const x of setB) if (!setA.has(x)) diff.push(x);
+  return diff;
+}
+
+export function isOnlyVethDiff(before: HostSnapshot, after: HostSnapshot): boolean {
+  if (before.resolvConf !== after.resolvConf) return false;
+  if (JSON.stringify(before.sysctls) !== JSON.stringify(after.sysctls)) return false;
+
+  const linkDiff = symmetricDiffStrings(before.links, after.links);
+  if (!linkDiff.every((n) => n.startsWith('veth'))) return false;
+
+  const beforeAddrs = new Map(before.addrs.map((a) => [a.ifname, JSON.stringify(a.addrs)]));
+  const afterAddrs = new Map(after.addrs.map((a) => [a.ifname, JSON.stringify(a.addrs)]));
+  for (const name of new Set([...beforeAddrs.keys(), ...afterAddrs.keys()])) {
+    if (beforeAddrs.get(name) !== afterAddrs.get(name) && !name.startsWith('veth')) {
+      return false;
+    }
+  }
+
+  const filterNonVethRoutes = (routes: readonly IpRouteEntry[]) =>
+    routes.filter((r) => !(typeof r.dev === 'string' && r.dev.startsWith('veth')));
+  if (
+    JSON.stringify(filterNonVethRoutes(before.routesV4)) !==
+    JSON.stringify(filterNonVethRoutes(after.routesV4))
+  ) {
+    return false;
+  }
+  if (
+    JSON.stringify(filterNonVethRoutes(before.routesV6)) !==
+    JSON.stringify(filterNonVethRoutes(after.routesV6))
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+export async function assertHostSnapshotUnchanged(
+  before: HostSnapshot,
+  takeAfter: () => Promise<HostSnapshot>,
+): Promise<void> {
+  let after = await takeAfter();
+  if (JSON.stringify(after) !== JSON.stringify(before) && isOnlyVethDiff(before, after)) {
+    // Flake guard: transient masterless veth from another container starting on this machine.
+    after = await takeAfter();
+  }
+  expect(after).toEqual(before);
 }

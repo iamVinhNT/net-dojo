@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import type { Lab } from '@net-dojo/shared';
 import { deleteSandbox, startSandbox } from '../../apps/api/src/env/sandbox.js';
 import {
+  assertHostSnapshotUnchanged,
   collectHostBaseline,
   getTestBridgeNames,
   takeHostSnapshot,
@@ -71,22 +72,25 @@ describe.skipIf(skipDocker)('host-diff integration (AC4)', () => {
     await startSandbox(lab, targets);
     const bridgesAfterStart = await getTestBridgeNames(targets.networkName);
     expect(bridgesAfterStart.size).toBeGreaterThanOrEqual(1);
-    const afterStart = await takeHostSnapshot(bridgesAfterStart, baseline);
-    expect(afterStart).toEqual(before);
+    await assertHostSnapshotUnchanged(before, async () =>
+      takeHostSnapshot(await getTestBridgeNames(targets.networkName), baseline),
+    );
 
     // Reset (a second startSandbox on the running sandbox)
     await startSandbox(lab, targets);
     const bridgesAfterReset = await getTestBridgeNames(targets.networkName);
     expect(bridgesAfterReset.size).toBeGreaterThanOrEqual(1);
-    const afterReset = await takeHostSnapshot(bridgesAfterReset, baseline);
-    expect(afterReset).toEqual(before);
+    await assertHostSnapshotUnchanged(before, async () =>
+      takeHostSnapshot(await getTestBridgeNames(targets.networkName), baseline),
+    );
 
     // Delete
     await deleteSandbox(targets);
     const netAfterDelete = await run('docker', ['network', 'inspect', targets.networkName]);
     expect(netAfterDelete.code).not.toBe(0);
-    const afterDelete = await takeHostSnapshot(await getTestBridgeNames(null), baseline);
-    expect(afterDelete).toEqual(before);
+    await assertHostSnapshotUnchanged(before, async () =>
+      takeHostSnapshot(await getTestBridgeNames(null), baseline),
+    );
   }, 60_000);
 
   it.skip('host nftables/iptables ruleset unchanged (reading the host ruleset needs root; not run by this suite)', () => {

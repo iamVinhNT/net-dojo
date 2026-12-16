@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   filterIgnoredHostLinks,
   isDockerBridgeName,
+  isOnlyVethDiff,
+  parseTestNetworkBridgeNames,
+  type HostSnapshot,
   type IpLinkEntry,
 } from '../../../tests/int/helpers/host-snapshot.js';
 
@@ -22,7 +25,6 @@ describe('host-snapshot veth filter (AC12)', () => {
       { ifname: 'virbr0' },
       { ifname: 'veth-old', master: 'docker0' },
     ];
-    const knownVeths = new Set(['veth-old']);
     const baselineBridges = new Set(['docker0', 'br-aabbccddeeff', 'virbr0']);
     const testBridges = new Set(['br-112233445566']);
 
@@ -40,7 +42,6 @@ describe('host-snapshot veth filter (AC12)', () => {
 
     const ignored = filterIgnoredHostLinks(afterLinks, {
       testBridges,
-      knownVeths,
       baselineBridges,
     });
 
@@ -52,5 +53,49 @@ describe('host-snapshot veth filter (AC12)', () => {
 
     expect(ignored.has('veth-leaked-nomaster')).toBe(false);
     expect(ignored.has('veth-leaked-roguebr')).toBe(false);
+  });
+
+  it('keeps only network names starting with net-dojo-test- in parseTestNetworkBridgeNames', () => {
+    const stdout = [
+      'net-dojo-test-net-111111\taabbccddeeff112233',
+      'other-net-dojo-test-222222\t998877665544332211',
+      'net-dojo-net\t001122334455667788',
+    ].join('\n');
+    const bridges = parseTestNetworkBridgeNames(stdout);
+    expect([...bridges]).toEqual(['br-aabbccddeeff']);
+  });
+
+  it('detects when the only snapshot difference is transient veths', () => {
+    const base: HostSnapshot = {
+      links: ['eth0', 'lo'],
+      addrs: [{ ifname: 'lo', addrs: [] }],
+      routesV4: [],
+      routesV6: [],
+      resolvConf: 'nameserver 127.0.0.53\n',
+      sysctls: {
+        ipv4IpForward: '0',
+        ipv4ConfAllForwarding: '0',
+        ipv6ConfAllForwarding: '0',
+      },
+    };
+    const withTransientVeth: HostSnapshot = {
+      ...base,
+      links: ['eth0', 'lo', 'vethabc123'],
+      addrs: [...base.addrs, { ifname: 'vethabc123', addrs: [] }],
+      routesV6: [{ dst: 'fe80::/64', dev: 'vethabc123' }],
+    };
+    expect(isOnlyVethDiff(base, withTransientVeth)).toBe(true);
+
+    const withSysctlDiff: HostSnapshot = {
+      ...withTransientVeth,
+      sysctls: { ...base.sysctls, ipv4IpForward: '1' },
+    };
+    expect(isOnlyVethDiff(base, withSysctlDiff)).toBe(false);
+
+    const withNonVethLink: HostSnapshot = {
+      ...base,
+      links: ['eth0', 'lo', 'dummy0'],
+    };
+    expect(isOnlyVethDiff(base, withNonVethLink)).toBe(false);
   });
 });

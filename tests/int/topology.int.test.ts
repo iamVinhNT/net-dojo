@@ -9,7 +9,12 @@ vi.hoisted(() => {
   process.env.NET_DOJO_SANDBOX_NETWORK = `net-dojo-test-toponet-${hex}`;
 });
 import { LAB_ERROR_CODES, TopologyResponse } from '@net-dojo/shared';
-import { SANDBOX_CONTAINER, deleteSandbox, execInNode } from '../../apps/api/src/env/sandbox.js';
+import {
+  SANDBOX_CONTAINER,
+  SANDBOX_NETWORK,
+  deleteSandbox,
+  execInNode,
+} from '../../apps/api/src/env/sandbox.js';
 import { clearLabCache, reloadLabs } from '../../apps/api/src/labs/loader/index.js';
 import { clearSandboxLock, resetLabRuntime } from '../../apps/api/src/labs/runtime/index.js';
 import { buildServer } from '../../apps/api/src/server/index.js';
@@ -35,14 +40,18 @@ describe.skipIf(skipDocker)('GET /api/labs/:id/topology integration (real sandbo
     clearSandboxLock();
     resetLabRuntime();
     clearLabCache();
-    await deleteSandbox().catch(() => {});
+    expect(SANDBOX_CONTAINER).toMatch(/^net-dojo-test-/);
+    expect(SANDBOX_NETWORK).toMatch(/^net-dojo-test-/);
+    await deleteSandbox({ containerName: SANDBOX_CONTAINER, networkName: SANDBOX_NETWORK }).catch(() => {});
     if (prevDataDir === undefined) delete process.env.NET_DOJO_DATA_DIR;
     else process.env.NET_DOJO_DATA_DIR = prevDataDir;
     fs.rmSync(tempDataDir, { recursive: true, force: true });
   });
 
   afterAll(async () => {
-    await deleteSandbox().catch(() => {});
+    expect(SANDBOX_CONTAINER).toMatch(/^net-dojo-test-/);
+    expect(SANDBOX_NETWORK).toMatch(/^net-dojo-test-/);
+    await deleteSandbox({ containerName: SANDBOX_CONTAINER, networkName: SANDBOX_NETWORK }).catch(() => {});
   });
 
   it('returns declared + live topology and reflects address and route changes made via node-shell', async () => {

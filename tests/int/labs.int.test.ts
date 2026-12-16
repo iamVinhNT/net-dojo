@@ -10,6 +10,7 @@ import { loadAllLabs, type LoadedLab } from '../../apps/api/src/labs/loader/inde
 import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
 import {
+  assertHostSnapshotUnchanged,
   collectHostBaseline,
   getTestBridgeNames,
   takeHostSnapshot,
@@ -187,11 +188,9 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         const afterResetCheck = await runtime.checkLab(lab.id);
         assertStartChecks(lab, afterResetCheck);
 
-        const hostAfterReset = await takeHostSnapshot(
-          await getTestBridgeNames(targets.networkName),
-          hostBaseline,
+        await assertHostSnapshotUnchanged(hostBefore, async () =>
+          takeHostSnapshot(await getTestBridgeNames(targets.networkName), hostBaseline),
         );
-        expect(hostAfterReset).toEqual(hostBefore);
       },
       120_000,
     );
