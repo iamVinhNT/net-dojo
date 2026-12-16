@@ -172,12 +172,12 @@ Verify: - [ ] `npm run test:int -- exam labs`
 Depends on: 16
 Write scope (sole owner): `labs/mock/net-mock-1/` (`i5-*` đến `i8-*`, `mock.yaml` nếu đổi trọng số), `tests/int/exam.int.test.ts` (ca bộ đề thật)    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host
-Status: todo
+Status: ACCEPT (worker `sb-i58`; nội dung r1 BLOCK, r2 PASS; test r1 và r2 PASS: `livrables/reviews/2026-12-17-mock-i58-r{1,2}.md`; lead sửa follow-up F1 của r2 ở `019fc5e`; chạy cả bài với 8 sự cố thật: Start 7,06 s, 100% sau lời giải)
 
 ### Checkpoint cuối giai đoạn B
-- [ ] `verify.sh full` qua (gồm harness mọi lab module 0–10, bộ đề, host-diff, e2e)
-- [ ] `npm run curriculum:coverage -- --modules 0-10` exit 0
-- [ ] chạy app thật một bài thi trọn vẹn với bộ đề v1 (rút giờ bằng cấu hình test, không sửa bộ đề), xem Result
+- [x] `verify.sh full` qua (gồm harness mọi lab module 0–10, bộ đề, host-diff, e2e): PASSED tree `e66ca0488b18` (2026-12-17): unit 522, tích hợp 117 qua + 1 skip, e2e 38; harness bộ đề 18/18, test thi 2/2
+- [x] `npm run curriculum:coverage -- --modules 0-10` exit 0 (11 module OK)
+- [x] chạy app thật một bài thi với bộ đề v1, xem Result (2026-12-17, lead, qua Playwright): Start, Check sự cố 1 (2/4), chuyển sang sự cố 6, Topology, trang lab hiện "An exam is running" và khóa Start, Hint, Solution, Reset; Submit, Result 34,38% Not passed; chỉ thêm container `net-dojo-sandbox`. Không rút giờ: hết giờ đã có test tích hợp và e2e
 - [ ] review correctness, security, sandbox-isolation, UI trên diff của giai đoạn B; tối đa hai vòng
 - [ ] cập nhật `docs/STATUS.md`, change-log, CHANGELOG; người dùng duyệt rồi mới sang giai đoạn C
 
