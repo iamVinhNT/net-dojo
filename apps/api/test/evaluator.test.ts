@@ -597,6 +597,26 @@ describe('evaluator: retry window and infra errors', () => {
     ]);
     expect(calls[0]?.timeoutMs).toBeGreaterThanOrEqual(4000);
 
+    const sysRunner = createDockerNodeRunner('net-dojo-sandbox', { sysAdmin: true });
+    await sysRunner('client', ['/usr/sbin/ip', '-n', 'red', 'link'], { timeoutMs: 3000 });
+    expect(calls[1]?.args).toEqual([
+      '--context',
+      'default',
+      'exec',
+      'net-dojo-sandbox',
+      '/usr/bin/timeout',
+      '-s',
+      'KILL',
+      '3',
+      '/usr/local/bin/node-shell',
+      '--sysadmin',
+      'client',
+      '/usr/sbin/ip',
+      '-n',
+      'red',
+      'link',
+    ]);
+
     for (const code of [124, 137]) {
       setDockerRunner(async () => {
         throw new ProcessError('timeout', code, '', '');

@@ -154,14 +154,25 @@ export async function execInContainer(
   return executeDocker(dockerArgs, options);
 }
 
+export interface ExecInNodeOptions extends RunOptions {
+  sysAdmin?: boolean;
+}
+
+export interface RunStepsOptions {
+  sysAdmin?: boolean;
+}
+
 export async function execInNode(
   containerName: string,
   node: string,
   argv: string[],
-  options?: RunOptions,
+  options?: ExecInNodeOptions,
 ): Promise<RunResult> {
   NodeName.parse(node);
-  return execInContainer(containerName, [NODE_SHELL_BIN, node, ...argv], options);
+  const shellArgs = options?.sysAdmin
+    ? [NODE_SHELL_BIN, '--sysadmin', node, ...argv]
+    : [NODE_SHELL_BIN, node, ...argv];
+  return execInContainer(containerName, shellArgs, options);
 }
 
 function validateSandboxLab(lab: Lab): Topology {
@@ -293,22 +304,27 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
     }),
   );
 
-  await runSteps(containerName, lab.setup.steps);
+  await runSteps(containerName, lab.setup.steps, { sysAdmin: lab.learner.sysAdmin });
 }
 
-/** Runs setup or solution steps sequentially through node-shell (capabilities dropped). */
-export async function runSteps(containerName: string, steps: readonly Step[]): Promise<void> {
+/** Runs setup or solution steps sequentially through node-shell (capabilities dropped unless sysAdmin). */
+export async function runSteps(
+  containerName: string,
+  steps: readonly Step[],
+  options?: RunStepsOptions,
+): Promise<void> {
   assertOwnedName(containerName);
+  const sysAdmin = options?.sysAdmin;
   for (const step of steps) {
     if ('file' in step) {
       await execInNode(
         containerName,
         step.node,
         [TEE_BIN, `/srv/lab/${step.node}/${step.file}`],
-        { input: step.content, timeoutMs: 15_000 },
+        { input: step.content, timeoutMs: 15_000, sysAdmin },
       );
     } else {
-      await execInNode(containerName, step.node, step.argv, { timeoutMs: 30_000 });
+      await execInNode(containerName, step.node, step.argv, { timeoutMs: 30_000, sysAdmin });
     }
   }
 }

@@ -16,6 +16,7 @@ import {
   buildSandboxRunArgs,
   deleteSandbox,
   readSandboxImageTag,
+  runSteps,
   sandboxState,
   startSandbox,
 } from '../src/env/sandbox.js';
@@ -202,7 +203,60 @@ describe('env/sandbox', () => {
         (c) => c.args.includes('/usr/local/bin/node-shell') && c.args.includes('/usr/bin/tee'),
       );
       expect(fileStepCall?.args).toContain('/srv/lab/server/hello.txt');
+      expect(fileStepCall?.args).not.toContain('--sysadmin');
       expect(fileStepCall?.input).toBe('hi\n');
+    });
+
+    it('passes --sysadmin to node-shell for setup and runSteps only when sysAdmin is true', async () => {
+      installFakeDocker((args) => {
+        if (args[2] === 'container' && args[3] === 'inspect') {
+          return { exitCode: 1, stderr: 'No such container' };
+        }
+        if (args[2] === 'network' && args[3] === 'inspect') {
+          return { exitCode: 0, stdout: 'net-dojo-net\ttrue\n' };
+        }
+        return { exitCode: 0 };
+      });
+
+      const sysLab = makeSampleLab({
+        module: 2,
+        learner: { sysAdmin: true },
+        setup: {
+          steps: [
+            { node: 'client', file: 'note.txt', content: 'ok\n' },
+            { node: 'client', argv: ['/usr/sbin/ip', 'netns', 'add', 'red'] },
+          ],
+        },
+      });
+      await startSandbox(sysLab, { imageTag: 'net-dojo-sandbox:test' });
+
+      const execCalls = calls.filter((c) => c.args[2] === 'exec');
+      const teeCall = execCalls.find((c) => c.args.includes('/usr/bin/tee'));
+      expect(teeCall?.args.slice(-4)).toEqual([
+        '/usr/local/bin/node-shell',
+        '--sysadmin',
+        'client',
+        '/usr/bin/tee',
+        '/srv/lab/client/note.txt',
+      ].slice(-4));
+      const ipCall = execCalls.find((c) => c.args.includes('netns'));
+      expect(ipCall?.args.slice(4)).toEqual([
+        '/usr/local/bin/node-shell',
+        '--sysadmin',
+        'client',
+        '/usr/sbin/ip',
+        'netns',
+        'add',
+        'red',
+      ]);
+
+      calls = [];
+      await runSteps('net-dojo-sandbox', [{ node: 'client', argv: ['/usr/bin/true'] }], { sysAdmin: true });
+      expect(calls[0]?.args.slice(4)).toEqual(['/usr/local/bin/node-shell', '--sysadmin', 'client', '/usr/bin/true']);
+
+      calls = [];
+      await runSteps('net-dojo-sandbox', [{ node: 'client', argv: ['/usr/bin/true'] }]);
+      expect(calls[0]?.args.slice(4)).toEqual(['/usr/local/bin/node-shell', 'client', '/usr/bin/true']);
     });
 
     it('puts bridges in sw-<bridge> namespace', async () => {

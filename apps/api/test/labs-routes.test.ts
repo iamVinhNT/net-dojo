@@ -54,11 +54,17 @@ describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
 
     expect(res.statusCode).toBe(200);
     const parsed = LabListResponse.parse(JSON.parse(res.body));
-    expect(parsed).toHaveLength(1);
+    expect(parsed).toHaveLength(2);
     expect(parsed[0]).toMatchObject({
       id: 'fixture-gateway',
       module: 1,
       kind: 'incident',
+      passed: false,
+    });
+    expect(parsed[1]).toMatchObject({
+      id: 'fixture-netns',
+      module: 2,
+      kind: 'guided',
       passed: false,
     });
   });
