@@ -46,7 +46,7 @@ checks:
       - /usr/sbin/ip
       - -br
       - addr
-    regex: "(?=[\\s\\S]*(?:^|\\n)veth-ha(?:@\\S+)?\\s+UP\\s+10\\.20\\.1\\.1/24)"
+    regex: "^(?=[\\s\\S]*(?:^|\\n)veth-ha(?:@\\S+)?\\s+UP\\s+10\\.20\\.1\\.1/24)"
     retryMs: 0
   - id: ns-a-addr
     description: "Namespace ns-a có lo (127.0.0.1/8), veth-ah (10.20.1.2/24) và veth-ab (10.20.2.1/24) ở trạng thái UP"
@@ -57,7 +57,7 @@ checks:
       - /usr/sbin/ip
       - -br
       - addr
-    regex: "(?=[\\s\\S]*(?:^|\\n)lo\\s+UNKNOWN\\s+127\\.0\\.0\\.1/8)(?=[\\s\\S]*(?:^|\\n)veth-ah(?:@\\S+)?\\s+UP\\s+10\\.20\\.1\\.2/24)(?=[\\s\\S]*(?:^|\\n)veth-ab(?:@\\S+)?\\s+UP\\s+10\\.20\\.2\\.1/24)"
+    regex: "^(?=[\\s\\S]*(?:^|\\n)lo\\s+UNKNOWN\\s+127\\.0\\.0\\.1/8)(?=[\\s\\S]*(?:^|\\n)veth-ah(?:@\\S+)?\\s+UP\\s+10\\.20\\.1\\.2/24)(?=[\\s\\S]*(?:^|\\n)veth-ab(?:@\\S+)?\\s+UP\\s+10\\.20\\.2\\.1/24)"
     retryMs: 0
   - id: ns-b-addr
     description: "Namespace ns-b có lo (127.0.0.1/8) và veth-ba (10.20.2.2/24) ở trạng thái UP"
@@ -68,7 +68,7 @@ checks:
       - /usr/sbin/ip
       - -br
       - addr
-    regex: "(?=[\\s\\S]*(?:^|\\n)lo\\s+UNKNOWN\\s+127\\.0\\.0\\.1/8)(?=[\\s\\S]*(?:^|\\n)veth-ba(?:@\\S+)?\\s+UP\\s+10\\.20\\.2\\.2/24)"
+    regex: "^(?=[\\s\\S]*(?:^|\\n)lo\\s+UNKNOWN\\s+127\\.0\\.0\\.1/8)(?=[\\s\\S]*(?:^|\\n)veth-ba(?:@\\S+)?\\s+UP\\s+10\\.20\\.2\\.2/24)"
     retryMs: 0
   - id: icmp-host-ns-a
     description: "Node host ping được 10.20.1.2 trong ns-a"

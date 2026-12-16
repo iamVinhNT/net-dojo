@@ -58,6 +58,12 @@ describe('tools/exec', () => {
       expect(env.UNRELATED_SECRET).toBeUndefined();
     });
 
+    it('never copies NET_DOJO_TTYD_CREDENTIAL from parent process.env when no overrides are given', () => {
+      process.env.NET_DOJO_TTYD_CREDENTIAL = 'netdojo:parent-secret';
+      const env = buildChildEnv();
+      expect(env.NET_DOJO_TTYD_CREDENTIAL).toBeUndefined();
+    });
+
     it('allows valid overrides from the allow-list', () => {
       const env = buildChildEnv({
         TMPDIR: '/custom/tmp',

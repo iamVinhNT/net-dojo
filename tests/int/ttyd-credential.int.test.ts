@@ -91,7 +91,7 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-ttyd-cred-'));
-    const netRes = await run('docker', ['network', 'create', '--driver', 'bridge', networkName]);
+    const netRes = await run('docker', ['network', 'create', '--driver', 'bridge', '--internal', networkName]);
     expect(netRes.code, netRes.stderr).toBe(0);
 
     const runRes = await run('docker', [
@@ -158,9 +158,14 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
     try {
       expect(session.credential).toMatch(/^netdojo:[0-9a-f]{32}$/);
 
+      // AC16: prove the probe observed both the docker exec of ttyd-wrapper and the running ttyd process.
+      const observedList = [...observedProcs.entries()];
+      expect(observedList.some(([key]) => key.includes('ttyd-wrapper'))).toBe(true);
+      expect(observedList.some(([, comm]) => comm === 'ttyd')).toBe(true);
+
       // AC16: ttyd 1.7.7 itself keeps -c in its own cmdline inside the container (excluded by comm === 'ttyd').
       // Every other host process (including docker exec and ttyd-wrapper) must never carry the credential.
-      const nonTtydWithCred = [...observedProcs.entries()]
+      const nonTtydWithCred = observedList
         .filter(([key, comm]) => comm !== 'ttyd' && key.includes(session.credential))
         .map(([key]) => key);
       expect(nonTtydWithCred).toEqual([]);

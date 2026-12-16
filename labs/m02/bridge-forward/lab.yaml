@@ -72,7 +72,7 @@ checks:
       - show
       - master
       - br0
-    regex: "(?=[\\s\\S]*(?:^|\\n)eth0(?:@\\S+)?\\s+UP\\s)(?=[\\s\\S]*(?:^|\\n)eth1(?:@\\S+)?\\s+UP\\s)(?=[\\s\\S]*(?:^|\\n)eth2(?:@\\S+)?\\s+UP\\s)"
+    regex: "^(?=[\\s\\S]*(?:^|\\n)eth0(?:@\\S+)?\\s+UP\\s)(?=[\\s\\S]*(?:^|\\n)eth1(?:@\\S+)?\\s+UP\\s)(?=[\\s\\S]*(?:^|\\n)eth2(?:@\\S+)?\\s+UP\\s)"
     retryMs: 0
   - id: icmp-lan-hosts
     description: "host1 ping được host2 trong cùng phân đoạn bridge (10.20.1.20)"

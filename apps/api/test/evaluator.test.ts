@@ -8,6 +8,7 @@ import {
   type NodeRunner,
 } from '../src/labs/evaluator/index.js';
 import { ForeignNameError, ProcessError, resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
+import { defaultLabsDir, loadAllLabs } from '../src/labs/loader/index.js';
 
 function parseCheck(raw: unknown): Check {
   return CheckSchema.parse(raw);
@@ -220,6 +221,39 @@ describe('evaluator: check types', () => {
     const elapsedLateMs = performance.now() - t1;
     expect(resLate.passed).toBe(false);
     expect(elapsedLateMs).toBeLessThan(100);
+  });
+
+  it('AC15: no shipped lab exec-output regex starts with an unanchored lookahead (?=', () => {
+    const labs = loadAllLabs(defaultLabsDir());
+    const unanchored: string[] = [];
+    for (const lab of labs) {
+      for (const check of lab.checks) {
+        if (check.type === 'exec-output' && check.regex !== undefined && check.regex.startsWith('(?=')) {
+          unanchored.push(`${lab.id}:${check.id}`);
+        }
+      }
+    }
+    expect(unanchored).toEqual([]);
+  });
+
+  it('AC15: every shipped lab exec-output regex finishes < 100 ms on 10 MB adversarial inputs', async () => {
+    const labs = loadAllLabs(defaultLabsDir());
+    const tenMb = 10 * 1024 * 1024;
+    const singleLongLine = 'veth-ha lo eth0 eth1 eth2 '.repeat(Math.ceil(tenMb / 25)).slice(0, tenMb);
+    const repeatedLines = 'veth-ha\nlo\neth0\neth1\neth2\n'.repeat(Math.ceil(tenMb / 25)).slice(0, tenMb);
+
+    for (const lab of labs) {
+      for (const check of lab.checks) {
+        if (check.type !== 'exec-output' || check.regex === undefined) continue;
+        const noRetryCheck = { ...check, retryMs: 0 };
+        for (const payload of [singleLongLine, repeatedLines]) {
+          const t0 = performance.now();
+          await evaluateCheck(noRetryCheck, async () => ({ code: 0, stdout: payload, stderr: '' }));
+          const elapsedMs = performance.now() - t0;
+          expect(elapsedMs, `${lab.id}:${check.id} took ${elapsedMs.toFixed(1)} ms`).toBeLessThan(100);
+        }
+      }
+    }
   });
 
   it('reachable handles icmp and tcp (reachable, refused, timeout)', async () => {
