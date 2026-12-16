@@ -11,6 +11,7 @@ import {
   Server,
   FlaskConical,
   Route,
+  Timer,
   Layers,
 } from 'lucide-react';
 import { useUiStore } from '@/stores/ui-store.js';
@@ -36,6 +37,8 @@ import {
 } from '@/components/ui/sidebar.js';
 import { Toaster } from '@/components/ui/sonner.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
+import { formatCountdown, timerSeverity, type TimerSeverity } from '@/pages/Exam/format.js';
+import { useExamSession, useRemainingSeconds } from '@/pages/Exam/use-exam-session.js';
 
 export interface NavItemConfig {
   path: string;
@@ -48,6 +51,7 @@ export const navItemsConfig: NavItemConfig[] = [
   { path: '/environment', label: 'Environment', icon: Server, description: 'Sandbox checks and lifecycle' },
   { path: '/labs', label: 'Labs', icon: FlaskConical, description: 'Hands-on networking labs' },
   { path: '/path', label: 'Path', icon: Route, description: 'Curriculum modules and next lab' },
+  { path: '/exam', label: 'Exam', icon: Timer, description: 'Timed incident exam' },
 ];
 
 const BrandLink: React.FC<{ markOnly?: boolean }> = ({ markOnly = false }) => (
@@ -151,11 +155,24 @@ export interface AppShellProps {
   children?: React.ReactNode;
 }
 
+function useExamNavStatus(): { active: boolean; formatted: string; severity: TimerSeverity } {
+  const query = useExamSession(false);
+  const session = query.data?.session;
+  const active = session?.status === 'active';
+  const remaining = useRemainingSeconds(session?.remainingSeconds ?? 0, query.dataUpdatedAt, active);
+  return {
+    active,
+    formatted: active ? formatCountdown(remaining) : '',
+    severity: active ? timerSeverity(remaining) : 'normal',
+  };
+}
+
 const AppShellLayout: React.FC<AppShellProps> = ({ children }) => {
   const { theme, toggleTheme, sidebarCollapsed, toggleSidebar } = useUiStore();
   const { isMobile, openMobile, setOpenMobile } = useSidebar();
   const { pathname } = useLocation();
   const sandboxState = useSandboxBadgeState();
+  const examNav = useExamNavStatus();
 
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -204,12 +221,28 @@ const AppShellLayout: React.FC<AppShellProps> = ({ children }) => {
           {navItemsConfig.map((item) => {
             const Icon = item.icon;
             const active = isRouteActive(pathname, item.path);
+            const showExamTimer = item.path === '/exam' && examNav.active;
             return (
               <SidebarMenuItem key={item.path}>
                 <SidebarMenuButton asChild isActive={active} size="lg" className="min-h-11">
                   <NavLink to={item.path} onClick={navigateAndCloseMobile}>
                     <Icon className="size-4 shrink-0" />
-                    <span>{item.label}</span>
+                    {showExamTimer ? (
+                      <span className="flex items-center gap-1.5">
+                        <span>{item.label}</span>
+                        <span
+                          className={cn(
+                            'font-mono text-xs tabular-nums',
+                            examNav.severity === 'warning' && tone('warningPageText'),
+                            examNav.severity === 'danger' && tone('dangerPageText')
+                          )}
+                        >
+                          · {examNav.formatted}
+                        </span>
+                      </span>
+                    ) : (
+                      <span>{item.label}</span>
+                    )}
                   </NavLink>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -291,12 +324,31 @@ const AppShellLayout: React.FC<AppShellProps> = ({ children }) => {
                 {navItemsConfig.map((item) => {
                   const Icon = item.icon;
                   const active = isRouteActive(pathname, item.path);
+                  const showExamTimer = item.path === '/exam' && examNav.active;
+                  const labelText = showExamTimer ? `${item.label} · ${examNav.formatted}` : item.label;
                   return (
                     <SidebarMenuItem key={item.path}>
-                      <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
-                        <NavLink to={item.path} aria-label={sidebarCollapsed ? item.label : undefined}>
+                      <SidebarMenuButton asChild isActive={active} tooltip={labelText}>
+                        <NavLink to={item.path} aria-label={sidebarCollapsed ? labelText : undefined}>
                           <Icon className="size-4 shrink-0" />
-                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                          {!sidebarCollapsed &&
+                            (showExamTimer ? (
+                              <span className="flex min-w-0 items-center gap-1.5 truncate">
+                                <span>{item.label}</span>
+                                <span
+                                  data-testid="sidebar-exam-timer"
+                                  className={cn(
+                                    'font-mono text-xs tabular-nums',
+                                    examNav.severity === 'warning' && tone('warningPageText'),
+                                    examNav.severity === 'danger' && tone('dangerPageText')
+                                  )}
+                                >
+                                  · {examNav.formatted}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="truncate">{item.label}</span>
+                            ))}
                         </NavLink>
                       </SidebarMenuButton>
                     </SidebarMenuItem>

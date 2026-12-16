@@ -8,6 +8,7 @@ import {
   Lightbulb,
   Loader2,
   Play,
+  Timer,
   Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,6 +24,8 @@ import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip.js';
+import { useExamSession } from '@/pages/Exam/use-exam-session.js';
 import {
   checkLab,
   getEnv,
@@ -47,6 +50,24 @@ function focusRevealed(elementId: string): void {
   el?.scrollIntoView({ behavior: 'auto', block: 'start' });
   el?.focus();
 }
+
+const EXAM_GATED_TOOLTIP = 'Disabled while an exam is running.';
+
+const ExamGatedButton: React.FC<{ gated: boolean; children: React.ReactElement }> = ({ gated, children }) => {
+  if (!gated) return children;
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} className="inline-flex rounded-md">
+            {children}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{EXAM_GATED_TOOLTIP}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+};
 
 export const LabDetailPage: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
@@ -75,6 +96,10 @@ export const LabDetailPage: React.FC = () => {
     queryKey: queryKeys.env.status(),
     queryFn: getEnv,
   });
+
+  const examQuery = useExamSession(false);
+  const examRunning =
+    examQuery.data?.starting?.state === 'running' || examQuery.data?.session?.status === 'active';
 
   const lab = detailQuery.data;
 
@@ -306,6 +331,25 @@ export const LabDetailPage: React.FC = () => {
           </p>
         </div>
 
+        {examRunning && (
+          <div
+            role="status"
+            data-testid="lab-exam-running-banner"
+            className={cn(
+              'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 px-3 py-2 text-xs',
+              tone('warningPanel')
+            )}
+          >
+            <div className="flex items-center gap-2">
+              <Timer className={cn('size-4 shrink-0', tone('warningPanelIcon'))} aria-hidden="true" />
+              <span className="font-medium">An exam is running.</span>
+            </div>
+            <NavLink to="/exam" className="font-medium text-link underline-offset-4 hover:underline">
+              Return to exam
+            </NavLink>
+          </div>
+        )}
+
         {/* Lab toolbar: in flow below 1024px, sticky on solid bg-background from 1024px */}
         <div
           data-testid="lab-toolbar-wrapper"
@@ -315,29 +359,31 @@ export const LabDetailPage: React.FC = () => {
             data-testid="lab-toolbar"
             className="-mx-4 flex flex-wrap items-center gap-1.5 border-y border-border bg-background px-4 py-2.5"
           >
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={anyBusy}
-              data-testid="lab-start-button"
-              onClick={() => {
-                startMutation.reset();
-                if (needsStartConfirm) {
-                  setStartConfirmOpen(true);
-                } else {
-                  startMutation.mutate();
-                }
-              }}
-              className="gap-1.5 px-2.5"
-            >
-              {startMutation.isPending ? (
-                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              ) : (
-                <Play className="size-3.5" aria-hidden="true" />
-              )}
-              <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
-            </Button>
+            <ExamGatedButton gated={examRunning}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={anyBusy || examRunning}
+                data-testid="lab-start-button"
+                onClick={() => {
+                  startMutation.reset();
+                  if (needsStartConfirm) {
+                    setStartConfirmOpen(true);
+                  } else {
+                    startMutation.mutate();
+                  }
+                }}
+                className="gap-1.5 px-2.5"
+              >
+                {startMutation.isPending ? (
+                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                ) : (
+                  <Play className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
+              </Button>
+            </ExamGatedButton>
 
             <Button
               type="button"
@@ -356,50 +402,56 @@ export const LabDetailPage: React.FC = () => {
               <span>Check</span>
             </Button>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={anyBusy || !lab.attempt.started || lab.attempt.hintLevel >= 3}
-              data-testid="lab-hint-button"
-              onClick={() => hintMutation.mutate(nextHintLevel)}
-              className="gap-1.5 px-2.5"
-            >
-              <Lightbulb className="size-3.5" aria-hidden="true" />
-              <span>{hintButtonLabel}</span>
-            </Button>
+            <ExamGatedButton gated={examRunning}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={anyBusy || examRunning || !lab.attempt.started || lab.attempt.hintLevel >= 3}
+                data-testid="lab-hint-button"
+                onClick={() => hintMutation.mutate(nextHintLevel)}
+                className="gap-1.5 px-2.5"
+              >
+                <Lightbulb className="size-3.5" aria-hidden="true" />
+                <span>{hintButtonLabel}</span>
+              </Button>
+            </ExamGatedButton>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={anyBusy}
-              data-testid="lab-solution-button"
-              onClick={() => {
-                solutionMutation.reset();
-                setSolutionDialogOpen(true);
-              }}
-              className="gap-1.5 px-2.5"
-            >
-              <KeyRound className="size-3.5" aria-hidden="true" />
-              <span>Solution</span>
-            </Button>
+            <ExamGatedButton gated={examRunning}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={anyBusy || examRunning}
+                data-testid="lab-solution-button"
+                onClick={() => {
+                  solutionMutation.reset();
+                  setSolutionDialogOpen(true);
+                }}
+                className="gap-1.5 px-2.5"
+              >
+                <KeyRound className="size-3.5" aria-hidden="true" />
+                <span>Solution</span>
+              </Button>
+            </ExamGatedButton>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={anyBusy || !lab.attempt.started}
-              data-testid="lab-reset-button"
-              onClick={() => {
-                resetMutation.reset();
-                setResetDialogOpen(true);
-              }}
-              className="gap-1.5 px-2.5"
-            >
-              <Undo2 className="size-3.5" aria-hidden="true" />
-              <span>Reset</span>
-            </Button>
+            <ExamGatedButton gated={examRunning}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={anyBusy || examRunning || !lab.attempt.started}
+                data-testid="lab-reset-button"
+                onClick={() => {
+                  resetMutation.reset();
+                  setResetDialogOpen(true);
+                }}
+                className="gap-1.5 px-2.5"
+              >
+                <Undo2 className="size-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </Button>
+            </ExamGatedButton>
           </div>
 
           <div

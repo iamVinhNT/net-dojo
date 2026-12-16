@@ -21,6 +21,7 @@ export interface ConfirmDialogProps {
   description?: string;
   removed?: React.ReactNode[];
   kept?: React.ReactNode[];
+  blocked?: React.ReactNode[];
   confirmLabel: string;
   pendingLabel?: string;
   isPending?: boolean;
@@ -40,6 +41,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   description,
   removed,
   kept,
+  blocked,
   confirmLabel,
   pendingLabel,
   isPending = false,
@@ -90,7 +92,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           )}
         </DialogHeader>
 
-        {(removed?.length || kept?.length) && (
+        {(removed?.length || kept?.length || blocked?.length) && (
           <div className="space-y-3 py-1 text-sm">
             {removed && removed.length > 0 && (
               <div className="space-y-1">
@@ -107,6 +109,16 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 <p className="text-xs font-semibold text-foreground">Kept</p>
                 <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                   {kept.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {blocked && blocked.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-foreground">Blocked until you submit</p>
+                <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                  {blocked.map((item, idx) => (
                     <li key={idx}>{item}</li>
                   ))}
                 </ul>
