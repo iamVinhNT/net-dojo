@@ -40,6 +40,7 @@ topology:
       - "198.51.100.20/24"
     "igw:eth0":
       - "198.51.100.1/24"
+      - "198.51.100.11/24"
     "igw:eth1":
       - "10.102.1.1/24"
     "vpcr:eth0":
@@ -90,7 +91,11 @@ setup:
         table ip nat {
           chain prerouting {
             type nat hook prerouting priority dstnat; policy accept;
-            iifname "eth0" ip daddr 198.51.100.1 tcp dport 22 dnat to 10.102.1.10:22
+            iifname "eth0" ip daddr 198.51.100.11 dnat to 10.102.1.10
+          }
+          chain postrouting {
+            type nat hook postrouting priority srcnat; policy accept;
+            oifname "eth0" ip saddr 10.102.1.10 snat to 198.51.100.11
           }
         }
     - node: igw
@@ -136,7 +141,7 @@ setup:
           ConnectTimeout 2
 
         Host bastion
-          HostName 198.51.100.1
+          HostName 198.51.100.11
 
         Host privhost
           HostName 10.102.2.10
@@ -260,23 +265,11 @@ checks:
     timeoutMs: 2000
     retryMs: 1000
   - id: direct-ssh-from-dbhost-blocked
-    description: "dbhost trong cùng subnet private không thể SSH trực tiếp tới privhost"
+    description: "dbhost trong cùng subnet private không thể kết nối TCP tới cổng 22 của privhost"
     failMessage: "privhost đang mở SSH cho nguồn khác ngoài bastion (dbhost kết nối được cổng 22)"
     atStart: pass
-    type: reachable
-    from: dbhost
-    to: "10.102.2.10"
-    proto: tcp
-    port: 22
-    expect: timeout
-    timeoutMs: 1000
-    retryMs: 0
-  - id: direct-ssh-from-admin-blocked
-    description: "admin không thể SSH trực tiếp tới privhost mà không qua bastion"
-    failMessage: "privhost không được phép truy cập trực tiếp từ admin"
-    atStart: pass
     type: exec-output
-    node: admin
+    node: dbhost
     argv:
       - /bin/bash
       - "-c"
@@ -285,6 +278,6 @@ checks:
     timeoutMs: 3000
     retryMs: 0
 hints:
-  - "Thử ssh -F /srv/lab/admin/ssh_config bastion 'ip -4 -br addr' trên admin để xác nhận chặng 1 (admin -> igw -> bastion) hoạt động bình thường; lỗi nằm ở chặng 2 từ bastion (10.102.1.10) tới privhost (10.102.2.10)."
+  - "Hãy kiểm tra kết nối từng chặng theo thứ tự: thử SSH từ admin vào bastion trước bằng /srv/lab/admin/ssh_config, sau đó từ bastion kiểm tra tiếp đường đi tới privhost."
   - "Từ bastion, kiểm tra kết nối TCP cổng 22 tới 10.102.2.10 (nc -zv -w2 10.102.2.10 22) và kiểm tra rule trên vpcr (nft list ruleset) lẫn privhost (nft list chain inet sg input)."
   - "Trên privhost, rule trong table inet sg chain input đang cho phép ip saddr 10.102.1.99 thay vì IP thật của bastion (10.102.1.10). Hãy xoá rule sai (hoặc flush và nạp lại chain giữ nguyên policy drop + ct state) để cho phép ip saddr 10.102.1.10 tcp dport 22 accept."

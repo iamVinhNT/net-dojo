@@ -2,20 +2,24 @@
 
 ## 1. Khái niệm và lý do
 
-Trong kiến trúc VPC, các máy chủ ở **subnet private** thường cần gọi ra ngoài Internet để tải bản vá hoặc kết nối API bên thứ ba, nhưng không được phép nhận kết nối chủ động từ Internet đi vào. Hai cổng đảm nhiệm hai vai trò khác nhau:
+Trong kiến trúc VPC, các máy chủ cần kết nối với Internet sử dụng hai loại cổng khác nhau tuỳ vào việc máy đó có IP công cộng hay không:
 
-- **Internet Gateway (IGW)**: cổng biên nối VPC với Internet. IGW thực hiện định tuyến và dịch địa chỉ (NAT) giữa dải IP công cộng bên ngoài với các tài nguyên nằm trong **subnet public** (ví dụ `pubhost` và chính NAT Gateway).
-- **NAT Gateway**: một thiết bị/node đặt **bên trong subnet public** (`10.101.1.3`), nhận lưu lượng từ **subnet private** (`10.101.2.0/24`) qua VPC router, dịch địa chỉ nguồn sang IP của chính nó (`10.101.1.3`) rồi chuyển tiếp qua IGW ra Internet. Nhờ lưu trạng thái trong `conntrack`, gói trả lời quay về được đúng `privhost`, còn kết nối mới từ bên ngoài tới `10.101.2.10` không thể đi vào.
+- **Internet Gateway (IGW)**: cổng biên nối VPC với Internet. IGW thực hiện **NAT 1:1 tĩnh** giữa địa chỉ IP riêng của một máy trong subnet public với địa chỉ IP công cộng được gán cho chính máy đó (cả chiều ra bằng SNAT lẫn chiều vào bằng DNAT). Một máy **không có IP công cộng** (như các máy trong subnet private) không thể đi qua IGW trực tiếp — đó chính là lý do cần tới NAT Gateway.
+- **NAT Gateway**: một thiết bị đặt **bên trong subnet public** và được IGW gán cho một IP công cộng (`10.101.1.3` ↔ `198.51.100.12`). NAT Gateway nhận lưu lượng từ **subnet private** (`10.101.2.0/24`), thực hiện **NAT nhiều-thành-một** (`masquerade` / `snat`) sang IP của chính nó (`10.101.1.3`), rồi gửi qua IGW ra Internet với IP công cộng `198.51.100.12`. Vì không có ánh xạ DNAT 1:1 nào trỏ tới các máy trong subnet private (và `internet` không có route tới `10.101.2.0/24`), không có kết nối mới nào từ bên ngoài đi thẳng vào `privhost` hay `dbhost`.
 
-Luồng gói tin từ `privhost` ra `internet` (`198.51.100.10`):
+Luồng gói tin hai chiều qua IGW và một chiều qua NAT Gateway:
 
 ```text
+pubhost (10.101.1.10) <-> igw (1:1 NAT <-> 198.51.100.11) <-> internet (198.51.100.10)
+
 privhost (10.101.2.10)
   -> vpcr (default via 10.101.1.3)
-  -> natgw (SNAT 10.101.2.10 -> 10.101.1.3)
-  -> igw (SNAT 10.101.1.3 -> 198.51.100.1)
+  -> natgw (many-to-one SNAT 10.101.2.10 -> 10.101.1.3)
+  -> igw (1:1 SNAT 10.101.1.3 -> 198.51.100.12)
   -> internet (198.51.100.10)
 ```
+
+*(Lưu ý phép giản lược: trong lab này `igw:eth0` giữ sẵn các địa chỉ `198.51.100.11` và `198.51.100.12` để trả lời ARP trên liên kết tới `internet`.)*
 
 ## 2. Cách quan sát
 
@@ -25,9 +29,15 @@ privhost (10.101.2.10)
 curl -m 2 http://198.51.100.10/who
 ```
 
-Lúc đầu cả hai đều timeout vì chưa có NAT trên `igw` và `natgw`, đồng thời `vpcr` chưa có tuyến mặc định đi qua `natgw`.
+2. Trên `internet`, thử gọi vào IP công cộng `198.51.100.11` của `pubhost`:
 
-2. Kiểm tra bảng định tuyến sẵn có trên `vpcr` và `natgw`:
+```sh
+curl -m 2 http://198.51.100.11/
+```
+
+Lúc đầu tất cả đều timeout vì `igw` chưa có các cặp rule 1:1, `vpcr` chưa có tuyến mặc định qua `natgw`, và `natgw` chưa có rule `masquerade`.
+
+3. Kiểm tra bảng định tuyến sẵn có trên `vpcr` và `natgw` (`-4` chỉ lọc IPv4):
 
 ```sh
 ip -4 route
@@ -35,8 +45,10 @@ ip -4 route
 
 ## 3. Nhiệm vụ
 
-1. Trên **`igw`**, cấu hình `nftables` (`table ip nat`, chain `postrouting` gắn hook `postrouting` priority `srcnat`) để `masquerade` lưu lượng từ subnet public `10.101.1.0/24` đi ra giao diện `eth0`.
-2. Trên **`vpcr`**, thêm tuyến mặc định (`default`) trỏ về `natgw` (`10.101.1.3`, giao diện `eth0`) để định tuyến lưu lượng Internet của subnet private đi qua NAT Gateway.
+1. Trên **`igw`**, tạo bảng `ip nat` gồm chain `prerouting` (`type nat hook prerouting priority dstnat; policy accept;`) và chain `postrouting` (`type nat hook postrouting priority srcnat; policy accept;`) với hai cặp ánh xạ 1:1 trên giao diện `eth0`:
+   - `pubhost`: `10.101.1.10` ↔ `198.51.100.11` (`dnat to 10.101.1.10` khi `ip daddr 198.51.100.11`, và `snat to 198.51.100.11` khi `ip saddr 10.101.1.10`).
+   - `natgw`: `10.101.1.3` ↔ `198.51.100.12` (`dnat to 10.101.1.3` khi `ip daddr 198.51.100.12`, và `snat to 198.51.100.12` khi `ip saddr 10.101.1.3`).
+2. Trên **`vpcr`**, thêm tuyến mặc định (`default`) trỏ về `natgw` (`10.101.1.3`, giao diện `eth0`).
 3. Trên **`natgw`**, cấu hình `nftables` (`table ip nat`, chain `postrouting`) để `masquerade` lưu lượng từ subnet private `10.101.2.0/24` đi ra giao diện `eth0`.
 
 ## 4. Cách tự kiểm tra
@@ -47,13 +59,15 @@ ip -4 route
 curl -s http://198.51.100.10/who
 ```
 
-Cả hai đều trả về `198.51.100.1`.
+`pubhost` phải thấy `198.51.100.11`, còn `privhost` phải thấy `198.51.100.12` (chứng minh lưu lượng đi qua `natgw`).
 
-2. Trên `natgw`, xác nhận `conntrack` ghi nhận phiên kết nối từ `10.101.2.10` đã được dịch sang `10.101.1.3` (`-L` liệt kê bảng theo dõi, `-p tcp` lọc giao thức TCP, `--dport 80` lọc cổng đích gốc 80):
+2. Trên `internet`, gọi lại `pubhost` qua IP công cộng của nó:
 
 ```sh
-conntrack -L -p tcp --dport 80
+curl -s http://198.51.100.11/
 ```
+
+Kết quả mong đợi: `pubhost-ok`.
 
 ## Nguồn
 

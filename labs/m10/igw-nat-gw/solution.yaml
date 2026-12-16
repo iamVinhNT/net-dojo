@@ -13,6 +13,15 @@ steps:
       - chain
       - ip
       - nat
+      - prerouting
+      - "{ type nat hook prerouting priority dstnat; policy accept; }"
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - ip
+      - nat
       - postrouting
       - "{ type nat hook postrouting priority srcnat; policy accept; }"
   - node: igw
@@ -22,13 +31,63 @@ steps:
       - rule
       - ip
       - nat
-      - postrouting
+      - prerouting
+      - iifname
+      - eth0
       - ip
-      - saddr
-      - 10.101.1.0/24
+      - daddr
+      - 198.51.100.11
+      - dnat
+      - to
+      - 10.101.1.10
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - prerouting
+      - iifname
+      - eth0
+      - ip
+      - daddr
+      - 198.51.100.12
+      - dnat
+      - to
+      - 10.101.1.3
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - postrouting
       - oifname
       - eth0
-      - masquerade
+      - ip
+      - saddr
+      - 10.101.1.10
+      - snat
+      - to
+      - 198.51.100.11
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - postrouting
+      - oifname
+      - eth0
+      - ip
+      - saddr
+      - 10.101.1.3
+      - snat
+      - to
+      - 198.51.100.12
   - node: vpcr
     argv:
       - /usr/sbin/ip
@@ -69,4 +128,4 @@ steps:
       - oifname
       - eth0
       - masquerade
-explanation: "Trên igw, masquerade dịch địa chỉ nguồn của subnet public (10.101.1.0/24) sang 198.51.100.1 khi ra internet. Trên vpcr, default route trỏ tới natgw (10.101.1.3) để mọi lưu lượng ra ngoài của subnet private đều đi qua NAT Gateway. Cuối cùng, natgw masquerade dải 10.101.2.0/24 sang IP public-subnet của nó (10.101.1.3) trước khi gói tin đi tiếp qua igw."
+explanation: "Trên igw, các cặp SNAT/DNAT 1:1 ánh xạ pubhost (10.101.1.10 <-> 198.51.100.11) và natgw (10.101.1.3 <-> 198.51.100.12) cho phép giao tiếp hai chiều qua IGW đối với máy có IP công cộng. Trên vpcr, default route trỏ tới natgw (10.101.1.3) để lưu lượng ra ngoài của subnet private đi qua NAT Gateway. Cuối cùng, natgw thực hiện NAT nhiều-thành-một (masquerade) cho 10.101.2.0/24 sang 10.101.1.3 trước khi igw dịch tiếp sang 198.51.100.12."

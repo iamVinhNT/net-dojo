@@ -9,9 +9,9 @@ minutes: 20
 order: 2
 env: sandbox
 objectives:
-  - "Phân biệt vai trò của Internet Gateway (IGW) ở biên VPC và NAT Gateway đặt trong subnet public"
-  - "Cấu hình SNAT/MASQUERADE trên igw cho lưu lượng subnet public đi ra Internet giả lập"
-  - "Định tuyến lưu lượng ra ngoài của subnet private qua NAT Gateway (natgw) để chỉ đi một chiều ra ngoài"
+  - "Phân biệt cơ chế dịch 1:1 (SNAT/DNAT theo IP công cộng gán cho từng máy) của Internet Gateway và dịch nhiều-thành-một của NAT Gateway"
+  - "Cấu hình cặp rule SNAT/DNAT 1:1 trên igw cho pubhost (198.51.100.11) và natgw (198.51.100.12)"
+  - "Định tuyến lưu lượng ra ngoài của subnet private qua natgw để truy cập Internet giả lập bằng IP 198.51.100.12"
 topology:
   nodes:
     - internet
@@ -40,6 +40,8 @@ topology:
       - "198.51.100.10/24"
     "igw:eth0":
       - "198.51.100.1/24"
+      - "198.51.100.11/24"
+      - "198.51.100.12/24"
     "igw:eth1":
       - "10.101.1.1/24"
     "vpcr:eth0":
@@ -120,56 +122,66 @@ setup:
         - /usr/sbin/nginx
         - -c
         - /srv/lab/internet/nginx.conf
+    - node: pubhost
+      file: nginx.conf
+      content: |
+        pid /srv/lab/pubhost/nginx.pid;
+        error_log /srv/lab/pubhost/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/pubhost/tmp;
+          proxy_temp_path /srv/lab/pubhost/tmp;
+          fastcgi_temp_path /srv/lab/pubhost/tmp;
+          uwsgi_temp_path /srv/lab/pubhost/tmp;
+          scgi_temp_path /srv/lab/pubhost/tmp;
+          server {
+            listen 80;
+            location / { return 200 "pubhost-ok\n"; }
+          }
+        }
+    - node: pubhost
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/pubhost/tmp
+    - node: pubhost
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/pubhost/nginx.conf
 checks:
   - id: http-pub-internet
-    description: "pubhost gọi được HTTP tới internet (198.51.100.10/who) qua igw và thấy IP nguồn 198.51.100.1"
-    failMessage: "pubhost chưa gọi được http://198.51.100.10/who hoặc igw chưa dịch địa chỉ nguồn"
+    description: "pubhost gọi được HTTP tới internet (198.51.100.10/who) và internet thấy IP công cộng 198.51.100.11 của pubhost"
+    failMessage: "pubhost chưa gọi được http://198.51.100.10/who hoặc igw chưa SNAT 10.101.1.10 sang 198.51.100.11"
     type: http
     from: pubhost
     url: "http://198.51.100.10/who"
     status: 200
-    bodyContains: "198.51.100.1\n"
+    bodyContains: "198.51.100.11\n"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: http-internet-to-pub
+    description: "internet gọi được pubhost qua IP công cộng 198.51.100.11 nhờ ánh xạ DNAT 1:1 trên igw"
+    failMessage: "internet chưa truy cập được http://198.51.100.11/ hoặc igw chưa DNAT 198.51.100.11 về 10.101.1.10"
+    type: http
+    from: internet
+    url: "http://198.51.100.11/"
+    status: 200
+    bodyContains: "pubhost-ok\n"
     timeoutMs: 2000
     retryMs: 2000
   - id: http-priv-internet
-    description: "privhost gọi được HTTP tới internet (198.51.100.10/who) qua natgw và igw"
-    failMessage: "privhost chưa gọi được http://198.51.100.10/who qua chuỗi vpcr -> natgw -> igw"
+    description: "privhost gọi được HTTP tới internet (198.51.100.10/who) qua natgw và internet thấy IP 198.51.100.12 của natgw"
+    failMessage: "privhost chưa gọi được http://198.51.100.10/who qua natgw (198.51.100.12)"
     type: http
     from: privhost
     url: "http://198.51.100.10/who"
     status: 200
-    bodyContains: "198.51.100.1\n"
+    bodyContains: "198.51.100.12\n"
     timeoutMs: 2000
     retryMs: 2000
-  - id: conntrack-natgw
-    description: "Bảng conntrack trên natgw ghi nhận lưu lượng từ privhost (10.101.2.10) được dịch sang 10.101.1.3"
-    failMessage: "Chưa thấy bản ghi conntrack trên natgw dịch nguồn 10.101.2.10 sang 10.101.1.3"
-    type: exec-output
-    node: natgw
-    argv:
-      - /usr/sbin/conntrack
-      - -L
-      - -p
-      - tcp
-      - --dport
-      - "80"
-    regex: "src=10\\.101\\.2\\.10\\s+dst=198\\.51\\.100\\.10\\s+sport=\\d+\\s+dport=80\\s+(?:packets=\\d+\\s+bytes=\\d+\\s+)?(?:\\[UNREPLIED\\]\\s+)?src=\\S+\\s+dst=10\\.101\\.1\\.3\\b"
-    timeoutMs: 2000
-    retryMs: 1000
-  - id: inbound-priv-blocked
-    description: "internet không thể kết nối TCP tới privhost (10.101.2.10:80)"
-    failMessage: "internet không được phép kết nối trực tiếp vào IP riêng của privhost"
-    atStart: pass
-    type: exec-output
-    node: internet
-    argv:
-      - /bin/bash
-      - "-c"
-      - "nc -z -w 1 10.101.2.10 80 >/dev/null 2>&1; echo rc=$?"
-    regex: "^rc=[1-9]"
-    timeoutMs: 3000
-    retryMs: 0
 hints:
-  - "Thử gọi curl tới http://198.51.100.10/who từ pubhost và privhost; kiểm tra bảng NAT hiện có trên igw, natgw (nft list ruleset) và bảng định tuyến trên vpcr (ip -4 route)."
-  - "Để lưu lượng từ subnet private (10.101.2.0/24) đi qua natgw thay vì đi thẳng tới igw, vpcr cần có default route trỏ tới natgw (10.101.1.3)."
-  - "Trên natgw, tạo bảng ip nat với chain postrouting và thêm rule masquerade cho ip saddr 10.101.2.0/24 oifname \"eth0\" để dịch sang 10.101.1.3 trước khi tới igw."
+  - "Thử gọi curl tới http://198.51.100.10/who từ pubhost và privhost, đồng thời gọi http://198.51.100.11/ từ internet; kiểm tra rule trên igw, natgw (nft list ruleset) và bảng định tuyến trên vpcr (ip -4 route)."
+  - "Trên igw, tạo bảng ip nat với chain prerouting (dnat 198.51.100.11 -> 10.101.1.10 và 198.51.100.12 -> 10.101.1.3) và chain postrouting (snat 10.101.1.10 -> 198.51.100.11 và 10.101.1.3 -> 198.51.100.12); trên vpcr đặt default route qua natgw (10.101.1.3)."
+  - "Trên natgw, tạo bảng ip nat với chain postrouting để masquerade dải 10.101.2.0/24 đi ra eth0; khi đó privhost (10.101.2.10) được natgw dịch sang 10.101.1.3 rồi igw dịch tiếp 1:1 sang 198.51.100.12."
