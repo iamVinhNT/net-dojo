@@ -1,0 +1,114 @@
+id: http-curl-nginx
+title: "Cấu hình nginx và kiểm tra HTTP với curl"
+module: 6
+competencies:
+  - net.6.http-curl-nginx
+kind: guided
+level: 2
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Hiểu ý nghĩa mã trạng thái HTTP (200, 301, 404) và header phản hồi"
+  - "Cấu hình nginx trả về status code, custom header và chuyển hướng 301"
+  - "Dùng curl (-I, -i, -L, -w) để kiểm tra header và trạng thái HTTP"
+topology:
+  nodes:
+    - client
+    - web
+  links:
+    - a: "client:eth0"
+      b: "web:eth0"
+  addresses:
+    "client:eth0":
+      - "10.60.1.10/24"
+    "web:eth0":
+      - "10.60.1.20/24"
+setup:
+  steps:
+    - node: web
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/web/tmp
+    - node: web
+      file: nginx.conf
+      content: |
+        pid /srv/lab/web/nginx.pid;
+        error_log /srv/lab/web/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/web/tmp;
+          proxy_temp_path /srv/lab/web/tmp;
+          fastcgi_temp_path /srv/lab/web/tmp;
+          uwsgi_temp_path /srv/lab/web/tmp;
+          scgi_temp_path /srv/lab/web/tmp;
+          server {
+            listen 80;
+            location / {
+              return 404 "not configured\n";
+            }
+          }
+        }
+checks:
+  - id: http-health
+    description: "Endpoint /health trả về HTTP 200 với nội dung ok"
+    failMessage: "GET http://10.60.1.20/health chưa trả về HTTP 200 với nội dung ok"
+    type: http
+    from: client
+    url: "http://10.60.1.20/health"
+    status: 200
+    bodyContains: "ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: http-api-info
+    description: "Endpoint /api/info trả về HTTP 200 với nội dung ready"
+    failMessage: "GET http://10.60.1.20/api/info chưa trả về HTTP 200 với nội dung ready"
+    type: http
+    from: client
+    url: "http://10.60.1.20/api/info"
+    status: 200
+    bodyContains: "ready"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: http-api-header
+    description: "Endpoint /api/info gắn header X-Service: net-dojo"
+    failMessage: "Phản hồi của /api/info chưa có header X-Service: net-dojo"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - -o
+      - /dev/null
+      - -w
+      - "%header{x-service}"
+      - --max-time
+      - "3"
+      - http://10.60.1.20/api/info
+    equals: "net-dojo"
+    timeoutMs: 4000
+    retryMs: 2000
+  - id: http-redirect-301
+    description: "Endpoint /old chuyển hướng 301 tới /api/info"
+    failMessage: "GET http://10.60.1.20/old chưa trả về mã 301 kèm Location http://10.60.1.20/api/info"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code} %{redirect_url}"
+      - --max-time
+      - "3"
+      - http://10.60.1.20/old
+    equals: "301 http://10.60.1.20/api/info"
+    timeoutMs: 4000
+    retryMs: 2000
+hints:
+  - "Trên node web đã có file cấu hình mẫu ở /srv/lab/web/nginx.conf; bạn cần thêm ba route /health, /api/info và /old trong block server cổng 80."
+  - "Dùng location = /health, location = /api/info (kèm add_header X-Service) và location = /old (kèm return 301), rồi kiểm tra cú pháp bằng nginx -t -c /srv/lab/web/nginx.conf."
+  - "Trong block server, đặt location = /health { return 200 \"ok\\n\"; }, location = /api/info { add_header X-Service \"net-dojo\" always; return 200 \"ready\\n\"; }, location = /old { return 301 /api/info; }, rồi chạy nginx -c /srv/lab/web/nginx.conf."

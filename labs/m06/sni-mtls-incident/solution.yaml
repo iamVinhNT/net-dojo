@@ -1,0 +1,43 @@
+steps:
+  - node: web
+    file: nginx.conf
+    content: |
+      pid /srv/lab/web/nginx.pid;
+      error_log /srv/lab/web/error.log;
+      events {}
+      http {
+        access_log off;
+        client_body_temp_path /srv/lab/web/tmp;
+        proxy_temp_path /srv/lab/web/tmp;
+        fastcgi_temp_path /srv/lab/web/tmp;
+        uwsgi_temp_path /srv/lab/web/tmp;
+        scgi_temp_path /srv/lab/web/tmp;
+        server {
+          listen 443 ssl default_server;
+          server_name www.lab.test;
+          ssl_certificate /srv/lab/web/pki/www.crt;
+          ssl_certificate_key /srv/lab/web/pki/www.key;
+          location / {
+            return 200 "www-ok\n";
+          }
+        }
+        server {
+          listen 443 ssl;
+          server_name api.lab.test;
+          ssl_certificate /srv/lab/web/pki/api.crt;
+          ssl_certificate_key /srv/lab/web/pki/api.key;
+          ssl_client_certificate /srv/lab/web/pki/ca.crt;
+          ssl_verify_client on;
+          location / {
+            return 200 "api-ok cn=$ssl_client_s_dn verify=$ssl_client_verify\n";
+          }
+        }
+      }
+  - node: web
+    argv:
+      - /usr/sbin/nginx
+      - -s
+      - reload
+      - -c
+      - /srv/lab/web/nginx.conf
+explanation: "SNI chọn đúng block server api.lab.test, nhưng block này đang cấu hình chứng chỉ máy chủ của www.lab.test (www.crt/www.key) và ssl_client_certificate trỏ tới partner-ca.crt thay vì ca.crt. Đổi sang api.crt/api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt rồi reload nginx để khắc phục cả SNI lẫn mTLS."

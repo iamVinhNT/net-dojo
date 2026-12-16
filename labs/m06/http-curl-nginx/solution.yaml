@@ -1,0 +1,35 @@
+steps:
+  - node: web
+    file: nginx.conf
+    content: |
+      pid /srv/lab/web/nginx.pid;
+      error_log /srv/lab/web/error.log;
+      events {}
+      http {
+        access_log off;
+        client_body_temp_path /srv/lab/web/tmp;
+        proxy_temp_path /srv/lab/web/tmp;
+        fastcgi_temp_path /srv/lab/web/tmp;
+        uwsgi_temp_path /srv/lab/web/tmp;
+        scgi_temp_path /srv/lab/web/tmp;
+        server {
+          listen 80;
+          location = /health {
+            return 200 "ok\n";
+          }
+          location = /api/info {
+            add_header X-Service "net-dojo" always;
+            add_header Cache-Control "no-store" always;
+            return 200 "ready\n";
+          }
+          location = /old {
+            return 301 /api/info;
+          }
+        }
+      }
+  - node: web
+    argv:
+      - /usr/sbin/nginx
+      - -c
+      - /srv/lab/web/nginx.conf
+explanation: "Cấu hình ba location trong /srv/lab/web/nginx.conf trên node web (/health trả 200 ok, /api/info gắn header X-Service và trả 200 ready, /old trả 301 chuyển hướng sang /api/info), sau đó khởi động nginx bằng nginx -c /srv/lab/web/nginx.conf."
