@@ -1,0 +1,89 @@
+id: m01-ipv4-cidr
+title: "Tính toán và gán địa chỉ IPv4 theo CIDR"
+module: 1
+competencies:
+  - net.1.ipv4-cidr
+kind: guided
+level: 1
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Tính được địa chỉ mạng, dải host hợp lệ và địa chỉ broadcast từ ký hiệu CIDR /26"
+  - "Gán đúng địa chỉ IPv4 và prefix length cho các host trên hai subnet khác nhau dùng chung switch lớp 2"
+  - "Quan sát và hiểu vì sao hai subnet khác nhau không tự thông nhau khi chưa có router"
+topology:
+  nodes:
+    - pc1
+    - pc2
+    - pc3
+    - pc4
+  links:
+    - bridge: br0
+      members:
+        - "pc1:eth0"
+        - "pc2:eth0"
+        - "pc3:eth0"
+        - "pc4:eth0"
+  addresses:
+    "pc1:eth0":
+      - "10.10.10.10/26"
+    "pc3:eth0":
+      - "10.10.10.70/26"
+checks:
+  - id: pc2-addr
+    description: "pc2 có địa chỉ host hợp lệ (khác .10) thuộc subnet 10.10.10.0/26 trên eth0"
+    failMessage: "pc2 chưa có địa chỉ host hợp lệ thuộc subnet 10.10.10.0/26 (khác 10.10.10.10) trên eth0."
+    type: exec-output
+    node: pc2
+    argv:
+      - ip
+      - "-4"
+      - -o
+      - addr
+      - show
+      - dev
+      - eth0
+    regex: "^\\d+:\\s+eth0\\s+inet 10\\.10\\.10\\.([1-9]|1[1-9]|[2-5][0-9]|6[0-2])/26\\b[^\\n]*$"
+    timeoutMs: 1000
+    retryMs: 0
+  - id: pc4-addr
+    description: "pc4 có địa chỉ host hợp lệ (khác .70) thuộc subnet 10.10.10.64/26 trên eth0"
+    failMessage: "pc4 chưa có địa chỉ host hợp lệ thuộc subnet 10.10.10.64/26 (khác 10.10.10.70) trên eth0."
+    type: exec-output
+    node: pc4
+    argv:
+      - ip
+      - "-4"
+      - -o
+      - addr
+      - show
+      - dev
+      - eth0
+    regex: "^\\d+:\\s+eth0\\s+inet 10\\.10\\.10\\.(6[5-9]|7[1-9]|[89][0-9]|1[01][0-9]|12[0-6])/26\\b[^\\n]*$"
+    timeoutMs: 1000
+    retryMs: 0
+  - id: ping-subnet-a
+    description: "pc2 ping được pc1 (10.10.10.10) trong cùng subnet 10.10.10.0/26"
+    failMessage: "pc2 chưa ping được tới pc1 (10.10.10.10)."
+    type: reachable
+    from: pc2
+    to: "10.10.10.10"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 1000
+  - id: ping-subnet-b
+    description: "pc4 ping được pc3 (10.10.10.70) trong cùng subnet 10.10.10.64/26"
+    failMessage: "pc4 chưa ping được tới pc3 (10.10.10.70)."
+    type: reachable
+    from: pc4
+    to: "10.10.10.70"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 1000
+hints:
+  - "Kiểm tra địa chỉ hiện có trên pc1 và pc3 bằng lệnh ip -4 addr show dev eth0 để thấy prefix /26."
+  - "Với /26 (subnet mask 255.255.255.192, block size 256 - 192 = 64), subnet của pc1 bắt đầu từ .0 (host .1-.62) và subnet của pc3 bắt đầu từ .64 (host .65-.126)."
+  - "Gán một IP trong 10.10.10.1-.62 (trừ .10) với /26 cho pc2 và một IP trong 10.10.10.65-.126 (trừ .70) với /26 cho pc4 bằng ip addr add <IP>/26 dev eth0."

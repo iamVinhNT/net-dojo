@@ -1,0 +1,18 @@
+steps:
+  - node: pc2
+    argv:
+      - ip
+      - addr
+      - add
+      - "10.10.10.20/26"
+      - dev
+      - eth0
+  - node: pc4
+    argv:
+      - ip
+      - addr
+      - add
+      - "10.10.10.80/26"
+      - dev
+      - eth0
+explanation: "Gán địa chỉ 10.10.10.20/26 cho pc2 (thuộc subnet 10.10.10.0/26 cùng pc1) và 10.10.10.80/26 cho pc4 (thuộc subnet 10.10.10.64/26 cùng pc3)."
