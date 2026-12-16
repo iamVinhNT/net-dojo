@@ -13,6 +13,7 @@ Status: design, PRD and architecture v4 approved; phase 3 skeleton (copied from 
 - Install: `npm ci` (Node.js 24). It also sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs gitleaks on staged changes; gitleaks must be installed.
 - Run: `npm run dev` (API 127.0.0.1:4100, web 127.0.0.1:5273). Build: `npm run build`.
 - Tests: `npm test` (unit, all workspaces), `npx vitest related --run <files>` (unit tests of some files), `npm run test:int` (after `npm run build`; runs the built API).
+  - Filter lab harness by module: `NET_DOJO_HARNESS_MODULE=1 npm run test:int -- labs`.
 - e2e: `npm run test:e2e` (Playwright, fake API, no Docker; builds shared and web first). Browser once per machine: `npx playwright install chromium-headless-shell`.
 - Typecheck and lint: `npm run typecheck`, `npm run lint`.
 - Verify by tier, exactly in this form (other forms do not count as receipts): `~/.agents/bin/verify-receipt run <tier> -- bash scripts/verify.sh <tier>`.

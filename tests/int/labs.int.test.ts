@@ -10,6 +10,15 @@ import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/in
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
 import { sandboxImage, skipDocker } from './helpers/sandbox.js';
 
+function resolveHarnessModule(): number | undefined {
+  const raw = process.env.NET_DOJO_HARNESS_MODULE;
+  if (raw === undefined) return undefined;
+  if (!/^(0|[1-9]|1[0-2])$/.test(raw)) {
+    throw new Error(`Invalid NET_DOJO_HARNESS_MODULE="${raw}": expected an integer 0-12`);
+  }
+  return Number(raw);
+}
+
 function collectHarnessLabs(): LoadedLab[] {
   const root = findRepoRoot();
   const labsDir = path.join(root, 'labs');
@@ -21,7 +30,15 @@ function collectHarnessLabs(): LoadedLab[] {
   if (fs.existsSync(fixturesDir)) {
     labs.push(...loadAllLabs(fixturesDir));
   }
-  return labs;
+  const filterModule = resolveHarnessModule();
+  if (filterModule === undefined) {
+    return labs;
+  }
+  const filtered = labs.filter((lab) => lab.module === filterModule);
+  if (filtered.length === 0) {
+    throw new Error(`NET_DOJO_HARNESS_MODULE=${filterModule} matched 0 labs`);
+  }
+  return filtered;
 }
 
 function resolveWaitMs(): number {
@@ -82,8 +99,14 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
           },
         });
 
+        const startBegin = performance.now();
         const startRes = await runtime.startLab(lab.id);
+        const startMs = Math.round(performance.now() - startBegin);
+        console.log(`[harness] ${lab.id} startLab: ${startMs} ms`);
         expect(startRes.attempt.started).toBe(true);
+        if (lab.env === 'sandbox') {
+          expect(startMs).toBeLessThan(10_000);
+        }
 
         // Initial check must fail (for kind: incident, proves the fault reproduces at start)
         const initialCheck = await runtime.checkLab(lab.id);
