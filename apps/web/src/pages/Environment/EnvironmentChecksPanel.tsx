@@ -134,7 +134,9 @@ export const EnvironmentChecksPanel: React.FC<EnvironmentChecksPanelProps> = ({
                     <CheckCircle2 className={cn('size-4 shrink-0', tone('statusSuccessIcon'))} aria-hidden="true" />
                     <span>
                       {passed.length === data.checks.length
-                        ? `All ${passed.length} checks passed`
+                        ? passed.length === 1
+                          ? '1 check passed'
+                          : `All ${passed.length} checks passed`
                         : `${passed.length} ${passed.length === 1 ? 'check' : 'checks'} passed`}
                     </span>
                   </span>

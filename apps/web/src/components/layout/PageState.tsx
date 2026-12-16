@@ -117,8 +117,9 @@ export const PageState: React.FC<PageStateProps> = (props) => {
           </div>
 
           {showDetail && (
-            <div className="mt-2 rounded-md border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
+            <div className="mt-2 rounded-md border border-border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
               code: {info.code} · status: {info.status || 'network'}
+              {info.detail ? ` · ${info.detail}` : ''}
             </div>
           )}
         </div>

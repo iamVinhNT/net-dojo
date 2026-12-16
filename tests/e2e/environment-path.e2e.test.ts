@@ -66,6 +66,7 @@ async function setupMockApi(page: Page, options?: { deleteBusyOnce?: boolean }) 
   let deleteCalls = 0;
   let busyRemaining = options?.deleteBusyOnce ? 1 : 0;
 
+  await page.route('**/api/**', (route) => route.abort());
   await page.route('**/api/preflight', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(samplePreflight) })
   );
@@ -110,6 +111,22 @@ async function setupMockApi(page: Page, options?: { deleteBusyOnce?: boolean }) 
   return { getDeleteCalls: () => deleteCalls };
 }
 
+async function tabToElement(page: Page, locator: ReturnType<Page['locator']>, maxTabs = 20): Promise<void> {
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute('tabindex');
+  });
+  for (let i = 0; i < maxTabs; i++) {
+    await page.keyboard.press('Tab');
+    if (await locator.evaluate((el) => el === document.activeElement)) {
+      return;
+    }
+  }
+  throw new Error('Could not reach target element by Tab');
+}
+
 test('keyboard navigation from shell to Environment to Path and Delete sandbox flow (A2)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedTheme(page, 'light');
@@ -117,24 +134,22 @@ test('keyboard navigation from shell to Environment to Path and Delete sandbox f
 
   await page.goto('/');
   await expect(page).toHaveURL(/\/path$/);
+  await expect(page).toHaveTitle('Learning Path · Net Dojo');
   await expect(page.getByTestId('next-lab-card')).toContainText('Next lab: Chia subnet IPv4');
   await expect(page.getByTestId('path-module-0-count')).toHaveText('1 of 1 lab passed');
   await expect(page.getByTestId('path-module-1-count')).toHaveText('0 of 2 labs passed');
   await expect(page.getByTestId('path-module-2-count')).toHaveText('Labs coming in a later release');
 
-  // Navigate to Environment via keyboard only (Tab to Environment link and press Enter)
   const sidebar = page.getByRole('complementary', { name: 'Sidebar navigation' });
   const envLink = sidebar.getByRole('link', { name: 'Environment' });
-  for (let i = 0; i < 10; i++) {
-    await page.keyboard.press('Tab');
-    if (await envLink.evaluate((el) => el === document.activeElement)) break;
-  }
+  await tabToElement(page, envLink);
   await expect(envLink).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/environment$/);
+  await expect(page).toHaveTitle('Environment · Net Dojo');
   await expect(page.getByTestId('sandbox-card')).toBeVisible();
 
-  // Delete sandbox: Cancel does nothing
+  // Escape closes dialog without calling DELETE
   await page.getByTestId('delete-sandbox-button').click();
   const dialog = page.getByTestId('delete-sandbox-dialog');
   await expect(dialog).toBeVisible();
@@ -155,11 +170,99 @@ test('keyboard navigation from shell to Environment to Path and Delete sandbox f
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('Sandbox not created')).toBeVisible();
 
-  // Navigate back to Path via keyboard
+  // Return to Path via Tab + Enter (no .focus())
   const pathLink = sidebar.getByRole('link', { name: 'Path' });
-  await pathLink.focus();
+  await tabToElement(page, pathLink);
+  await expect(pathLink).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/path$/);
+  await expect(page).toHaveTitle('Learning Path · Net Dojo');
+});
+
+test('clicking Cancel in Delete sandbox dialog makes no DELETE call', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedTheme(page, 'light');
+  const api = await setupMockApi(page);
+
+  await page.goto('/environment');
+  await expect(page.getByTestId('sandbox-card')).toBeVisible();
+
+  await page.getByTestId('delete-sandbox-button').click();
+  const dialog = page.getByTestId('delete-sandbox-dialog');
+  await expect(dialog).toBeVisible();
+  await page.getByTestId('confirm-dialog-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  expect(api.getDeleteCalls()).toBe(0);
+  await expect(page.getByTestId('sandbox-card')).toBeVisible();
+});
+
+test('Environment and Path show actionable page-level error states and recover on Retry (AC29)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedTheme(page, 'light');
+
+  let failEnv = true;
+  let failPath = true;
+
+  await page.route('**/api/**', (route) => route.abort());
+  await page.route('**/api/preflight', (route) =>
+    failEnv
+      ? route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'Preflight exploded' } }),
+        })
+      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(samplePreflight) })
+  );
+  await page.route('**/api/env', (route) =>
+    failEnv
+      ? route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'DOCKER_UNAVAILABLE', message: 'Docker down' } }),
+        })
+      : route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            sandbox: { state: 'running', imageTag: 'net-dojo-sandbox:0.1.0', startedAt: '2026-12-16T08:00:00.000Z' },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'absent', imageTag: null, startedAt: null },
+          }),
+        })
+  );
+  await page.route('**/api/labs', (route) =>
+    failPath
+      ? route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'LAB_CATALOG_INVALID', message: 'Bad YAML' } }),
+        })
+      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sampleLabs) })
+  );
+  await page.route('**/api/progress', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sampleProgress) })
+  );
+
+  // Environment error state + Retry recovery
+  await page.goto('/environment');
+  await expect(page.getByText('Could not run environment checks')).toBeVisible();
+  await expect(page.getByText('Could not load sandbox status')).toBeVisible();
+  await expect(page.getByText('Docker is not reachable or not running.')).toBeVisible();
+
+  failEnv = false;
+  const envRetries = page.getByRole('button', { name: 'Retry' });
+  await envRetries.nth(0).click();
+  await envRetries.nth(1).click();
+  await expect(page.getByTestId('sandbox-card')).toBeVisible();
+
+  // Path error state + Retry recovery
+  await page.goto('/path');
+  await expect(page.getByText('Could not load your learning path')).toBeVisible();
+  await expect(page.getByText('One or more lab files failed validation when the API started.')).toBeVisible();
+
+  failPath = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByTestId('next-lab-card')).toBeVisible();
 });
 
 for (const v of WALK_VARIANTS) {

@@ -62,15 +62,15 @@ const BrandLink: React.FC<{ markOnly?: boolean }> = ({ markOnly = false }) => (
   </NavLink>
 );
 
-type SandboxBadgeState = { text: string; dot: LabColorName };
+type SandboxBadgeState = { text: string; cue: string; dot: LabColorName };
 
 const SANDBOX_STATES: Record<EnvState['state'], SandboxBadgeState> = {
-  running: { text: 'Running', dot: 'envDotReady' },
-  stopped: { text: 'Stopped', dot: 'envDotIdle' },
-  absent: { text: 'Not created', dot: 'envDotIdle' },
+  running: { text: 'Running', cue: 'R', dot: 'envDotReady' },
+  stopped: { text: 'Stopped', cue: 'S', dot: 'envDotIdle' },
+  absent: { text: 'Not created', cue: '—', dot: 'envDotIdle' },
 };
-const SANDBOX_FAILED: SandboxBadgeState = { text: 'Failed', dot: 'envDotFailed' };
-const SANDBOX_CHECKING: SandboxBadgeState = { text: 'Checking', dot: 'envDotIdle' };
+const SANDBOX_FAILED: SandboxBadgeState = { text: 'Failed', cue: '!', dot: 'envDotFailed' };
+const SANDBOX_CHECKING: SandboxBadgeState = { text: 'Checking', cue: '…', dot: 'envDotIdle' };
 
 const STALE_AFTER_MS = 30_000;
 
@@ -115,8 +115,12 @@ const SandboxStateLink: React.FC<{
               tone(state.dot)
             )}
           />
-          {!compact && (
-            <span className="truncate font-medium">
+          {compact ? (
+            <span aria-hidden="true" className="font-mono text-xs font-medium text-muted-foreground">
+              {state.cue}
+            </span>
+          ) : (
+            <span className="min-w-0 font-medium leading-tight">
               Sandbox <span className="text-muted-foreground font-normal">· {state.text}</span>
             </span>
           )}
@@ -234,8 +238,8 @@ const AppShellLayout: React.FC<AppShellProps> = ({ children }) => {
       </a>
 
       {/* Sticky 48px top bar below 1024 px */}
-      <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-border bg-card px-2 lg:hidden">
-        <div className="flex shrink-0 items-center gap-1">
+      <header className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-2 lg:hidden">
+        <div className="flex min-w-0 shrink-0 items-center gap-1">
           <Button
             ref={menuButtonRef}
             variant="ghost"

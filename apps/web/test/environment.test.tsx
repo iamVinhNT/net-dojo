@@ -94,6 +94,7 @@ describe('EnvironmentPage', () => {
     renderEnvironment();
     expect(await screen.findByText('Could not run environment checks')).toBeInTheDocument();
     expect(await screen.findByText('Could not load sandbox status')).toBeInTheDocument();
+    expect(screen.getByText('The request failed.')).toBeInTheDocument();
     expect(screen.getByText('The Net Dojo API is not answering.')).toBeInTheDocument();
     expect(screen.getByText('Start it with `npm run dev`, then retry.')).toBeInTheDocument();
 

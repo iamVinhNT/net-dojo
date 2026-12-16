@@ -2,9 +2,21 @@ import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell.js';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary.js';
-import { EnvironmentPage } from '@/pages/Environment/index.js';
+import { Skeleton } from '@/components/ui/skeleton.js';
 import { PathPage } from '@/pages/Path/index.js';
 import { LabDetailPlaceholderPage, LabsPlaceholderPage } from '@/pages/PlaceholderPage.js';
+
+const EnvironmentPage = React.lazy(() =>
+  import('@/pages/Environment/index.js').then((m) => ({ default: m.EnvironmentPage }))
+);
+
+const RouteFallback: React.FC<{ label: string }> = ({ label }) => (
+  <div className="space-y-4 p-4 sm:py-6" role="status" aria-busy="true" aria-label={label}>
+    <span className="sr-only">{label}</span>
+    <Skeleton className="h-8 w-40 motion-reduce:animate-none" />
+    <Skeleton className="h-48 w-full motion-reduce:animate-none" />
+  </div>
+);
 
 export interface RouteMeta {
   path: string;
@@ -18,7 +30,9 @@ export const routesConfig: RouteMeta[] = [
     label: 'Environment',
     element: (
       <RouteErrorBoundary key="/environment">
-        <EnvironmentPage />
+        <React.Suspense fallback={<RouteFallback label="Loading environment" />}>
+          <EnvironmentPage />
+        </React.Suspense>
       </RouteErrorBoundary>
     ),
   },

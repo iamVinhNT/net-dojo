@@ -6,6 +6,7 @@ export interface DescribedError {
   nextStep: string;
   code: string;
   status: number;
+  detail?: string;
 }
 
 /**
@@ -61,20 +62,22 @@ export function describeApiError(error: unknown): DescribedError {
         };
       default:
         return {
-          cause: error.message || 'The request failed.',
+          cause: 'The request failed.',
           nextStep: 'Retry the action, or check the API terminal output for details.',
           code: error.code,
           status: error.status,
+          detail: error.message || undefined,
         };
     }
   }
 
   if (error instanceof Error) {
     return {
-      cause: error.message,
+      cause: 'An unexpected error occurred.',
       nextStep: 'Retry the action, or reload the page.',
       code: 'UNKNOWN_ERROR',
       status: 0,
+      detail: error.message || undefined,
     };
   }
 

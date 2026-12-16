@@ -34,6 +34,7 @@ const ENV_STATES = [
 ];
 
 async function mockApi(page: Page, envReply: { status: number; body: unknown }): Promise<void> {
+  await page.route('**/api/**', (route) => route.abort());
   await page.route('**/api/env', (route) =>
     route.fulfill({ status: envReply.status, contentType: 'application/json', body: JSON.stringify(envReply.body) })
   );

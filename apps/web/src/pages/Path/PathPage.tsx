@@ -203,10 +203,10 @@ export const PathPage: React.FC = () => {
                 variant="empty"
                 icon={<FlaskConical className="size-5" aria-hidden="true" />}
                 title="No labs available yet"
-                message="The lab catalog is empty. Labs for modules 0–12 will appear here once installed."
+                message="No labs were returned by the API. Labs ship with the app; run `npm run labs:validate` or check the API log, then retry."
                 action={
-                  <Button asChild variant="outline" size="sm">
-                    <NavLink to="/environment">Check Environment</NavLink>
+                  <Button type="button" variant="outline" size="sm" onClick={retry}>
+                    Retry
                   </Button>
                 }
               />

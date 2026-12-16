@@ -98,6 +98,9 @@ describe('PathPage', () => {
 
     renderPath();
     expect(await screen.findByText('No labs available yet')).toBeInTheDocument();
+    expect(
+      screen.getByText('No labs were returned by the API. Labs ship with the app; run `npm run labs:validate` or check the API log, then retry.')
+    ).toBeInTheDocument();
     for (let i = 0; i <= 12; i++) {
       expect(screen.getByTestId(`path-module-${i}`)).toBeInTheDocument();
       expect(screen.getByTestId(`path-module-${i}-count`)).toHaveTextContent('Labs coming in a later release');
