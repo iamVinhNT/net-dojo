@@ -18,13 +18,16 @@ const sampleLabs = [
   },
 ];
 
-function makeDetail(opts: {
-  started: boolean;
-  hintLevel: number;
-  solutionShown: boolean;
-  passed: boolean;
-  lastResult?: Array<{ id: string; passed: boolean; weight: number; message: string; error?: boolean }>;
-}) {
+function makeDetail(
+  opts: {
+    started: boolean;
+    hintLevel: number;
+    solutionShown: boolean;
+    passed: boolean;
+    lastResult?: Array<{ id: string; passed: boolean; weight: number; message: string; error?: boolean }>;
+  },
+  nodes: string[] = ['client', 'server']
+) {
   return {
     id: 'm2-ns-veth',
     title: 'Tạo namespace và veth',
@@ -38,7 +41,7 @@ function makeDetail(opts: {
     objectives: ['Tạo cặp veth nối hai namespace'],
     lesson: '## Thực hành\n\nDùng `ip link add` để nối `client` và `server`.',
     sysAdmin: true,
-    nodes: ['client', 'server'],
+    nodes,
     checks: [
       { id: 'c-link', description: 'Interface eth0 is up', weight: 1 },
       { id: 'c-ping', description: 'Client reaches server', weight: 1 },
@@ -78,9 +81,13 @@ function makeTopology(serverUp: boolean, readAt: string) {
   };
 }
 
-async function setupLabMocks(page: Page) {
+async function setupLabMocks(
+  page: Page,
+  options?: { initialStarted?: boolean; nodes?: string[] }
+) {
+  const nodes = options?.nodes ?? ['client', 'server'];
   let attempt = {
-    started: false,
+    started: options?.initialStarted ?? false,
     hintLevel: 0,
     solutionShown: false,
     passed: false,
@@ -92,6 +99,8 @@ async function setupLabMocks(page: Page) {
   let resetCalls = 0;
   let topoRefreshCount = 0;
   let sessionSeq = 0;
+  const deletedSessionIds: string[] = [];
+  const wsConnections: Array<{ url: string; firstFrame: unknown }> = [];
   const activeSockets: Array<{ close: (opts?: { code?: number; reason?: string }) => void }> = [];
 
   await page.route('**/api/**', (route) => route.abort());
@@ -113,9 +122,12 @@ async function setupLabMocks(page: Page) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, labs: {} }) })
   );
   await page.route('**/api/labs/m2-ns-veth', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeDetail(attempt)) })
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeDetail(attempt, nodes)) })
   );
   await page.route('**/api/labs/m2-ns-veth/start', (route) => {
+    for (const s of activeSockets.splice(0)) {
+      s.close({ code: 1001, reason: 'lab started' });
+    }
     attempt = { ...attempt, started: true };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ attempt }) });
   });
@@ -157,6 +169,10 @@ async function setupLabMocks(page: Page) {
   });
   await page.route('**/api/labs/m2-ns-veth/reset', (route) => {
     resetCalls += 1;
+    // Close active WS with 1001 BEFORE responding (B1 repro)
+    for (const s of activeSockets.splice(0)) {
+      s.close({ code: 1001, reason: 'lab reset' });
+    }
     attempt = { ...attempt, started: true, lastResult: undefined };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ attempt }) });
   });
@@ -190,27 +206,41 @@ async function setupLabMocks(page: Page) {
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
   });
-  await page.route('**/api/terminal/sessions/*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
-  );
+  await page.route('**/api/terminal/sessions/*', (route) => {
+    if (route.request().method() === 'DELETE') {
+      deletedSessionIds.push(route.request().url().split('/').pop()!);
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
   await page.routeWebSocket(/\/api\/terminal\/sessions\/[0-9a-f]{12}\/ws/, (ws) => {
+    const record: { url: string; firstFrame: unknown } = { url: ws.url(), firstFrame: null };
+    wsConnections.push(record);
     activeSockets.push(ws);
-    ws.onMessage(() => {
+    ws.onMessage((msg) => {
+      if (record.firstFrame === null && typeof msg === 'string') {
+        try {
+          record.firstFrame = JSON.parse(msg);
+        } catch {
+          record.firstFrame = msg;
+        }
+      }
       ws.send('0node$ ');
     });
   });
 
   return {
     getResetCalls: () => resetCalls,
+    getDeletedSessionIds: () => deletedSessionIds,
+    getWsConnections: () => wsConnections,
     closeAllWithReset: () => {
-      for (const s of activeSockets) {
+      for (const s of activeSockets.splice(0)) {
         s.close({ code: 1001, reason: 'sandbox reset' });
       }
     },
   };
 }
 
-test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset, Terminal, Topology (A2)', async ({ page }) => {
+test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset reopens shell, Terminal, Topology (A2, B1, B6, B7, F5)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await seedTheme(page, 'light');
   const mock = await setupLabMocks(page);
@@ -223,14 +253,23 @@ test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset, Termina
   await expect(page.getByTestId('lab-sysadmin-note')).toBeVisible();
   await expect(page.getByTestId('terminal-not-started')).toBeVisible();
 
-  // Start lab
+  // Start lab -> opens client session 000000000001 and sends first frame {columns, rows}
   await page.getByTestId('lab-start-button').click();
   await expect(page.getByTestId('node-terminal-panel')).toBeVisible();
   await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
+  await expect.poll(() => mock.getWsConnections()[0]?.firstFrame).toMatchObject({
+    columns: expect.any(Number),
+    rows: expect.any(Number),
+  });
+  expect(mock.getWsConnections()[0]?.url).toContain('/api/terminal/sessions/000000000001/ws');
 
-  // Switch node to server
-  await page.getByTestId('terminal-node-server').click();
+  // Switch node to server: assert checked state & new WS session 000000000002
+  const serverTab = page.getByTestId('terminal-node-server');
+  await serverTab.click();
+  await expect(serverTab).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
+  await expect.poll(() => mock.getWsConnections().length).toBe(2);
+  expect(mock.getWsConnections()[1]?.url).toContain('/api/terminal/sessions/000000000002/ws');
 
   // Keyboard exit: Shift+Tab from xterm moves focus to Leave terminal button
   await page.locator('.xterm-helper-textarea').focus();
@@ -245,28 +284,36 @@ test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset, Termina
   await page.getByTestId('terminal-reopen-button').click();
   await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
 
-  // Topology tab: down link dashed + word, missing address warning, Refresh updates state
+  // Topology tab: down link dashed (stroke-dasharray) + visible "down", missing address warning, Refresh updates state
   await page.getByTestId('tab-topology').click();
   await expect(page.getByTestId('topology-svg')).toBeVisible();
-  await expect(page.getByTestId('topology-link-veth-0')).toHaveAttribute('data-down', 'true');
+  const vethGroup = page.getByTestId('topology-link-veth-0');
+  await expect(vethGroup).toHaveAttribute('data-down', 'true');
+  await expect(vethGroup.locator('line')).toHaveAttribute('stroke-dasharray', '6 4');
+  await expect(vethGroup).toContainText('down');
   await expect(page.getByTestId('topology-interfaces-table')).toContainText('expected 10.10.1.20/24, not set');
 
   await page.getByTestId('topology-refresh-button').click();
-  await expect(page.getByTestId('topology-link-veth-0')).toHaveAttribute('data-down', 'false');
+  await expect(vethGroup).toHaveAttribute('data-down', 'false');
 
-  // Check fail, then Check pass
+  // Check fail -> live status & results focused -> Check pass
   await page.getByTestId('lab-check-button').click();
+  await expect(page.getByTestId('lab-check-live-status')).toHaveText('1 of 2 checks passed');
   await expect(page.getByTestId('check-results-summary')).toHaveText('1 of 2 checks passed');
   await expect(page.getByTestId('check-result-c-ping')).toContainText('Packet loss 100%');
+  await expect(page.locator('#check-results-heading')).toBeFocused();
 
   await page.getByTestId('lab-check-button').click();
-  await expect(page.getByTestId('check-results-summary')).toHaveText('2 of 2 checks passed');
+  await expect(page.getByTestId('lab-check-live-status')).toHaveText('All checks passed');
 
-  // Hints 1 -> 2 -> 3
+  // Hints 1 -> 2 -> 3 (button names NEXT hint)
+  await expect(page.getByTestId('lab-hint-button')).toHaveText('Hint 1 of 3');
   await page.getByTestId('lab-hint-button').click();
   await expect(page.getByTestId('lab-hint-1')).toContainText('Hint text for level 1');
+  await expect(page.getByTestId('lab-hint-button')).toHaveText('Hint 2 of 3');
   await page.getByTestId('lab-hint-button').click();
   await expect(page.getByTestId('lab-hint-2')).toContainText('Hint text for level 2');
+  await expect(page.getByTestId('lab-hint-button')).toHaveText('Hint 3 of 3');
   await page.getByTestId('lab-hint-button').click();
   await expect(page.getByTestId('lab-hint-3')).toContainText('Hint text for level 3');
   await expect(page.getByTestId('lab-hint-button')).toBeDisabled();
@@ -277,25 +324,47 @@ test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset, Termina
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('lab-solution-section')).toContainText('ip link set eth0 up');
 
-  // Reset confirm: Cancel does nothing, Confirm calls reset
+  // Reset confirm: Cancel returns focus to Reset button and does nothing; Confirm closes WS with 1001 and terminal reopens!
   await page.getByTestId('lab-reset-button').click();
   const resetDialog = page.getByTestId('lab-reset-dialog');
   await expect(resetDialog).toContainText('net-dojo-sandbox');
   await page.getByTestId('confirm-dialog-cancel').click();
   await expect(resetDialog).toHaveCount(0);
+  await expect(page.getByTestId('lab-reset-button')).toBeFocused();
   expect(mock.getResetCalls()).toBe(0);
 
   await page.getByTestId('lab-reset-button').click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(resetDialog).toHaveCount(0);
   expect(mock.getResetCalls()).toBe(1);
+
+  // B1: terminal must automatically reopen after Reset!
+  await page.getByTestId('tab-terminal').click();
+  await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
+});
+
+test('5th node evicts oldest idle session via DELETE (F5)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await seedTheme(page, 'light');
+  const mock = await setupLabMocks(page, { initialStarted: true, nodes: ['n1', 'n2', 'n3', 'n4', 'n5'] });
+
+  await page.goto('/labs/m2-ns-veth');
+  await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
+
+  for (const node of ['n2', 'n3', 'n4', 'n5']) {
+    await page.getByTestId(`terminal-node-${node}`).click();
+    await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
+  }
+
+  await expect(page.getByTestId('terminal-evicted-notice')).toContainText('n1');
+  expect(mock.getDeletedSessionIds()).toContain('000000000001');
 });
 
 for (const v of WALK_VARIANTS) {
-  test(`Labs and LabDetail focus walk and no horizontal scroll (${v.name}) (A3)`, async ({ page }) => {
+  test(`Labs and started LabDetail (Terminal + Topology) focus walk and no horizontal scroll (${v.name}) (A3, F5)`, async ({ page }) => {
     await page.setViewportSize({ width: v.width, height: v.height });
     await seedTheme(page, v.theme);
-    await setupLabMocks(page);
+    await setupLabMocks(page, { initialStarted: true });
 
     await page.goto('/labs');
     await expect(page.getByTestId('lab-card-m2-ns-veth')).toBeVisible();
@@ -304,11 +373,19 @@ for (const v of WALK_VARIANTS) {
     ).toBeLessThanOrEqual(1);
     expectFocusVisible(await walkFocus(page, { forcedColors: v.forcedColors, max: 80 }), 4);
 
+    // Started lab page: Terminal tab
     await page.goto('/labs/m2-ns-veth');
-    await expect(page.getByTestId('lab-detail-page')).toBeVisible();
+    await expect(page.getByTestId('terminal-connection-badge')).toHaveText('Connected');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     ).toBeLessThanOrEqual(1);
-    expectFocusVisible(await walkFocus(page, { forcedColors: v.forcedColors, max: 80 }), 5);
+    expectFocusVisible(await walkFocus(page, { forcedColors: v.forcedColors, max: 80 }), 6);
+
+    // Started lab page: Topology tab
+    await page.getByTestId('tab-topology').click();
+    await expect(page.getByTestId('topology-svg')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    ).toBeLessThanOrEqual(1);
   });
 }

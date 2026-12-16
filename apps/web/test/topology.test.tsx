@@ -78,6 +78,9 @@ describe('TopologyPanel', () => {
     const svg = await screen.findByTestId('topology-svg');
     expect(svg).toHaveAttribute('role', 'img');
     expect(svg).toHaveAttribute('aria-label', '2 nodes, 1 link; details in the tables below.');
+    // B5: SVG must render at >= 1x scale (minWidth matches viewBox width) so mono text is >= 12px
+    expect(svg.style.minWidth).toMatch(/^\d+px$/);
+    expect(parseInt(svg.style.minWidth, 10)).toBeGreaterThanOrEqual(500);
     expect(screen.getByTestId('topology-link-veth-0')).toHaveAttribute('data-down', 'true');
     expect(screen.getByTestId('topology-interfaces-table')).toHaveTextContent('expected 10.10.1.20/24, not set');
     expect(screen.getByTestId('topology-routes-table')).toHaveTextContent('10.10.1.1');

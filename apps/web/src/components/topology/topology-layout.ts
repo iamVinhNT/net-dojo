@@ -54,7 +54,7 @@ export interface TopologyLayout {
   links: PositionedLink[];
 }
 
-const NODE_WIDTH = 210;
+const NODE_WIDTH = 260;
 const COL_GAP = 100;
 const ROW_GAP = 32;
 const PAD_X = 24;

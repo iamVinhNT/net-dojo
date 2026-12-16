@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button.js';
 import { IconButton } from '@/components/ui/icon-button.js';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group.js';
 import { tone } from '@/components/lab/tokens.js';
-import { createTerminalSession, deleteTerminalSession } from '@/lib/api.js';
+import { createTerminalSession, deleteTerminalSession, getTerminalSessions } from '@/lib/api.js';
 import { cn } from '@/lib/utils.js';
 import { TerminalView } from './TerminalView.js';
 import type { TerminalClosedInfo, TerminalConnectionState } from './types.js';
@@ -34,6 +34,19 @@ const CONNECTION_LABELS: Record<TerminalConnectionState['kind'], { label: string
   error: { label: 'Error', className: tone('badgeAssisted') },
 };
 
+function describeDisconnect(code: number): string {
+  switch (code) {
+    case 1006:
+      return 'Connection lost unexpectedly (code 1006). Click Reconnect to reattach.';
+    case 1011:
+      return 'The shell process exited or failed (code 1011). Click Reconnect to start a fresh shell.';
+    case 1008:
+      return 'Connection rejected by terminal policy (code 1008). Click Reconnect to try again.';
+    default:
+      return `Terminal disconnected (code ${code}). Click Reconnect to reattach.`;
+  }
+}
+
 export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   nodes,
   started,
@@ -50,11 +63,45 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   const [connectionKey, setConnectionKey] = useState(0);
   const [resetNotice, setResetNotice] = useState(false);
   const [evictedNotice, setEvictedNotice] = useState<string | null>(null);
+  const [cleanedLeftovers, setCleanedLeftovers] = useState(false);
 
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const activeNodeRef = useRef(activeNode);
   activeNodeRef.current = activeNode;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const owned = Object.values(sessionsRef.current);
+      sessionsRef.current = {};
+      for (const entry of owned) {
+        void deleteTerminalSession(entry.session.id).catch(() => undefined);
+      }
+    };
+  }, []);
+
+  // Clean up any leftover sandbox sessions from a previous crash/reload on mount
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const existing = await getTerminalSessions();
+        const ownedIds = new Set(Object.values(sessionsRef.current).map((e) => e.session.id));
+        const leftovers = existing.filter((s) => s.env === 'sandbox' && !ownedIds.has(s.id));
+        await Promise.all(leftovers.map((s) => deleteTerminalSession(s.id).catch(() => undefined)));
+      } catch {
+        // Best-effort cleanup; session creation will surface any real API error.
+      } finally {
+        if (!cancelled) setCleanedLeftovers(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Keep activeNode valid if lab nodes change
   useEffect(() => {
@@ -65,6 +112,7 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
 
   // Clear local session map on lab Start/Reset or when lab is not started
   useEffect(() => {
+    sessionsRef.current = {};
     setSessions({});
     setOpenError(null);
     setResetNotice(false);
@@ -94,46 +142,60 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
         currentEntries.sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
         const [evictNode, evictEntry] = currentEntries[0]!;
         await deleteTerminalSession(evictEntry.session.id).catch(() => undefined);
-        setSessions((prev) => {
-          const next = { ...prev };
-          delete next[evictNode];
-          return next;
-        });
+        if (!mountedRef.current) return;
+        const nextMap = { ...sessionsRef.current };
+        delete nextMap[evictNode];
+        sessionsRef.current = nextMap;
+        setSessions(nextMap);
         setEvictedNotice(`Closed oldest idle session (${evictNode}) to stay within ${MAX_TERMINAL_SESSIONS} sessions.`);
       }
 
       const created = await createTerminalSession(node);
-      setSessions((prev) => ({
-        ...prev,
+      if (!mountedRef.current) {
+        void deleteTerminalSession(created.id).catch(() => undefined);
+        return;
+      }
+      const updated = {
+        ...sessionsRef.current,
         [node]: { session: created, lastUsedAt: Date.now() },
-      }));
+      };
+      sessionsRef.current = updated;
+      setSessions(updated);
       setConnectionKey((k) => k + 1);
     } catch (err) {
-      setOpenError(err);
+      if (mountedRef.current) setOpenError(err);
     } finally {
-      setOpeningNode((cur) => (cur === node ? null : cur));
+      if (mountedRef.current) {
+        setOpeningNode((cur) => (cur === node ? null : cur));
+      }
     }
   }, []);
 
-  // Automatically open session for activeNode when started
+  // Automatically open session for activeNode when started, after leftover cleanup, and on resetEpoch
   useEffect(() => {
-    if (!started || !activeNode) return;
-    if (!sessionsRef.current[activeNode] && openingNode !== activeNode && !openError) {
+    if (!started || !cleanedLeftovers || !activeNode) return;
+    if (!sessionsRef.current[activeNode] && openingNode !== activeNode && !openError && !resetNotice) {
       void openSessionForNode(activeNode);
     }
-  }, [started, activeNode, openingNode, openError, openSessionForNode]);
+  }, [started, cleanedLeftovers, activeNode, resetEpoch, openingNode, openError, resetNotice, openSessionForNode]);
 
   const handleClosed = useCallback((info: TerminalClosedInfo) => {
     if (info.kind === 'reset') {
+      // 1001 means the sandbox container was recreated/deleted, so ALL cached sessions are dead.
+      sessionsRef.current = {};
+      setSessions({});
       setResetNotice(true);
-      const node = activeNodeRef.current;
-      setSessions((prev) => {
-        const next = { ...prev };
-        delete next[node];
-        return next;
-      });
     }
   }, []);
+
+  const handleReconnect = useCallback(() => {
+    const active = sessionsRef.current[activeNode];
+    if (active && connectionState.kind === 'closed' && connectionState.code !== 1008 && connectionState.code !== 1011) {
+      setConnectionKey((k) => k + 1);
+      return;
+    }
+    void openSessionForNode(activeNode, true);
+  }, [activeNode, connectionState, openSessionForNode]);
 
   if (!started) {
     return (
@@ -233,39 +295,50 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
       )}
 
       {openingNode !== activeNode && !openError && activeSession && (
-        <TerminalView
-          key={`${activeSession.id}-${connectionKey}`}
-          sessionId={activeSession.id}
-          token={activeSession.token}
-          connectionKey={connectionKey}
-          onStateChange={setConnectionState}
-          onClosed={handleClosed}
-          onLeave={onLeave}
-          heightClassName={heightClassName}
-          toolbarLeading={
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-foreground">{activeNode}</span>
-              <Badge
-                variant="secondary"
-                data-testid="terminal-connection-badge"
-                className={cn('rounded-full px-2 py-0.5 text-xs font-medium', connBadge.className)}
-              >
-                {connBadge.label}
-              </Badge>
-            </div>
-          }
-          toolbarActions={
-            <IconButton
-              type="button"
-              variant="outline"
-              label="Reconnect"
-              data-testid="terminal-reconnect-button"
-              onClick={() => void openSessionForNode(activeNode, true)}
+        <>
+          {connectionState.kind === 'closed' && (
+            <div
+              role="status"
+              data-testid="terminal-disconnected-status"
+              className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
             >
-              <RotateCw aria-hidden="true" />
-            </IconButton>
-          }
-        />
+              {describeDisconnect(connectionState.code)}
+            </div>
+          )}
+          <TerminalView
+            key={`${activeSession.id}-${connectionKey}`}
+            sessionId={activeSession.id}
+            token={activeSession.token}
+            connectionKey={connectionKey}
+            onStateChange={setConnectionState}
+            onClosed={handleClosed}
+            onLeave={onLeave}
+            heightClassName={heightClassName}
+            toolbarLeading={
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs font-semibold text-foreground">{activeNode}</span>
+                <Badge
+                  variant="secondary"
+                  data-testid="terminal-connection-badge"
+                  className={cn('rounded-full px-2 py-0.5 text-xs font-medium', connBadge.className)}
+                >
+                  {connBadge.label}
+                </Badge>
+              </div>
+            }
+            toolbarActions={
+              <IconButton
+                type="button"
+                variant="outline"
+                label="Reconnect"
+                data-testid="terminal-reconnect-button"
+                onClick={handleReconnect}
+              >
+                <RotateCw aria-hidden="true" />
+              </IconButton>
+            }
+          />
+        </>
       )}
     </div>
   );

@@ -35,7 +35,6 @@ export interface TerminalViewProps {
   heightClassName?: string;
   toolbarLeading?: React.ReactNode;
   toolbarActions?: React.ReactNode;
-  banner?: React.ReactNode;
 }
 
 function prefersReducedMotion(): boolean {
@@ -62,7 +61,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   heightClassName = 'h-[min(60vh,34rem)] min-h-[16rem]',
   toolbarLeading,
   toolbarActions,
-  banner,
 }) => {
   const [tipsOpen, setTipsOpen] = useState(false);
   const theme = useUiStore((s) => s.theme);
@@ -266,7 +264,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           {hintText}
         </p>
       )}
-      {banner}
       <div
         role="group"
         aria-label="Terminal"

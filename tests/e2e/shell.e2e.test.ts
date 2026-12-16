@@ -83,7 +83,9 @@ for (const state of ENV_STATES) {
       await page.setViewportSize({ width, height: 800 });
       await seedTheme(page, 'light');
       await mockApi(page, state.reply);
+      const envResponse = page.waitForResponse((res) => res.url().includes('/api/env'));
       await page.goto('/path');
+      await envResponse;
       const bar = page.getByRole('banner');
       await expect(bar.getByRole('link', { name: `Sandbox · ${state.name}` })).toBeVisible({ timeout: 10_000 });
       expect(await overflowing(page, 'header')).toEqual([]);

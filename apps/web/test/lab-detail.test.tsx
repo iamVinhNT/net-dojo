@@ -82,6 +82,14 @@ describe('LabDetailPage', () => {
     renderLabDetail();
 
     expect(await screen.findByTestId('lab-sysadmin-note')).toBeInTheDocument();
+    // B4: toolbar is in-flow below 1024px (lg:sticky lg:top-0) and has solid bg-background (no /95)
+    const toolbar = screen.getByTestId('lab-toolbar');
+    expect(toolbar.className).toContain('lg:sticky');
+    expect(toolbar.className).not.toMatch(/(?:^|\s)sticky(?:\s|$)/);
+    expect(toolbar.className).not.toContain('bg-background/95');
+    // B6: always-mounted status region near toolbar
+    expect(screen.getByTestId('lab-check-live-status')).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('lab-check-live-status')).toHaveTextContent('1 check could not run');
     expect(screen.getByTestId('check-results-summary')).toHaveTextContent('1 of 3 checks passed');
     expect(screen.getByTestId('check-result-c-ping')).toHaveTextContent('Packet loss 100%');
     expect(screen.getByTestId('check-result-c-infra')).toHaveTextContent(

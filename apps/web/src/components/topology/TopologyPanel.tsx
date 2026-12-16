@@ -114,7 +114,8 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
           aria-label={ariaLabel}
           data-testid="topology-svg"
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          className="h-auto w-full min-w-[300px]"
+          style={{ minWidth: `${layout.width}px` }}
+          className="h-auto w-full"
         >
           {/* Links */}
           {layout.links.map((link, idx) => {
@@ -136,14 +137,14 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                     strokeWidth={2}
                     strokeDasharray={link.down ? '6 4' : undefined}
                   />
-                  <text x={lx1} y={ly1 - 6} textAnchor="middle" fill="var(--muted-foreground)" fontSize="11" className="font-mono">
+                  <text x={lx1} y={ly1 - 6} textAnchor="middle" fill="var(--muted-foreground)" fontSize="12" className="font-mono">
                     {link.fromIface}
                   </text>
-                  <text x={lx2} y={ly2 - 6} textAnchor="middle" fill="var(--muted-foreground)" fontSize="11" className="font-mono">
+                  <text x={lx2} y={ly2 - 6} textAnchor="middle" fill="var(--muted-foreground)" fontSize="12" className="font-mono">
                     {link.toIface}
                   </text>
                   {link.down && (
-                    <text x={mx} y={my + 14} textAnchor="middle" fill="var(--danger)" fontSize="11" fontWeight={600}>
+                    <text x={mx} y={my + 14} textAnchor="middle" fill="var(--danger)" fontSize="12" fontWeight={600}>
                       down
                     </text>
                   )}
@@ -170,7 +171,7 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                         y={(link.y + m.y) / 2 + 12}
                         textAnchor="middle"
                         fill="var(--danger)"
-                        fontSize="11"
+                        fontSize="12"
                         fontWeight={600}
                       >
                         down

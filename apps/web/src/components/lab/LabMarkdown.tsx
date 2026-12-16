@@ -9,8 +9,22 @@ export interface LabMarkdownProps {
   className?: string;
 }
 
+function isSameOriginOrRelativeUrl(src: string): boolean {
+  const trimmed = src.trim();
+  if (!trimmed || trimmed.startsWith('//')) return false;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1';
+      return new URL(trimmed).origin === origin;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Renders sanitized lesson Markdown (no raw HTML, no javascript: links, external links open with noopener).
+ * Renders sanitized lesson Markdown (no raw HTML, no javascript:/data: links, no remote images).
  * Code blocks wrap long lines so lessons never scroll sideways (DESIGN.md).
  */
 export const LabMarkdown: React.FC<LabMarkdownProps> = ({ content, className }) => (
@@ -27,7 +41,7 @@ export const LabMarkdown: React.FC<LabMarkdownProps> = ({ content, className }) 
         ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
         li: ({ children }) => <li className="leading-relaxed">{children}</li>,
         a: ({ href, children }) => {
-          const isExternal = Boolean(href && /^https?:\/\//i.test(href));
+          const isExternal = Boolean(href && (/^https?:\/\//i.test(href) || href.startsWith('//')));
           return (
             <a
               href={href}
@@ -38,6 +52,12 @@ export const LabMarkdown: React.FC<LabMarkdownProps> = ({ content, className }) 
               {children}
             </a>
           );
+        },
+        img: ({ src, alt, title }) => {
+          if (!src || !isSameOriginOrRelativeUrl(src)) {
+            return alt ? <span className="text-muted-foreground">{alt}</span> : null;
+          }
+          return <img src={src} alt={alt ?? ''} title={title} className="max-w-full rounded-md border border-border" />;
         },
         code: ({ className: codeClassName, children }) => {
           const isBlock = Boolean(codeClassName && codeClassName.startsWith('language-'));

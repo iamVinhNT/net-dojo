@@ -140,7 +140,7 @@ export const LabsPage: React.FC = () => {
                 aria-label="Filter by lab kind"
               >
                 {(['all', 'guided', 'drill', 'incident'] as const).map((k) => (
-                  <ToggleGroupItem key={k} value={k} variant="outline" size="sm" className="text-xs">
+                  <ToggleGroupItem key={k} value={k} variant="outline" size="sm" className="min-h-11 text-xs lg:min-h-0 lg:h-8">
                     {k === 'all' ? 'All' : KIND_LABELS[k]}
                   </ToggleGroupItem>
                 ))}
@@ -157,16 +157,16 @@ export const LabsPage: React.FC = () => {
                 }}
                 aria-label="Filter by lab status"
               >
-                <ToggleGroupItem value="all" variant="outline" size="sm" className="text-xs">
+                <ToggleGroupItem value="all" variant="outline" size="sm" className="min-h-11 text-xs lg:min-h-0 lg:h-8">
                   All
                 </ToggleGroupItem>
-                <ToggleGroupItem value="not-started" variant="outline" size="sm" className="text-xs">
+                <ToggleGroupItem value="not-started" variant="outline" size="sm" className="min-h-11 text-xs lg:min-h-0 lg:h-8">
                   Not started
                 </ToggleGroupItem>
-                <ToggleGroupItem value="in-progress" variant="outline" size="sm" className="text-xs">
+                <ToggleGroupItem value="in-progress" variant="outline" size="sm" className="min-h-11 text-xs lg:min-h-0 lg:h-8">
                   In progress
                 </ToggleGroupItem>
-                <ToggleGroupItem value="passed" variant="outline" size="sm" className="text-xs">
+                <ToggleGroupItem value="passed" variant="outline" size="sm" className="min-h-11 text-xs lg:min-h-0 lg:h-8">
                   Passed
                 </ToggleGroupItem>
               </ToggleGroup>

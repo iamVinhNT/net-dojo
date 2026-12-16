@@ -7,16 +7,37 @@ import { cn } from '@/lib/utils.js';
 export interface LabCheckResultListProps {
   checks: ReadonlyArray<{ id: string; description: string; weight: number }>;
   results: readonly CheckResult[];
+  headingRef?: React.RefObject<HTMLHeadingElement | null>;
 }
 
-export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({ checks, results }) => {
+export function formatCheckSummary(
+  checksCount: number,
+  results: readonly CheckResult[]
+): string {
+  const errCount = results.filter((r) => r.error).length;
+  const passedCount = results.filter((r) => r.passed && !r.error).length;
+  if (errCount > 0) {
+    return `${errCount} ${errCount === 1 ? 'check' : 'checks'} could not run`;
+  }
+  if (checksCount > 0 && passedCount === checksCount) {
+    return 'All checks passed';
+  }
+  return `${passedCount} of ${checksCount} checks passed`;
+}
+
+export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({ checks, results, headingRef }) => {
   const byId = new Map(results.map((r) => [r.id, r]));
   const passedCount = results.filter((r) => r.passed && !r.error).length;
 
   return (
     <section aria-labelledby="check-results-heading" className="space-y-2.5" data-testid="lab-check-results">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="check-results-heading" className="text-base font-semibold text-foreground">
+        <h2
+          id="check-results-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+        >
           Check results
         </h2>
         <span data-testid="check-results-summary" className="text-xs font-medium text-muted-foreground tabular-nums">
