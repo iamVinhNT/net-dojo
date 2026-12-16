@@ -1,0 +1,9 @@
+steps:
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - delete
+      - table
+      - inet
+      - edge
+explanation: "Trên đường đi qua router, liên kết eth1 có MTU 1400 byte nhưng chain output của bảng inet edge lại chặn toàn bộ gói ICMP destination-unreachable (bao gồm thông báo Fragmentation Needed / Code 4), gây ra hố đen Path MTU Discovery (PMTUD blackhole). Xoá bảng inet edge giúp router gửi lại thông báo ICMP đúng chuẩn để client tự hạ kích thước gói tin và truyền dữ liệu lớn thành công."

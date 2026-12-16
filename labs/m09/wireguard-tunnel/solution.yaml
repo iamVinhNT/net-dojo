@@ -1,0 +1,61 @@
+steps:
+  - node: peer-a
+    argv:
+      - /bin/bash
+      - -c
+      - umask 077 && wg genkey | tee /srv/lab/peer-a/priv | wg pubkey > /srv/lab/peer-a/pub
+  - node: peer-b
+    argv:
+      - /bin/bash
+      - -c
+      - umask 077 && wg genkey | tee /srv/lab/peer-b/priv | wg pubkey > /srv/lab/peer-b/pub
+  - node: peer-a
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        cat <<EOF > /srv/lab/peer-a/wg0.conf
+        [Interface]
+        PrivateKey = $(cat /srv/lab/peer-a/priv)
+        ListenPort = 51820
+
+        [Peer]
+        PublicKey = $(cat /srv/lab/peer-b/pub)
+        AllowedIPs = 10.90.0.2/32
+        Endpoint = 203.0.113.20:51820
+        PersistentKeepalive = 5
+        EOF
+  - node: peer-b
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        cat <<EOF > /srv/lab/peer-b/wg0.conf
+        [Interface]
+        PrivateKey = $(cat /srv/lab/peer-b/priv)
+        ListenPort = 51820
+
+        [Peer]
+        PublicKey = $(cat /srv/lab/peer-a/pub)
+        AllowedIPs = 10.90.0.1/32
+        Endpoint = 198.51.100.10:51820
+        EOF
+  - node: peer-a
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        ip link add wg0 type wireguard
+        ip addr add 10.90.0.1/24 dev wg0
+        cat /srv/lab/peer-a/wg0.conf | wg setconf wg0 /dev/stdin
+        ip link set wg0 up
+  - node: peer-b
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        ip link add wg0 type wireguard
+        ip addr add 10.90.0.2/24 dev wg0
+        cat /srv/lab/peer-b/wg0.conf | wg setconf wg0 /dev/stdin
+        ip link set wg0 up
+explanation: "Tạo cặp khóa trên peer-a và peer-b, cấu hình giao diện wg0 với địa chỉ đường hầm 10.90.0.1/24 và 10.90.0.2/24, nạp thông số [Interface] và [Peer] qua pipe /dev/stdin để tránh bị profile AppArmor của wg chặn đọc file trực tiếp, rồi bật giao diện và gửi gói ping để hoàn tất handshake."

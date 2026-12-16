@@ -1,0 +1,29 @@
+steps:
+  - node: client
+    argv:
+      - /usr/bin/ssh
+      - -f
+      - -N
+      - -F
+      - /srv/lab/client/ssh_config
+      - -L
+      - 127.0.0.1:18080:10.90.1.50:8080
+      - bastion
+  - node: client
+    argv:
+      - /usr/bin/ssh
+      - -f
+      - -N
+      - -F
+      - /srv/lab/client/ssh_config
+      - -R
+      - 127.0.0.1:19000:127.0.0.1:7000
+      - bastion
+  - node: client
+    argv:
+      - /usr/bin/ssh
+      - -F
+      - /srv/lab/client/ssh_config
+      - internal
+      - "true"
+explanation: "Mở hai phiên SSH chạy nền từ client tới bastion: -L 127.0.0.1:18080:10.90.1.50:8080 chuyển tiếp cổng cục bộ vào dịch vụ nội bộ, -R 127.0.0.1:19000:127.0.0.1:7000 đưa dịch vụ trên client ra cổng loopback của bastion, rồi chạy ssh -F /srv/lab/client/ssh_config internal true để đi qua ProxyJump bastion."

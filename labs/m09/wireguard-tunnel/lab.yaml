@@ -1,0 +1,92 @@
+id: wireguard-tunnel
+title: "Thiết lập đường hầm VPN peer-to-peer với WireGuard"
+module: 9
+competencies:
+  - net.9.wireguard
+kind: guided
+level: 3
+minutes: 20
+order: 1
+env: sandbox
+objectives:
+  - "Tạo cặp khóa mật mã (private key, public key) bằng wg genkey và wg pubkey"
+  - "Tạo giao diện wg0 bằng ip link và nạp cấu hình peer qua /dev/stdin với wg setconf"
+  - "Kiểm tra định tuyến qua đường hầm bằng ip -j route get và trạng thái handshake bằng wg show"
+topology:
+  nodes:
+    - peer-a
+    - router
+    - peer-b
+  links:
+    - a: "peer-a:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "peer-b:eth0"
+  addresses:
+    "peer-a:eth0":
+      - "198.51.100.10/24"
+    "router:eth0":
+      - "198.51.100.1/24"
+    "router:eth1":
+      - "203.0.113.1/24"
+    "peer-b:eth0":
+      - "203.0.113.20/24"
+  routes:
+    peer-a:
+      - to: default
+        via: "198.51.100.1"
+        dev: eth0
+    peer-b:
+      - to: default
+        via: "203.0.113.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+checks:
+  - id: route-wg0
+    description: "Lưu lượng tới 10.90.0.2 từ peer-a được định tuyến qua giao diện wg0"
+    failMessage: "Tuyến đường tới 10.90.0.2 trên peer-a chưa đi qua giao diện wg0"
+    type: exec-output
+    node: peer-a
+    argv:
+      - /usr/sbin/ip
+      - -j
+      - "-4"
+      - route
+      - get
+      - 10.90.0.2
+    regex: '"dev"\s*:\s*"wg0"'
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: reachable-wg0
+    description: "peer-a ping được IP đường hầm 10.90.0.2 của peer-b qua WireGuard"
+    failMessage: "peer-a chưa ping được 10.90.0.2 qua đường hầm WireGuard"
+    type: reachable
+    from: peer-a
+    to: 10.90.0.2
+    proto: icmp
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 5000
+  - id: wg-handshake
+    description: "WireGuard trên peer-a ghi nhận phiên handshake hợp lệ với peer-b"
+    failMessage: "wg show wg0 latest-handshakes trên peer-a chưa có dấu thời gian handshake (> 0)"
+    type: exec-output
+    node: peer-a
+    argv:
+      - /usr/bin/wg
+      - show
+      - wg0
+      - latest-handshakes
+    regex: '\t[1-9][0-9]+$'
+    timeoutMs: 2000
+    retryMs: 3000
+hints:
+  - "Dùng wg genkey và wg pubkey để tạo cặp khóa trên cả peer-a và peer-b, rồi tạo giao diện wg0 bằng ip link add."
+  - "Viết cấu hình [Interface] và [Peer] (AllowedIPs, Endpoint, PersistentKeepalive) vào /srv/lab/<node>/wg0.conf, rồi nạp qua /dev/stdin bằng cat ... | wg setconf wg0 /dev/stdin (vì AppArmor chặn wg đọc file trực tiếp)."
+  - "Chạy umask 077 && wg genkey | tee /srv/lab/<node>/priv | wg pubkey > /srv/lab/<node>/pub; tạo ip link add wg0 type wireguard, gán ip addr add 10.90.0.1/24 dev wg0 (peer-a) và 10.90.0.2/24 dev wg0 (peer-b), nạp cat /srv/lab/<node>/wg0.conf | wg setconf wg0 /dev/stdin rồi ip link set wg0 up."
