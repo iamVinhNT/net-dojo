@@ -53,3 +53,8 @@ export function binDir(): string {
 export function sandboxImageTagPath(): string {
   return path.join(dataDir(), 'sandbox-image.tag');
 }
+
+/** File holding durable lab progress (docs/ARCHITECTURE.md "Data"). */
+export function progressFile(): string {
+  return path.join(dataDir(), 'progress.json');
+}

@@ -5,6 +5,7 @@ import {
   Topology,
   splitInterfaceRef,
   type Lab,
+  type Step,
 } from '@net-dojo/shared';
 import { sandboxImageTagPath } from '../config/paths.js';
 import {
@@ -292,8 +293,13 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
     }),
   );
 
-  // Run declared setup steps sequentially through node-shell (capabilities dropped).
-  for (const step of lab.setup.steps) {
+  await runSteps(containerName, lab.setup.steps);
+}
+
+/** Runs setup or solution steps sequentially through node-shell (capabilities dropped). */
+export async function runSteps(containerName: string, steps: readonly Step[]): Promise<void> {
+  assertOwnedName(containerName);
+  for (const step of steps) {
     if ('file' in step) {
       await execInNode(
         containerName,

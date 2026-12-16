@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DeleteEnvResponse, ERROR_CODES, EnvName, EnvStatusResponse, type EnvState } from '@net-dojo/shared';
 import { deleteSandbox, sandboxState } from '../env/sandbox.js';
+import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 
@@ -47,7 +48,20 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
         .code(404)
         .send(createApiError(ERROR_CODES.NOT_FOUND, `Environment "${env}" is not supported yet`));
     }
-    await deleteSandbox();
+    try {
+      await withSandboxLock(async () => {
+        try {
+          await deleteSandbox();
+        } finally {
+          getLabRuntime().onSandboxDeleted();
+        }
+      });
+    } catch (err) {
+      if (err instanceof LabRuntimeError) {
+        return reply.code(err.statusCode).send(createApiError(err.code, err.message));
+      }
+      throw err;
+    }
     return { ok: true as const, env };
   },
 };
