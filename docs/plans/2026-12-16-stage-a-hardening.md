@@ -47,7 +47,7 @@ Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:e2e` - [ ] 
 Depends on: none
 Write scope (sole owner): `apps/api/src/progress/`, `apps/api/src/labs/runtime/`, `apps/api/src/routes/labs.ts`, `packages/shared/src/labs-api.ts`, `apps/web/src/`, `apps/web/test/`, `tests/e2e/`; test của các file đó.    Off limits: mọi file thuộc phạm vi của H1 (trừ xung đột merge do lead xử lý).
 Review: correctness, UI.
-Status: candidate: commit `c4967bf`, `verify full` PASSED tree `09192036b822`; review vòng 1 đang chạy (correctness, UI). H1 vòng 1: correctness PASS, sandbox-isolation PASS (có F1, chuyển thành AC19/H5), nội dung BLOCK (B1 `lo` đã bật sẵn, B2 hai bài tham chiếu lab 1); đã gửi sửa. (2026-12-16, Orca `run_bf30117c9218`, dispatch `ctx_758f47de7d4b`, worktree `w5-h3-progress`, Antigravity `gemini-4-hydrogen` medium)
+Status: ACCEPT (merge vào `main`, 2026-12-16). Commit `c4967bf`, `e3da84c` (merge `main`), `0990005`; `verify full` PASSED tree `544b7a4cacf2`. Vòng 1: correctness BLOCK, UI BLOCK (AC18: cạnh `brnode`→`router` xuyên box `server` khi chia 2 cột). Vòng 2: correctness PASS (quét 10 lab ở 320–1280 px: 0 cạnh xuyên box, 0 nhãn đè), UI PASS. Để sau: cuộn ngang tối đa 56 px ở hai dải bề rộng (`bridge-forward` 668–703 px, `linux-net-debug` 1028–1063 px); chữ `down` chạm nét đứt và có thể bị cắt ở mép; code chọn đường có thể gọn lại khoảng 40 dòng; `LAB_BUSY` ngay sau Start hiện lỗi chung chung.
 
 ### Checkpoint: sau wave 1
 - [ ] merge H1, H3 vào `main`; `verify full` qua
