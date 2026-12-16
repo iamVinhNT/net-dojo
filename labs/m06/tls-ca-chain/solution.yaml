@@ -1,0 +1,25 @@
+steps:
+  - node: web
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        openssl req -x509 -newkey rsa:2048 -nodes \
+          -keyout /srv/lab/web/pki/ca.key \
+          -out /srv/lab/web/pki/ca.crt \
+          -subj "/CN=Lab Root CA" -days 365
+        openssl req -newkey rsa:2048 -nodes \
+          -keyout /srv/lab/web/pki/www.key \
+          -out /srv/lab/web/pki/www.csr \
+          -subj "/CN=www.lab.test"
+        printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:www.lab.test\n' > /srv/lab/web/pki/www.ext
+        openssl x509 -req -in /srv/lab/web/pki/www.csr \
+          -CA /srv/lab/web/pki/ca.crt -CAkey /srv/lab/web/pki/ca.key -CAcreateserial \
+          -out /srv/lab/web/pki/www.crt -days 365 -extfile /srv/lab/web/pki/www.ext
+  - node: web
+    argv:
+      - /usr/sbin/nginx
+      - -c
+      - /srv/lab/web/nginx.conf
+explanation: "Tạo Root CA (ca.key, ca.crt), tạo khoá và CSR cho www.lab.test, ký chứng chỉ máy chủ www.crt kèm Subject Alternative Name DNS:www.lab.test trong /srv/lab/web/pki/, rồi khởi động nginx phục vụ HTTPS trên cổng 443."

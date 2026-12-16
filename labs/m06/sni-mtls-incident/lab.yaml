@@ -1,0 +1,179 @@
+id: sni-mtls-incident
+title: "Sự cố xác thực TLS và mTLS trên dịch vụ HTTPS"
+module: 6
+competencies:
+  - net.6.sni-mtls
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Dùng openssl s_client và curl -v để khoanh vùng lỗi SNI và xác thực chứng chỉ client (mTLS)"
+  - "Kiểm tra chứng chỉ máy chủ trả về theo từng tên miền và chuỗi tin cậy client trong cấu hình nginx"
+  - "Khôi phục hoạt động của https://api.lab.test/ mà không làm ảnh hưởng https://www.lab.test/"
+topology:
+  nodes:
+    - client
+    - web
+  links:
+    - a: "client:eth0"
+      b: "web:eth0"
+  addresses:
+    "client:eth0":
+      - "10.60.3.10/24"
+    "web:eth0":
+      - "10.60.3.20/24"
+setup:
+  steps:
+    - node: web
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/web/pki
+        - /srv/lab/web/tmp
+        - /srv/lab/client
+    - node: web
+      argv:
+        - /bin/bash
+        - -c
+        - |
+          set -euo pipefail
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/ca.key -out /srv/lab/web/pki/ca.crt -subj "/CN=Lab Root CA" -days 365
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/wrong-ca.key -out /srv/lab/web/pki/wrong-ca.crt -subj "/CN=Other CA" -days 365
+          openssl req -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/www.key -out /srv/lab/web/pki/www.csr -subj "/CN=www.lab.test"
+          printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:www.lab.test\n' > /srv/lab/web/pki/www.ext
+          openssl x509 -req -in /srv/lab/web/pki/www.csr -CA /srv/lab/web/pki/ca.crt -CAkey /srv/lab/web/pki/ca.key -CAcreateserial -out /srv/lab/web/pki/www.crt -days 365 -extfile /srv/lab/web/pki/www.ext
+          openssl req -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/api.key -out /srv/lab/web/pki/api.csr -subj "/CN=api.lab.test"
+          printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:api.lab.test\n' > /srv/lab/web/pki/api.ext
+          openssl x509 -req -in /srv/lab/web/pki/api.csr -CA /srv/lab/web/pki/ca.crt -CAkey /srv/lab/web/pki/ca.key -CAcreateserial -out /srv/lab/web/pki/api.crt -days 365 -extfile /srv/lab/web/pki/api.ext
+          openssl req -newkey rsa:2048 -nodes -keyout /srv/lab/client/client.key -out /srv/lab/client/client.csr -subj "/CN=alice"
+          printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=clientAuth\n' > /srv/lab/client/client.ext
+          openssl x509 -req -in /srv/lab/client/client.csr -CA /srv/lab/web/pki/ca.crt -CAkey /srv/lab/web/pki/ca.key -CAcreateserial -out /srv/lab/client/client.crt -days 365 -extfile /srv/lab/client/client.ext
+    - node: web
+      file: nginx.conf
+      content: |
+        pid /srv/lab/web/nginx.pid;
+        error_log /srv/lab/web/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/web/tmp;
+          proxy_temp_path /srv/lab/web/tmp;
+          fastcgi_temp_path /srv/lab/web/tmp;
+          uwsgi_temp_path /srv/lab/web/tmp;
+          scgi_temp_path /srv/lab/web/tmp;
+          server {
+            listen 443 ssl default_server;
+            server_name www.lab.test;
+            ssl_certificate /srv/lab/web/pki/www.crt;
+            ssl_certificate_key /srv/lab/web/pki/www.key;
+            location / {
+              return 200 "www-ok\n";
+            }
+          }
+          server {
+            listen 443 ssl;
+            server_name api.lab.test;
+            ssl_certificate /srv/lab/web/pki/www.crt;
+            ssl_certificate_key /srv/lab/web/pki/www.key;
+            ssl_client_certificate /srv/lab/web/pki/wrong-ca.crt;
+            ssl_verify_client on;
+            location / {
+              return 200 "api-ok cn=$ssl_client_s_dn verify=$ssl_client_verify\n";
+            }
+          }
+        }
+    - node: web
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/web/nginx.conf
+checks:
+  - id: www-sni-healthy
+    description: "Dịch vụ https://www.lab.test/ vẫn hoạt động bình thường"
+    failMessage: "https://www.lab.test/ không còn trả về 200 0"
+    atStart: pass
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code} %{ssl_verify_result}"
+      - --max-time
+      - "3"
+      - --cacert
+      - /srv/lab/web/pki/ca.crt
+      - --resolve
+      - www.lab.test:443:10.60.3.20
+      - https://www.lab.test/
+    equals: "200 0"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: api-sni-cert
+    description: "Khi gửi SNI api.lab.test, máy chủ trả về chứng chỉ có SAN DNS:api.lab.test"
+    failMessage: "SNI api.lab.test chưa trả về chứng chỉ chứa DNS:api.lab.test"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "echo | /usr/bin/openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile /srv/lab/web/pki/ca.crt 2>/dev/null | /usr/bin/openssl x509 -noout -ext subjectAltName"
+    contains: "DNS:api.lab.test"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: api-mtls-valid-client
+    description: "Client có chứng chỉ hợp lệ kết nối tới https://api.lab.test/ nhận HTTP 200"
+    failMessage: "curl --cacert --cert --key tới https://api.lab.test/ chưa trả về 200 0"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code} %{ssl_verify_result}"
+      - --max-time
+      - "3"
+      - --cacert
+      - /srv/lab/web/pki/ca.crt
+      - --cert
+      - /srv/lab/client/client.crt
+      - --key
+      - /srv/lab/client/client.key
+      - --resolve
+      - api.lab.test:443:10.60.3.20
+      - https://api.lab.test/
+    equals: "200 0"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: api-mtls-rejects-no-cert
+    description: "Client không gửi chứng chỉ bị api.lab.test từ chối với HTTP 400"
+    failMessage: "https://api.lab.test/ phải trả về HTTP 400 khi client không gửi chứng chỉ"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - -o
+      - /dev/null
+      - -w
+      - "%{http_code}"
+      - --max-time
+      - "3"
+      - --cacert
+      - /srv/lab/web/pki/ca.crt
+      - --resolve
+      - api.lab.test:443:10.60.3.20
+      - https://api.lab.test/
+    equals: "400"
+    timeoutMs: 2000
+    retryMs: 2000
+hints:
+  - "Chạy echo | openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile /srv/lab/web/pki/ca.crt 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName để xem máy chủ đang trả về chứng chỉ nào cho SNI api.lab.test."
+  - "Kiểm tra các file chứng chỉ có sẵn trong /srv/lab/web/pki/ và so sánh với ssl_certificate, ssl_certificate_key và ssl_client_certificate trong block server của api.lab.test ở /srv/lab/web/nginx.conf."
+  - "Đổi block api.lab.test sang api.crt, api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt; giữ ssl_verify_client on;, rồi chạy nginx -s reload -c /srv/lab/web/nginx.conf."
