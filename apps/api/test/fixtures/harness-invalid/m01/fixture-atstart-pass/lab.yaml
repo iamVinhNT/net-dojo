@@ -1,0 +1,33 @@
+id: fixture-atstart-pass
+title: "Fixture: check passes at Start without atStart: pass"
+module: 1
+competencies:
+  - net.1.test
+kind: guided
+level: 1
+minutes: 5
+env: sandbox
+objectives:
+  - "Verify harness rejects a check that passes at Start without atStart: pass"
+topology:
+  nodes:
+    - host
+  links: []
+  addresses: {}
+  routes: {}
+setup:
+  steps: []
+checks:
+  - id: already-passing
+    description: "runs /usr/bin/true which already passes at Start"
+    type: exec-output
+    node: host
+    argv:
+      - /usr/bin/true
+    equals: ""
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "h1"
+  - "h2"
+  - "h3"

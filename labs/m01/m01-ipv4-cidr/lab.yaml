@@ -37,7 +37,7 @@ checks:
     type: exec-output
     node: pc2
     argv:
-      - ip
+      - /usr/sbin/ip
       - "-4"
       - -o
       - addr
@@ -53,7 +53,7 @@ checks:
     type: exec-output
     node: pc4
     argv:
-      - ip
+      - /usr/sbin/ip
       - "-4"
       - -o
       - addr

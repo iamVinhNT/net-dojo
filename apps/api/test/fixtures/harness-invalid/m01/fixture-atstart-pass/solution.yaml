@@ -1,0 +1,5 @@
+steps:
+  - node: host
+    argv:
+      - /usr/bin/true
+explanation: "Nothing to do; this fixture tests that the harness rejects checks that pass at Start without atStart: pass."

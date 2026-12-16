@@ -42,7 +42,7 @@ setup:
   steps:
     - node: router
       argv:
-        - sysctl
+        - /usr/sbin/sysctl
         - -w
         - net.ipv4.ip_forward=1
 checks:
@@ -52,7 +52,7 @@ checks:
     type: exec-output
     node: client
     argv:
-      - ip
+      - /usr/sbin/ip
       - "-4"
       - route
       - show
@@ -86,7 +86,7 @@ checks:
     type: exec-output
     node: client
     argv:
-      - ip
+      - /usr/sbin/ip
       - neigh
       - show
       - "10.20.1.1"

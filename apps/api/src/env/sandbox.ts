@@ -18,8 +18,24 @@ import {
 } from '../docker/index.js';
 import type { RunOptions, RunResult } from '../tools/exec.js';
 
-export const SANDBOX_CONTAINER = 'net-dojo-sandbox';
-export const SANDBOX_NETWORK = 'net-dojo-net';
+const TEST_SANDBOX_NAME_REGEX = /^net-dojo-test-[a-z0-9][a-z0-9-]{0,40}$/;
+
+export function resolveSandboxName(
+  envVar: 'NET_DOJO_SANDBOX_CONTAINER' | 'NET_DOJO_SANDBOX_NETWORK',
+  fallback: string,
+  value: string | undefined = process.env[envVar],
+): string {
+  if (value === undefined) return fallback;
+  if (!TEST_SANDBOX_NAME_REGEX.test(value)) {
+    throw new Error(
+      `Invalid ${envVar} "${value}": test override must match ${TEST_SANDBOX_NAME_REGEX.source}`,
+    );
+  }
+  return value;
+}
+
+export const SANDBOX_CONTAINER = resolveSandboxName('NET_DOJO_SANDBOX_CONTAINER', 'net-dojo-sandbox');
+export const SANDBOX_NETWORK = resolveSandboxName('NET_DOJO_SANDBOX_NETWORK', 'net-dojo-net');
 
 export const SANDBOX_TMPFS_PATHS = [
   '/tmp',

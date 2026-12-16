@@ -1,9 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const hex = Math.random().toString(16).slice(2, 8).padEnd(6, '0');
+  process.env.NET_DOJO_SANDBOX_CONTAINER = `net-dojo-test-topo-${hex}`;
+  process.env.NET_DOJO_SANDBOX_NETWORK = `net-dojo-test-toponet-${hex}`;
+});
 import { LAB_ERROR_CODES, TopologyResponse } from '@net-dojo/shared';
-import { SANDBOX_CONTAINER, deleteSandbox, execInNode } from '../../apps/api/src/env/sandbox.js';
+import {
+  SANDBOX_CONTAINER,
+  SANDBOX_NETWORK,
+  deleteSandbox,
+  execInNode,
+} from '../../apps/api/src/env/sandbox.js';
 import { clearLabCache, reloadLabs } from '../../apps/api/src/labs/loader/index.js';
 import { clearSandboxLock, resetLabRuntime } from '../../apps/api/src/labs/runtime/index.js';
 import { buildServer } from '../../apps/api/src/server/index.js';
@@ -29,14 +40,18 @@ describe.skipIf(skipDocker)('GET /api/labs/:id/topology integration (real sandbo
     clearSandboxLock();
     resetLabRuntime();
     clearLabCache();
-    await deleteSandbox().catch(() => {});
+    expect(SANDBOX_CONTAINER).toMatch(/^net-dojo-test-/);
+    expect(SANDBOX_NETWORK).toMatch(/^net-dojo-test-/);
+    await deleteSandbox({ containerName: SANDBOX_CONTAINER, networkName: SANDBOX_NETWORK }).catch(() => {});
     if (prevDataDir === undefined) delete process.env.NET_DOJO_DATA_DIR;
     else process.env.NET_DOJO_DATA_DIR = prevDataDir;
     fs.rmSync(tempDataDir, { recursive: true, force: true });
   });
 
   afterAll(async () => {
-    await deleteSandbox().catch(() => {});
+    expect(SANDBOX_CONTAINER).toMatch(/^net-dojo-test-/);
+    expect(SANDBOX_NETWORK).toMatch(/^net-dojo-test-/);
+    await deleteSandbox({ containerName: SANDBOX_CONTAINER, networkName: SANDBOX_NETWORK }).catch(() => {});
   });
 
   it('returns declared + live topology and reflects address and route changes made via node-shell', async () => {

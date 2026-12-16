@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -160,12 +161,17 @@ describe.skipIf(skipDocker)('terminal integration (A1-A4, A6)', () => {
   let port: number;
   let tmpDataDir: string;
   let baseUrl: string;
+  let testContainer: string;
+  let testNetwork: string;
 
   beforeAll(async () => {
     if (!fs.existsSync(mainJs)) {
       throw new Error(`${mainJs} is missing: run npm run build first`);
     }
     const imgTag = sandboxImage();
+    const hex = randomBytes(3).toString('hex');
+    testContainer = `net-dojo-test-term-${hex}`;
+    testNetwork = `net-dojo-test-termnet-${hex}`;
     tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-term-int-'));
     fs.writeFileSync(path.join(tmpDataDir, 'sandbox-image.tag'), `${imgTag}\n`);
 
@@ -177,6 +183,8 @@ describe.skipIf(skipDocker)('terminal integration (A1-A4, A6)', () => {
         NET_DOJO_API_PORT: String(port),
         NET_DOJO_DATA_DIR: tmpDataDir,
         NET_DOJO_LABS_DIR: fixturesLabsDir,
+        NET_DOJO_SANDBOX_CONTAINER: testContainer,
+        NET_DOJO_SANDBOX_NETWORK: testNetwork,
         NODE_ENV: 'test',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -212,8 +220,12 @@ describe.skipIf(skipDocker)('terminal integration (A1-A4, A6)', () => {
         });
       });
     }
-    await run('docker', ['rm', '-f', 'net-dojo-sandbox']).catch(() => {});
-    await run('docker', ['network', 'rm', 'net-dojo-net']).catch(() => {});
+    if (testContainer) {
+      await run('docker', ['rm', '-f', testContainer]).catch(() => {});
+    }
+    if (testNetwork) {
+      await run('docker', ['network', 'rm', testNetwork]).catch(() => {});
+    }
     if (tmpDataDir) {
       fs.rmSync(tmpDataDir, { recursive: true, force: true });
     }
@@ -353,7 +365,7 @@ describe.skipIf(skipDocker)('terminal integration (A1-A4, A6)', () => {
     const listAfterReset = (await (await fetch(`${baseUrl}/api/terminal/sessions`)).json()) as unknown[];
     expect(listAfterReset).toEqual([]);
 
-    const pgrepAfterReset = await run('docker', ['exec', 'net-dojo-sandbox', '/usr/bin/pgrep', '-x', 'ttyd']);
+    const pgrepAfterReset = await run('docker', ['exec', testContainer, '/usr/bin/pgrep', '-x', 'ttyd']);
     expect(pgrepAfterReset.code).not.toBe(0);
 
     // New session works after Reset

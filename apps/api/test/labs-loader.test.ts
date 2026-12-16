@@ -350,4 +350,43 @@ describe('labs loader & validator', () => {
     fs.rmSync(path.join(labDir, 'lesson.md'));
     expect(runLabsValidate(['--dir', broken])).toBe(1);
   });
+
+  it('rejects relative argv[0] in setup steps and exec-output checks (AC13)', () => {
+    const rootSetup = makeTempLabsTree();
+    const dirSetup = copyFixtureLab(rootSetup);
+    const origSetup = fs.readFileSync(path.join(dirSetup, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(
+      path.join(dirSetup, 'lab.yaml'),
+      origSetup.replace('/usr/sbin/sysctl', 'sysctl'),
+    );
+    const resSetup = validateLabs(rootSetup);
+    expect(
+      resSetup.problems.some(
+        (p) =>
+          p.file.endsWith('lab.yaml') &&
+          p.field === 'setup.steps.0.argv.0' &&
+          /absolute/i.test(p.message),
+      ),
+    ).toBe(true);
+
+    const rootCheck = makeTempLabsTree();
+    const dirCheck = copyFixtureLab(rootCheck);
+    const origCheck = fs.readFileSync(path.join(dirCheck, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(
+      path.join(dirCheck, 'lab.yaml'),
+      `${origCheck.replace(
+        'checks:',
+        'checks:\n  - id: rel-exec\n    description: "relative binary"\n    type: exec-output\n    node: client\n    argv: [ip, addr]\n    contains: "lo"\n',
+      )}`,
+    );
+    const resCheck = validateLabs(rootCheck);
+    expect(
+      resCheck.problems.some(
+        (p) =>
+          p.file.endsWith('lab.yaml') &&
+          p.field === 'checks.0.argv.0' &&
+          /absolute/i.test(p.message),
+      ),
+    ).toBe(true);
+  });
 });
