@@ -1,8 +1,8 @@
 # Plan: gia cố cuối giai đoạn A
 
 Doc: NETDOJO-PLN-003
-Version: v1.0
-Updated: 2026-12-16 15:05 +0700
+Version: v1.1
+Updated: 2026-12-16 16:20 +0700
 Status: approved    Type: plan
 Approved by: người dùng, 2026-12-16 (2 wave × 2 worker Antigravity)
 Spec: `docs/specs/2026-12-16-stage-a-hardening.md` (v2, approved). Gốc: `main` sau commit chứa spec này và phần sửa UI B1–B3.
@@ -36,7 +36,7 @@ Depends on: none
 Write scope (sole owner): `images/sandbox/`, `packages/shared/src/lab.ts`, `packages/shared/test/lab.test.ts`, `apps/api/src/env/sandbox.ts`, `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, `apps/api/src/terminal/session-manager.ts`, `labs/m02/netns-veth/`, `apps/api/test/fixtures/labs/m02/`, `tests/int/sandbox-image.int.test.ts`, `docs/ARCHITECTURE.md`, `AGENTS.md`; test của các file đó.
 Shared: chỉ xóa dòng `sysAdmin` trong `runtime/service.ts`, `routes/labs.ts`, `packages/shared/src/labs-api.ts`, `tests/e2e/lab.e2e.test.ts`.    Off limits: `apps/web/`, `apps/api/src/progress/`, `tests/int/labs.int.test.ts`, `tests/int/host-diff.int.test.ts`.
 Review: correctness, `sandbox-isolation-reviewer` (bắt buộc), `lab-content-reviewer`.
-Status: todo
+Status: candidate: commit `50d0be6`, `verify full` PASSED tree `ca0e4e221aad`. Được phép xóa tối thiểu thêm 5 file ngoài phạm vi (banner sysAdmin ở web, `labs.int`, `host-diff.int`). Review vòng 1 đang chạy: correctness, sandbox-isolation, nội dung. (2026-12-16, Orca `run_bf30117c9218`, dispatch `ctx_7fef12e1ed9e`, worktree `w5-h1-sysadmin`, Antigravity `gemini-4-hydrogen` medium)
 
 ### Task H3: Tiến độ không mất im lặng, badge Passed, topology xếp chồng
 Type: implement    Size: L
@@ -47,7 +47,7 @@ Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:e2e` - [ ] 
 Depends on: none
 Write scope (sole owner): `apps/api/src/progress/`, `apps/api/src/labs/runtime/`, `apps/api/src/routes/labs.ts`, `packages/shared/src/labs-api.ts`, `apps/web/src/`, `apps/web/test/`, `tests/e2e/`; test của các file đó.    Off limits: mọi file thuộc phạm vi của H1 (trừ xung đột merge do lead xử lý).
 Review: correctness, UI.
-Status: todo
+Status: candidate: commit `c4967bf`, `verify full` PASSED tree `09192036b822`; review vòng 1 đang chạy (correctness, UI). H1 vòng 1: correctness PASS, sandbox-isolation PASS (có F1, chuyển thành AC19/H5), nội dung BLOCK (B1 `lo` đã bật sẵn, B2 hai bài tham chiếu lab 1); đã gửi sửa. (2026-12-16, Orca `run_bf30117c9218`, dispatch `ctx_758f47de7d4b`, worktree `w5-h3-progress`, Antigravity `gemini-4-hydrogen` medium)
 
 ### Checkpoint: sau wave 1
 - [ ] merge H1, H3 vào `main`; `verify full` qua
@@ -77,14 +77,25 @@ Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/termina
 Review: correctness, security, `sandbox-isolation-reviewer` (terminal, process execution).
 Status: todo
 
+### Task H5: Lọc egress của sandbox (macvlan, ipvlan qua netns gốc)
+Type: implement    Size: M
+Covers: AC19
+Description: Spike trước khi code, trong container tạm `net-dojo-test-*` chạy đúng cờ D12. Xác nhận ba điểm. (1) Đường thoát hiện tại hoạt động: veth vào `netns 1`, rồi `ip link add mv0 link-netnsid 0 link if2 type macvlan mode bridge` (và một lần với `type ipvlan`), rồi ping gateway của network. (2) Một bộ lọc trong netns gốc của container chặn được cả hai đường; ứng viên là nft `table netdev`, chain `egress` trên `eth0`, chỉ cho qua frame có `ether saddr` bằng MAC của container, với IPv4 thì `ip saddr` bằng IP của container, với ARP thì `arp saddr ip` bằng IP đó, và bỏ IPv6 nếu network không dùng; nếu kernel không bắt được thì dùng `tc` egress. (3) Người học không sửa được bộ lọc từ shell. Sau đó đặt bộ lọc trong file mới `apps/api/src/env/egress-filter.ts`. Lệnh chạy bằng `docker exec` vào netns gốc với argv cố định và đường dẫn tuyệt đối, sau khi container chạy và trước khi dựng topology. `startSandbox` thêm đúng một lời gọi. Probe tích hợp nằm ở file mới `tests/int/sandbox-egress.int.test.ts`. Ghi kết quả spike vào ARCHITECTURE thành decision mới D14.
+Acceptance: - [ ] AC19 có probe hỏng trước và qua sau - [ ] harness 10 lab và terminal vẫn pass
+Verify: - [ ] `flock /var/tmp/net-dojo-int.lock npm run test:int -- sandbox-egress terminal labs` - [ ] `bash scripts/verify.sh full`
+Depends on: H1 (image, node-shell)
+Write scope (sole owner): `apps/api/src/env/egress-filter.ts` (mới), `tests/int/sandbox-egress.int.test.ts` (mới), `apps/api/test/` (test của file mới), `docs/ARCHITECTURE.md` (D14). Một dòng gọi trong `apps/api/src/env/sandbox.ts`; H2 sửa phần chọn tên của file này, lead gộp khi merge.    Off limits: phạm vi của H2 và H4.
+Review: correctness, security, `sandbox-isolation-reviewer` (bắt buộc).
+Status: todo
+
 ### Checkpoint cuối
-- [ ] merge H2, H4; `verify full` qua (AC17)
+- [ ] merge H2, H4, H5; `verify full` qua (AC17)
 - [ ] review mỗi task tối đa hai vòng; chạy lại pass UI cho AC18 nếu H4 sửa web
 - [ ] cập nhật `docs/STATUS.md`, change-log, CHANGELOG; tick checkpoint cuối của NETDOJO-PLN-002; người dùng duyệt sang giai đoạn B
 
 ## AC coverage
 
-AC1–AC4 → H1 · AC5 → H2 · AC6–AC9 → H3 · AC10–AC13 → H2 · AC14–AC16 → H4 · AC17 → mọi checkpoint · AC18 → H3.
+AC1–AC4 → H1 · AC5 → H2 · AC6–AC9 → H3 · AC10–AC13 → H2 · AC14–AC16 → H4 · AC17 → mọi checkpoint · AC18 → H3 · AC19 → H5.
 
 ## Risks and mitigations
 
