@@ -11,9 +11,9 @@ Hiện tại, truy cập `https://www.lab.test/` từ `client` hoạt động b�
 
 ### Phương pháp chẩn đoán SNI và mTLS
 
-1. **Kiểm tra SNI (Server Name Indication)**: khi nhiều tên miền dùng chung một IP và cổng `443`, client gửi tên miền muốn kết nối ngay trong gói `ClientHello` của quá trình bắt tay TLS để server chọn đúng cặp `ssl_certificate` / `ssl_certificate_key`. Dùng `openssl s_client -servername <tên_miền>` để xem server thực sự trả về chứng chỉ nào.
-2. **Kiểm tra xác thực hai chiều (mTLS)**: với `ssl_verify_client on`, `nginx` yêu cầu client gửi chứng chỉ và đối chiếu chữ ký với CA khai báo ở `ssl_client_certificate`. Nếu thiếu chứng chỉ client hoặc chứng chỉ client không thuộc CA tin cậy, `nginx` trả về mã `400`.
-3. **Kiểm tra cấu hình và log trên máy chủ**: đối chiếu các chứng chỉ hiện có trong `/srv/lab/web/pki/`, file `/srv/lab/web/nginx.conf` và nhật ký lỗi `/srv/lab/web/error.log`.
+1. **Kiểm tra SNI (Server Name Indication)**: khi nhiều tên miền dùng chung một IP và cổng `443`, client gửi tên miền muốn kết nối ngay trong gói **`ClientHello`** (thông điệp mở đầu quá trình bắt tay TLS do client gửi trước khi nhận chứng chỉ) để server chọn đúng cặp `ssl_certificate` / `ssl_certificate_key`. Dùng `openssl s_client -servername <tên_miền>` để xem server thực sự trả về chứng chỉ nào.
+2. **Kiểm tra xác thực hai chiều (mTLS)**: với `ssl_verify_client on`, `nginx` yêu cầu client gửi chứng chỉ và đối chiếu chữ ký với CA khai báo ở `ssl_client_certificate`. Nếu thiếu chứng chỉ client hoặc chứng chỉ client không thuộc CA tin cậy, `nginx` phát sinh mã nội bộ `496`/`495` và trả về HTTP **`400`** mặc định (khi không có `error_page` tuỳ chỉnh).
+3. **Kiểm tra cấu hình và log trên máy chủ**: kiểm tra file `/srv/lab/web/nginx.conf`, đối chiếu thông tin từng chứng chỉ bằng `openssl x509` và xem nhật ký lỗi `/srv/lab/web/error.log`.
 
 ## 2. Cách quan sát
 
@@ -31,7 +31,7 @@ echo | openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile
 openssl x509 -in /srv/lab/client/client.crt -noout -subject -issuer
 ```
 
-3. Trên **`web`**, kiểm tra danh sách chứng chỉ trong `/srv/lab/web/pki/`, nội dung `/srv/lab/web/nginx.conf` và `/srv/lab/web/error.log`.
+3. Trên **`web`**, kiểm tra nội dung `/srv/lab/web/nginx.conf`, thông tin `subject`/`issuer` của các chứng chỉ liên quan và `/srv/lab/web/error.log`.
 
 ## 3. Nhiệm vụ
 

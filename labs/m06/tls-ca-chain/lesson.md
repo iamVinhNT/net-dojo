@@ -2,11 +2,20 @@
 
 ## 1. Khái niệm và lý do
 
-**TLS (Transport Layer Security)** mã hoá kết nối và xác thực danh tính máy chủ thông qua chứng chỉ X.509. Client không tin cậy chứng chỉ một cách mù quáng mà kiểm tra theo **chuỗi tin cậy (certificate chain)**:
+**TLS (Transport Layer Security)** mã hoá kết nối và xác thực danh tính máy chủ thông qua chứng chỉ **X.509** (chuẩn định dạng chứng chỉ khoá công khai gắn danh tính thực thể với khoá công khai và chữ ký số của bên cấp). Client không tin cậy chứng chỉ một cách mù quáng mà kiểm tra theo **chuỗi tin cậy (certificate chain)**:
 
 1. **Root CA (Certificate Authority)**: tổ chức phát hành gốc giữ khoá bí mật (`ca.key`) và chứng chỉ tự ký (`ca.crt`). Trình duyệt hoặc hệ điều hành tin cậy sẵn một danh sách Root CA công cộng, hoặc trong mạng nội bộ ta tự dựng Private CA và phân phối `ca.crt` cho client.
-2. **Chứng chỉ máy chủ (leaf certificate)**: máy chủ tạo khoá riêng (`www.key`) và yêu cầu ký **CSR** (`www.csr`), gửi cho CA ký thành `www.crt`.
-3. **Subject Alternative Name (SAN)**: theo chuẩn hiện đại (RFC 6125 / RFC 9525 và OpenSSL/curl hiện nay), client đối chiếu tên miền trong URL với trường mở rộng **`subjectAltName`** (`DNS:www.lab.test`), **không** chỉ dựa vào `CN` (Common Name). Nếu thiếu SAN khớp tên miền, `curl` sẽ báo lỗi xác thực tên miền.
+2. **Chứng chỉ máy chủ (leaf certificate)**: máy chủ tạo khoá riêng (`www.key`) và yêu cầu ký **CSR (Certificate Signing Request)** (`www.csr` — gói thông tin định danh và khoá công khai gửi lên CA), rồi nhờ CA ký thành `www.crt`.
+3. **Subject Alternative Name (SAN)**: **RFC 9525** (thay thế RFC 6125 đã lỗi thời) cấm client dùng `CN` (Common Name) để đối chiếu tên máy chủ và các trình duyệt hiện đại đã bỏ hẳn `CN`; tuy nhiên `curl` dùng OpenSSL vẫn lùi về kiểm tra `CN` khi chứng chỉ hoàn toàn không có trường mở rộng `subjectAltName`. Vì vậy chứng chỉ thực tế luôn phải khai báo **`subjectAltName`** (`DNS:www.lab.test`), và bài lab này cũng kiểm tra riêng trường SAN đó.
+
+Các cờ `openssl` quan trọng khi thao tác:
+- `-nodes`: không mã hoá khoá bí mật bằng passphrase (để `nginx` tự khởi động không cần nhập mật khẩu).
+- `-CAcreateserial`: tự tạo file số sê-ri (`.srl`) cho CA trong lần ký đầu tiên.
+- `-extfile <file>`: đọc các phần mở rộng X.509 (như `subjectAltName=DNS:www.lab.test`) khi ký chứng chỉ bằng `openssl x509 -req`:
+
+```sh
+openssl x509 -req -in www.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out www.crt -days 365 -extfile www.ext
+```
 
 Khi client kết nối HTTPS:
 - Nếu không truyền `--cacert ca.crt`, `curl` kiểm tra với kho CA mặc định của hệ thống và từ chối với mã lỗi `60` (`SSL certificate problem: unable to get local issuer certificate`).

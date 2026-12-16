@@ -40,4 +40,4 @@ steps:
       - reload
       - -c
       - /srv/lab/web/nginx.conf
-explanation: "Trong /srv/lab/web/nginx.conf, block server api.lab.test đang dùng nhầm chứng chỉ www.crt/www.key (làm sai SNI) và ssl_client_certificate trỏ tới wrong-ca.crt (làm chứng chỉ client bị từ chối). Đổi sang api.crt/api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt rồi reload nginx để khắc phục cả SNI lẫn mTLS."
+explanation: "SNI chọn đúng block server api.lab.test, nhưng block này đang cấu hình chứng chỉ máy chủ của www.lab.test (www.crt/www.key) và ssl_client_certificate trỏ tới partner-ca.crt thay vì ca.crt. Đổi sang api.crt/api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt rồi reload nginx để khắc phục cả SNI lẫn mTLS."

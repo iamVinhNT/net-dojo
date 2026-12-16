@@ -40,7 +40,8 @@ setup:
         - |
           set -euo pipefail
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/ca.key -out /srv/lab/web/pki/ca.crt -subj "/CN=Lab Root CA" -days 365
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/wrong-ca.key -out /srv/lab/web/pki/wrong-ca.crt -subj "/CN=Other CA" -days 365
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/partner-ca.key -out /srv/lab/web/pki/partner-ca.crt -subj "/CN=Partner CA" -days 365
+          rm -f /srv/lab/web/pki/partner-ca.key
           openssl req -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/www.key -out /srv/lab/web/pki/www.csr -subj "/CN=www.lab.test"
           printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:www.lab.test\n' > /srv/lab/web/pki/www.ext
           openssl x509 -req -in /srv/lab/web/pki/www.csr -CA /srv/lab/web/pki/ca.crt -CAkey /srv/lab/web/pki/ca.key -CAcreateserial -out /srv/lab/web/pki/www.crt -days 365 -extfile /srv/lab/web/pki/www.ext
@@ -77,7 +78,7 @@ setup:
             server_name api.lab.test;
             ssl_certificate /srv/lab/web/pki/www.crt;
             ssl_certificate_key /srv/lab/web/pki/www.key;
-            ssl_client_certificate /srv/lab/web/pki/wrong-ca.crt;
+            ssl_client_certificate /srv/lab/web/pki/partner-ca.crt;
             ssl_verify_client on;
             location / {
               return 200 "api-ok cn=$ssl_client_s_dn verify=$ssl_client_verify\n";
@@ -111,7 +112,7 @@ checks:
       - www.lab.test:443:10.60.3.20
       - https://www.lab.test/
     equals: "200 0"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
   - id: api-sni-cert
     description: "Khi gửi SNI api.lab.test, máy chủ trả về chứng chỉ có SAN DNS:api.lab.test"
@@ -123,7 +124,7 @@ checks:
       - -c
       - "echo | /usr/bin/openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile /srv/lab/web/pki/ca.crt 2>/dev/null | /usr/bin/openssl x509 -noout -ext subjectAltName"
     contains: "DNS:api.lab.test"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
   - id: api-mtls-valid-client
     description: "Client có chứng chỉ hợp lệ kết nối tới https://api.lab.test/ nhận HTTP 200"
@@ -149,7 +150,7 @@ checks:
       - api.lab.test:443:10.60.3.20
       - https://api.lab.test/
     equals: "200 0"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
   - id: api-mtls-rejects-no-cert
     description: "Client không gửi chứng chỉ bị api.lab.test từ chối với HTTP 400"
@@ -171,9 +172,9 @@ checks:
       - api.lab.test:443:10.60.3.20
       - https://api.lab.test/
     equals: "400"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
 hints:
-  - "Chạy echo | openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile /srv/lab/web/pki/ca.crt 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName để xem máy chủ đang trả về chứng chỉ nào cho SNI api.lab.test."
-  - "Kiểm tra các file chứng chỉ có sẵn trong /srv/lab/web/pki/ và so sánh với ssl_certificate, ssl_certificate_key và ssl_client_certificate trong block server của api.lab.test ở /srv/lab/web/nginx.conf."
-  - "Đổi block api.lab.test sang api.crt, api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt; giữ ssl_verify_client on;, rồi chạy nginx -s reload -c /srv/lab/web/nginx.conf."
+  - "Kiểm tra xem khi kết nối tới api.lab.test máy chủ đang trả về chứng chỉ nào, và đối chiếu CA đã ký client.crt với ssl_client_certificate trong /srv/lab/web/nginx.conf."
+  - "Dùng echo | openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile /srv/lab/web/pki/ca.crt 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName và openssl x509 -in /srv/lab/client/client.crt -noout -issuer."
+  - "Trong /srv/lab/web/nginx.conf, đổi block api.lab.test sang /srv/lab/web/pki/api.crt, /srv/lab/web/pki/api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt; giữ ssl_verify_client on;, rồi chạy nginx -s reload -c /srv/lab/web/nginx.conf."

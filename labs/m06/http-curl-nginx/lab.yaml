@@ -59,7 +59,7 @@ checks:
     from: client
     url: "http://10.60.1.20/health"
     status: 200
-    bodyContains: "ok\n"
+    bodyContains: "ok"
     timeoutMs: 2000
     retryMs: 2000
   - id: http-api-info
@@ -69,7 +69,7 @@ checks:
     from: client
     url: "http://10.60.1.20/api/info"
     status: 200
-    bodyContains: "ready\n"
+    bodyContains: "ready"
     timeoutMs: 2000
     retryMs: 2000
   - id: http-api-header
@@ -80,12 +80,15 @@ checks:
     argv:
       - /usr/bin/curl
       - -sS
-      - -I
+      - -o
+      - /dev/null
+      - -w
+      - "%header{x-service}"
       - --max-time
       - "3"
       - http://10.60.1.20/api/info
-    regex: "[Xx]-[Ss]ervice:\\s*net-dojo"
-    timeoutMs: 2000
+    equals: "net-dojo"
+    timeoutMs: 4000
     retryMs: 2000
   - id: http-redirect-301
     description: "Endpoint /old chuyển hướng 301 tới /api/info"
@@ -103,9 +106,9 @@ checks:
       - "3"
       - http://10.60.1.20/old
     equals: "301 http://10.60.1.20/api/info"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
 hints:
-  - "Kiểm tra file cấu hình mẫu /srv/lab/web/nginx.conf trên node web. Mọi đường dẫn pid, error_log và *_temp_path đều phải trỏ vào /srv/lab/web/."
-  - "Trong block server { listen 80; ... }, thêm ba block location = /health, location = /api/info (dùng add_header X-Service \"net-dojo\" always;) và location = /old (dùng return 301 /api/info;)."
-  - "Kiểm tra cú pháp bằng nginx -t -c /srv/lab/web/nginx.conf rồi khởi động bằng nginx -c /srv/lab/web/nginx.conf."
+  - "Trên node web đã có file cấu hình mẫu ở /srv/lab/web/nginx.conf; bạn cần thêm ba route /health, /api/info và /old trong block server cổng 80."
+  - "Dùng location = /health, location = /api/info (kèm add_header X-Service) và location = /old (kèm return 301), rồi kiểm tra cú pháp bằng nginx -t -c /srv/lab/web/nginx.conf."
+  - "Trong block server, đặt location = /health { return 200 \"ok\\n\"; }, location = /api/info { add_header X-Service \"net-dojo\" always; return 200 \"ready\\n\"; }, location = /old { return 301 /api/info; }, rồi chạy nginx -c /srv/lab/web/nginx.conf."

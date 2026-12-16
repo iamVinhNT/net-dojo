@@ -86,6 +86,18 @@ checks:
     contains: "DNS:www.lab.test"
     timeoutMs: 2000
     retryMs: 2000
+  - id: cert-signed-by-ca
+    description: "Chứng chỉ www.crt không tự ký mà được cấp bởi issuer CN=Lab Root CA"
+    failMessage: "Chứng chỉ www.crt phải có subject khác issuer và được ký bởi CN=Lab Root CA"
+    type: exec-output
+    node: web
+    argv:
+      - /bin/bash
+      - -c
+      - 's=$(/usr/bin/openssl x509 -in /srv/lab/web/pki/www.crt -noout -subject -nameopt RFC2253); i=$(/usr/bin/openssl x509 -in /srv/lab/web/pki/www.crt -noout -issuer -nameopt RFC2253); [ "${s#subject=}" != "${i#issuer=}" ] && echo "$i"'
+    equals: "issuer=CN=Lab Root CA"
+    timeoutMs: 2000
+    retryMs: 2000
   - id: https-curl-verified
     description: "Client kết nối HTTPS tới www.lab.test thành công (HTTP 200, ssl_verify_result=0) khi tin cậy ca.crt"
     failMessage: "curl --cacert /srv/lab/web/pki/ca.crt --resolve www.lab.test:443:10.60.2.20 https://www.lab.test/ chưa trả về 200 0"
@@ -106,7 +118,7 @@ checks:
       - www.lab.test:443:10.60.2.20
       - https://www.lab.test/
     equals: "200 0"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
   - id: https-curl-untrusted-fails
     description: "Client từ chối kết nối HTTPS (mã lỗi 60) khi không chỉ định --cacert"
@@ -118,9 +130,9 @@ checks:
       - -c
       - "/usr/bin/curl -sS --max-time 3 --resolve www.lab.test:443:10.60.2.20 https://www.lab.test/ >/dev/null 2>&1; echo rc=$?"
     equals: "rc=60"
-    timeoutMs: 2000
+    timeoutMs: 4000
     retryMs: 2000
 hints:
-  - "Trên node web, tạo cặp khoá và chứng chỉ Root CA tự ký trước: openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/ca.key -out /srv/lab/web/pki/ca.crt -subj \"/CN=Lab Root CA\" -days 365."
-  - "Tạo khoá và CSR cho www.lab.test, viết file mở rộng chứa subjectAltName=DNS:www.lab.test, rồi ký bằng openssl x509 -req -CA ca.crt -CAkey ca.key -CAcreateserial -extfile ..."
-  - "Kiểm tra chuỗi bằng openssl verify -CAfile /srv/lab/web/pki/ca.crt /srv/lab/web/pki/www.crt, sau đó khởi động nginx -c /srv/lab/web/nginx.conf."
+  - "Trên node web, bạn cần tạo một Root CA (CN=Lab Root CA) rồi dùng CA đó ký chứng chỉ máy chủ cho www.lab.test kèm SAN trong /srv/lab/web/pki/ trước khi chạy nginx."
+  - "Dùng openssl req -x509 để tạo ca.key/ca.crt, openssl req để tạo www.key/www.csr, và openssl x509 -req -CA ... -CAkey ... -CAcreateserial -extfile ... để ký www.crt có subjectAltName=DNS:www.lab.test."
+  - "Chạy: openssl req -x509 -newkey rsa:2048 -nodes -keyout /srv/lab/web/pki/ca.key -out /srv/lab/web/pki/ca.crt -subj \"/CN=Lab Root CA\" -days 365; tạo www.csr và www.ext (subjectAltName=DNS:www.lab.test), ký ra www.crt bằng openssl x509 -req, rồi chạy nginx -c /srv/lab/web/nginx.conf."

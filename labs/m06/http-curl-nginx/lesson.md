@@ -2,9 +2,9 @@
 
 ## 1. Khái niệm và lý do
 
-**HTTP (Hypertext Transfer Protocol)** là giao thức tầng ứng dụng hoạt động theo mô hình yêu cầu – phản hồi (request – response) giữa client và server. Mỗi phản hồi HTTP gồm ba phần:
+**HTTP (Hypertext Transfer Protocol)** là giao thức tầng ứng dụng hoạt động theo mô hình yêu cầu – phản hồi (request – response) giữa client và server. Trong **HTTP/1.1** (RFC 9112), mỗi phản hồi dạng văn bản gồm ba phần (HTTP/2 truyền khung nhị phân và không có dòng status line dạng văn bản):
 
-1. **Status line** (dòng trạng thái): chứa phiên bản giao thức, mã trạng thái (**status code**) và mô tả ngắn. Các nhóm mã thường gặp:
+1. **Status line** (dòng trạng thái): chứa phiên bản giao thức, mã trạng thái (**status code**) và mô tả ngắn. Các nhóm mã thường gặp (RFC 9110):
    - `2xx` (thành công): `200 OK` (yêu cầu xử lý thành công).
    - `3xx` (chuyển hướng): `301 Moved Permanently` (tài nguyên đã chuyển vĩnh viễn sang URL mới ghi trong header `Location`).
    - `4xx` (lỗi phía client): `400 Bad Request`, `404 Not Found`.
@@ -14,9 +14,9 @@
 
 ### nginx và curl trong thực hành
 
-- **`nginx`** là máy chủ HTTP hiệu năng cao. Trong block `server`, các block `location` khớp đường dẫn URI (`location = /path` khớp chính xác) để quyết định trả về mã trạng thái (`return 200 "..."`), chuyển hướng (`return 301 /new`), hoặc gắn thêm header (`add_header Tên "giá trị" always;`). Tham số `always` bảo đảm header được gửi kể cả khi status code khác `200` (như `4xx`/`5xx`).
+- **`nginx`** là máy chủ HTTP hiệu năng cao. Trong block `server`, các block `location` khớp đường dẫn URI (`location = /path` khớp chính xác) để quyết định trả về mã trạng thái (`return 200 "..."`), chuyển hướng (`return 301 /new`), hoặc gắn thêm header (`add_header Tên "giá trị" always;`). Mặc định `add_header` chỉ áp dụng cho các mã `200`, `201`, `204`, `206`, `301`, `302`, `303`, `304`, `307`, `308`; thêm `always` giúp header được gửi kèm cả các mã lỗi như `4xx` hay `5xx`.
 - **`curl`** là công cụ dòng lệnh để gửi yêu cầu HTTP và đọc phản hồi:
-  - `curl -I <url>`: gửi phương thức `HEAD`, chỉ in status line và headers.
+  - `curl -I <url>`: gửi phương thức `HEAD` (máy chủ trả về đúng các header như `GET` nhưng không gửi phần body), chỉ in status line và headers.
   - `curl -i <url>`: gửi `GET`, in cả headers lẫn body.
   - `curl -v <url>`: in chi tiết quá trình kết nối TCP, request gửi đi và response nhận về.
   - `curl -L <url>`: tự động đi theo chuyển hướng `301`/`302` dựa vào header `Location`.
@@ -59,6 +59,7 @@ Kết quả mong đợi: `/health` trả `200` và `ok`, `/api/info` trả `200`
 ## Nguồn
 
 - RFC 9110 — HTTP Semantics (Status Codes, Header Fields): https://datatracker.ietf.org/doc/html/rfc9110
+- RFC 9112 — HTTP/1.1 (Message Format, Status Line): https://datatracker.ietf.org/doc/html/rfc9112
 - `curl(1)` man page: https://curl.se/docs/manpage.html
 - nginx `ngx_http_core_module` (`location`, `server`): https://nginx.org/en/docs/http/ngx_http_core_module.html
 - nginx `ngx_http_headers_module` (`add_header`): https://nginx.org/en/docs/http/ngx_http_headers_module.html
