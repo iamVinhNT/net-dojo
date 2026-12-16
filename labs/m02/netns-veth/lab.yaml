@@ -1,0 +1,92 @@
+id: netns-veth
+title: "Tạo network namespace và nối cặp veth bằng lệnh ip"
+module: 2
+competencies:
+  - net.2.netns-veth
+kind: guided
+level: 1
+minutes: 15
+order: 1
+env: sandbox
+learner:
+  sysAdmin: true
+objectives:
+  - "Tạo hai network namespace mới (ns-a và ns-b) trên node host"
+  - "Tạo các cặp veth nối host <-> ns-a và ns-a <-> ns-b rồi chuyển đúng đầu vào từng namespace"
+  - "Gán địa chỉ IP, bật các interface (kể cả lo) và kiểm tra liên thông giữa các namespace"
+topology:
+  nodes:
+    - host
+  links: []
+  addresses: {}
+  routes: {}
+setup:
+  steps: []
+checks:
+  - id: netns-list
+    description: "Hai network namespace ns-a và ns-b đã được tạo"
+    failMessage: "Chưa thấy đủ ns-a và ns-b trong ip netns list."
+    type: exec-output
+    node: host
+    argv:
+      - /usr/sbin/ip
+      - netns
+      - list
+    regex: "(?=[\\s\\S]*\\bns-a\\b)(?=[\\s\\S]*\\bns-b\\b)"
+    retryMs: 0
+  - id: ns-a-addr
+    description: "Namespace ns-a có lo (127.0.0.1/8), veth-ah (10.20.1.2/24) và veth-ab (10.20.2.1/24) ở trạng thái UP"
+    failMessage: "Cấu hình interface hoặc địa chỉ IP trong ns-a chưa đúng."
+    type: exec-output
+    node: host
+    argv:
+      - /usr/sbin/ip
+      - -n
+      - ns-a
+      - -br
+      - addr
+    regex: "(?=[\\s\\S]*(?:^|\\n)lo\\s+UNKNOWN\\s+127\\.0\\.0\\.1/8)(?=[\\s\\S]*(?:^|\\n)veth-ah(?:@\\S+)?\\s+UP\\s+10\\.20\\.1\\.2/24)(?=[\\s\\S]*(?:^|\\n)veth-ab(?:@\\S+)?\\s+UP\\s+10\\.20\\.2\\.1/24)"
+    retryMs: 0
+  - id: ns-b-addr
+    description: "Namespace ns-b có lo (127.0.0.1/8) và veth-ba (10.20.2.2/24) ở trạng thái UP"
+    failMessage: "Cấu hình interface hoặc địa chỉ IP trong ns-b chưa đúng."
+    type: exec-output
+    node: host
+    argv:
+      - /usr/sbin/ip
+      - -n
+      - ns-b
+      - -br
+      - addr
+    regex: "(?=[\\s\\S]*(?:^|\\n)lo\\s+UNKNOWN\\s+127\\.0\\.0\\.1/8)(?=[\\s\\S]*(?:^|\\n)veth-ba(?:@\\S+)?\\s+UP\\s+10\\.20\\.2\\.2/24)"
+    retryMs: 0
+  - id: icmp-host-ns-a
+    description: "Node host ping được 10.20.1.2 trong ns-a"
+    failMessage: "host chưa ping được 10.20.1.2 (ns-a)."
+    type: reachable
+    from: host
+    to: "10.20.1.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1500
+    retryMs: 1000
+  - id: icmp-ns-a-ns-b
+    description: "Namespace ns-a ping được 10.20.2.2 trong ns-b"
+    failMessage: "ns-a chưa ping được 10.20.2.2 (ns-b)."
+    type: exec-output
+    node: host
+    argv:
+      - /usr/bin/nsenter
+      - --net=/run/netns/ns-a
+      - /usr/bin/ping
+      - -c
+      - "1"
+      - -W
+      - "1"
+      - "10.20.2.2"
+    contains: "1 received"
+    retryMs: 1000
+hints:
+  - "Tạo hai namespace mới bằng `ip netns add`, rồi tạo cặp veth và chuyển từng đầu vào namespace đích bằng `ip link set <if> netns <name>`."
+  - "Dùng `ip -n <name> addr add <cidr> dev <if>` và `ip -n <name> link set <if> up` (nhớ bật cả `lo` trong `ns-a` và `ns-b`)."
+  - "Trên `host`: nối `veth-ha` (`10.20.1.1/24`) <-> `veth-ah` trong `ns-a` (`10.20.1.2/24`), và `veth-ab` trong `ns-a` (`10.20.2.1/24`) <-> `veth-ba` trong `ns-b` (`10.20.2.2/24`), rồi kiểm tra bằng `ping` và `nsenter --net=/run/netns/ns-a ping -c 1 10.20.2.2`."

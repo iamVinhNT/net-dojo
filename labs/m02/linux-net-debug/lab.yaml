@@ -1,0 +1,171 @@
+id: linux-net-debug
+title: "Chẩn đoán sự cố liên thông giữa các network namespace"
+module: 2
+competencies:
+  - net.2.linux-net-debug
+kind: incident
+level: 2
+minutes: 15
+order: 3
+env: sandbox
+objectives:
+  - "Áp dụng quy trình kiểm tra link -> IP -> route -> forwarding giữa các network namespace"
+  - "Khoanh vùng điểm đứt và khắc phục sự cố định tuyến hoặc trạng thái link giữa các node"
+  - "Khôi phục kết nối ICMP và HTTP từ client tới server"
+topology:
+  nodes:
+    - client
+    - r1
+    - r2
+    - server
+  links:
+    - a: "client:eth0"
+      b: "r1:eth0"
+    - a: "r1:eth1"
+      b: "r2:eth0"
+    - a: "r2:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.20.10.10/24"
+    "r1:eth0":
+      - "10.20.10.1/24"
+    "r1:eth1":
+      - "10.20.99.1/30"
+    "r2:eth0":
+      - "10.20.99.2/30"
+    "r2:eth1":
+      - "10.20.20.1/24"
+    "server:eth0":
+      - "10.20.20.10/24"
+  routes:
+    client:
+      - to: default
+        via: "10.20.10.1"
+        dev: eth0
+    r1:
+      - to: "10.20.20.0/24"
+        via: "10.20.99.2"
+        dev: eth1
+    server:
+      - to: default
+        via: "10.20.20.1"
+        dev: eth0
+setup:
+  steps:
+    - node: r1
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+    - node: r2
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: r1
+      argv:
+        - /usr/sbin/ip
+        - link
+        - set
+        - dev
+        - eth1
+        - down
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 80;
+            location / {
+              return 200 "net-dojo-m02-ok\n";
+            }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+    - node: server
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/server/nginx.conf
+checks:
+  - id: r1-eth1-up
+    description: "Interface eth1 trên r1 ở trạng thái UP"
+    failMessage: "Interface eth1 trên r1 vẫn đang DOWN."
+    type: exec-output
+    node: r1
+    argv:
+      - /usr/sbin/ip
+      - -br
+      - link
+      - show
+      - dev
+      - eth1
+    contains: "UP"
+    retryMs: 0
+  - id: r1-ip-forward
+    description: "Router r1 đã bật knob toàn cục net.ipv4.ip_forward=1"
+    failMessage: "net.ipv4.ip_forward trên r1 vẫn đang là 0 (bài yêu cầu bật knob toàn cục này)."
+    type: exec-output
+    node: r1
+    argv:
+      - /usr/sbin/sysctl
+      - -n
+      - net.ipv4.ip_forward
+    equals: "1"
+    retryMs: 0
+  - id: r2-return-route
+    description: "Router r2 có route về mạng 10.20.10.0/24 qua 10.20.99.1 trên eth0"
+    failMessage: "r2 chưa định tuyến được về 10.20.10.10 qua 10.20.99.1."
+    type: route-via
+    from: r2
+    to: "10.20.10.10"
+    via: "10.20.99.1"
+    dev: eth0
+    retryMs: 0
+  - id: r2-return-subnet
+    description: "Route hồi đáp trên r2 phủ cả subnet 10.20.10.0/24 (không chỉ /32)"
+    failMessage: "r2 cần route cho cả subnet 10.20.10.0/24 qua 10.20.99.1, không chỉ một IP /32."
+    type: route-via
+    from: r2
+    to: "10.20.10.20"
+    via: "10.20.99.1"
+    dev: eth0
+    retryMs: 0
+  - id: icmp-client-server
+    description: "client ping được server (10.20.20.10)"
+    failMessage: "client chưa ping được tới server."
+    type: reachable
+    from: client
+    to: "10.20.20.10"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1500
+    retryMs: 1000
+  - id: http-client-server
+    description: "client gọi HTTP tới http://10.20.20.10/ nhận mã 200 và nội dung net-dojo-m02-ok"
+    failMessage: "client chưa nhận được phản hồi HTTP 200 từ server."
+    type: http
+    from: client
+    url: "http://10.20.20.10/"
+    status: 200
+    bodyContains: "net-dojo-m02-ok"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Kiểm tra từng hop từ client đi ra: trên r1 chạy `ip -br link`, `ip -br addr` và `sysctl net.ipv4.ip_forward`."
+  - "Sau khi bật `eth1` và `ip_forward=1` trên r1, kiểm tra đường về trên r2 bằng `ip route get 10.20.10.10`."
+  - "Trên r1 chạy `ip link set dev eth1 up`, `ip route add 10.20.20.0/24 via 10.20.99.2 dev eth1` và `sysctl -w net.ipv4.ip_forward=1`; trên r2 chạy `ip route add 10.20.10.0/24 via 10.20.99.1 dev eth0`."
