@@ -150,15 +150,15 @@ checks:
     timeoutMs: 3000
     retryMs: 3000
   - id: haproxy-stats-up
-    description: "Cả hai backend s1 và s2 ở trạng thái UP trong HAProxy stats"
-    failMessage: "HAProxy stats chưa ghi nhận s1 và s2 cùng ở trạng thái UP (không được tắt health check)"
+    description: "Cả hai backend s1 và s2 ở trạng thái UP với kiểm tra HTTP 200 trong HAProxy stats"
+    failMessage: "HAProxy stats chưa ghi nhận s1 và s2 ở trạng thái UP:L7OK:200"
     type: exec-output
     node: i6-proxy
     argv:
       - /bin/bash
       - -c
-      - "echo 'show stat' | /usr/bin/socat - UNIX-CONNECT:/srv/lab/i6-proxy/admin.sock"
-    regex: "app,s1,[^\\n]*,UP,[^\\n]*\\napp,s2,[^\\n]*,UP,"
+      - "echo 'show stat' | /usr/bin/socat - UNIX-CONNECT:/srv/lab/i6-proxy/admin.sock | /usr/bin/awk -F, '$2==\"s1\"||$2==\"s2\"{print $2\":\"$18\":\"$37\":\"$38}' | /usr/bin/sort"
+    equals: "s1:UP:L7OK:200\ns2:UP:L7OK:200"
     timeoutMs: 2000
     retryMs: 3000
   - id: backends-unchanged

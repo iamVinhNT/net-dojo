@@ -20,7 +20,6 @@ import { sandboxImage, skipDocker } from './helpers/sandbox.js';
 // fixture mock. AC20: switching incidents keeps the work done on another one. Also measures Start.
 
 const mock = validateLabs(path.join(findRepoRoot(), 'apps/api/test/fixtures/mocks')).mocks[0]!;
-const netMock1 = validateLabs(path.join(findRepoRoot(), 'labs')).mocks.find((m) => m.id === 'net-mock-1')!;
 
 describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => {
   const hex = randomBytes(3).toString('hex');
@@ -87,23 +86,28 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
   }, 300_000);
 
   it('runs net-mock-1 end-to-end: fails non-atStart checks at start, reaches 100% after all 8 solutions', async () => {
+    const loadedLabs = validateLabs(path.join(findRepoRoot(), 'labs'));
+    expect(loadedLabs.problems).toEqual([]);
+    const netMock1 = loadedLabs.mocks.find((m) => m.id === 'net-mock-1');
+    expect(netMock1).toBeDefined();
+    if (!netMock1) return;
+
     const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-exam-mock1-'));
     const targets2 = {
       containerName: `net-dojo-test-mock1-${hex}`,
       networkName: `net-dojo-test-mock1net-${hex}`,
       imageTag: skipDocker ? '' : sandboxImage(),
     };
+    const engine = new ExamEngine({
+      getMocks: () => [netMock1],
+      file: path.join(dir2, 'exam-session.json'),
+      containerName: targets2.containerName,
+      startSandbox: (labs, onLabReady) => startSandbox(labs, targets2, onLabReady),
+      deleteSandbox: () => deleteSandbox(targets2),
+      closeTerminals: () => {},
+      onSandboxTaken: () => {},
+    });
     try {
-      const engine = new ExamEngine({
-        getMocks: () => [netMock1],
-        file: path.join(dir2, 'exam-session.json'),
-        containerName: targets2.containerName,
-        startSandbox: (labs, onLabReady) => startSandbox(labs, targets2, onLabReady),
-        deleteSandbox: () => deleteSandbox(targets2),
-        closeTerminals: () => {},
-        onSandboxTaken: () => {},
-      });
-
       const hostBaseline = await collectHostBaseline();
       const hostBefore = await takeHostSnapshot(await getTestBridgeNames(null), hostBaseline);
 
@@ -112,6 +116,10 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
       await engine.whenStarted();
       const startMs = Math.round(performance.now() - begin);
       console.log(`[exam] start of ${netMock1.id} (${netMock1.labs.length} incidents): ${startMs} ms`);
+      expect(startMs).toBeLessThan(60_000);
+      const started = await engine.session();
+      expect(started.starting).toBeNull();
+      expect(started.session?.status).toBe('active');
 
       for (const loaded of netMock1.labs) {
         engine.switch(loaded.id);
@@ -135,12 +143,16 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
       const result = done.session?.result;
       expect(done.session?.status).toBe('locked');
       expect(result?.reason).toBe('submit');
-      expect(result?.pass).toBe(true);
-      expect(result?.score).toBe(100);
+      const failedSummary = JSON.stringify(
+        result?.incidents.map((inc) => ({ lab: inc.lab, failed: inc.checks.filter((c) => !c.passed) })),
+      );
+      expect(result?.pass, failedSummary).toBe(true);
+      expect(result?.score, failedSummary).toBe(100);
       for (const loaded of netMock1.labs) {
         const inc = result?.incidents.find((i) => i.lab === loaded.id);
-        expect(inc?.score, `${loaded.id} score`).toBe(100);
-        expect(inc?.passed, `${loaded.id} passed`).toBe(true);
+        const incFailed = JSON.stringify(inc?.checks.filter((c) => !c.passed));
+        expect(inc?.score, `${loaded.id} score: ${incFailed}`).toBe(100);
+        expect(inc?.passed, `${loaded.id} passed: ${incFailed}`).toBe(true);
       }
 
       await deleteSandbox(targets2);
@@ -148,6 +160,8 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
         takeHostSnapshot(await getTestBridgeNames(targets2.networkName), hostBaseline),
       );
     } finally {
+      await engine.whenStarted().catch(() => {});
+      await engine.abandon().catch(() => {});
       await deleteSandbox(targets2).catch(() => {});
       fs.rmSync(dir2, { recursive: true, force: true });
     }

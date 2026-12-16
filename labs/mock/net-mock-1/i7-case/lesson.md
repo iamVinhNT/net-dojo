@@ -41,6 +41,7 @@ curl -s http://10.70.3.10/
 
 ## Nguồn
 
-- WireGuard — Quick Start & Cryptokey Routing: https://www.wireguard.com/quickstart/
+- WireGuard — Quick Start: https://www.wireguard.com/quickstart/
+- WireGuard — Cryptokey Routing: https://www.wireguard.com/#cryptokey-routing
 - `wg(8)` man page (`set`, `setconf`, `show`): https://manpages.debian.org/bookworm/wireguard-tools/wg.8.en.html
 - `ip-route(8)` man page: https://man7.org/linux/man-pages/man8/ip-route.8.html

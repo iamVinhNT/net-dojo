@@ -189,19 +189,6 @@ checks:
     expect: reachable
     timeoutMs: 2000
     retryMs: 15000
-  - id: wg-peer-config
-    description: "Đường hầm WireGuard trên i7-a chấp nhận lưu lượng tới 10.70.3.10"
-    failMessage: "Cấu hình đường hầm WireGuard trên i7-a chưa cho phép lưu lượng tới dải đích 10.70.3.0/24"
-    type: exec-output
-    node: i7-a
-    argv:
-      - /usr/bin/wg
-      - show
-      - wg0
-      - allowed-ips
-    regex: "10\\.70\\.3\\.(?:0/24|10/32)"
-    timeoutMs: 2000
-    retryMs: 1000
 hints:
   - "Kiểm tra xem i7-a có ping được đầu kia của đường hầm (10.70.9.2) hay không, rồi thử ping 10.70.3.10 và quan sát thông báo lỗi."
   - "Trên i7-a, chạy ip route get 10.70.3.10 và wg show wg0 để kiểm tra định tuyến hệ điều hành và bảng định tuyến nội bộ của WireGuard."

@@ -198,6 +198,18 @@ checks:
     bodyContains: "198.51.100.236"
     timeoutMs: 2000
     retryMs: 2000
+  - id: natgw-nat-active
+    description: "Lưu lượng từ i8-priv được dịch địa chỉ qua i8-natgw"
+    failMessage: "Chưa ghi nhận lưu lượng của i8-priv được dịch địa chỉ trên i8-natgw"
+    type: exec-output
+    node: i8-natgw
+    argv:
+      - /bin/bash
+      - -c
+      - "/usr/sbin/conntrack -L -s 10.80.2.10 2>/dev/null"
+    contains: "dst=10.80.1.3"
+    timeoutMs: 2000
+    retryMs: 2000
   - id: pub-http-internet
     description: "i8-pub vẫn truy cập được i8-internet với IP công cộng 198.51.100.235"
     failMessage: "i8-pub không còn truy cập được http://198.51.100.226/who với IP 198.51.100.235"

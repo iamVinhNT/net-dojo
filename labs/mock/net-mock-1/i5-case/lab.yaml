@@ -64,7 +64,7 @@ setup:
       argv:
         - /bin/bash
         - -c
-        - "setsid /usr/bin/socat TCP-LISTEN:9000,bind=10.50.1.1,fork,reuseaddr EXEC:/bin/cat >/dev/null 2>&1 < /dev/null &"
+        - "setsid /usr/bin/socat TCP-LISTEN:9000,fork,reuseaddr EXEC:/bin/cat >/dev/null 2>&1 < /dev/null &"
     - node: i5-app
       file: nftables.conf
       content: |
@@ -134,19 +134,16 @@ checks:
     bodyContains: "db-aux"
     timeoutMs: 2000
     retryMs: 2000
-  - id: app-fw-rules
-    description: "Tường lửa trên i5-app cho phép lưu lượng hợp lệ hoạt động đúng"
-    failMessage: "Cấu hình tường lửa trên i5-app chưa cho phép kết nối hợp lệ từ i5-app hoạt động"
-    type: exec-output
-    node: i5-app
-    argv:
-      - /usr/sbin/nft
-      - list
-      - chain
-      - inet
-      - fw
-      - input
-    regex: "ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
+  - id: db-port-9000-blocked
+    description: "Cổng 9000 trên i5-app vẫn bị chặn đối với i5-db"
+    failMessage: "Cổng 9000 trên i5-app đang bị mở cho i5-db (không được mở toàn bộ giao diện)"
+    atStart: pass
+    type: reachable
+    from: i5-db
+    to: "10.50.2.1"
+    proto: tcp
+    port: 9000
+    expect: timeout
     timeoutMs: 2000
     retryMs: 1000
   - id: client-http-app

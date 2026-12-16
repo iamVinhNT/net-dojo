@@ -18,11 +18,10 @@ curl -m 2 http://10.50.1.1/
 curl -m 2 http://10.50.2.20:8080/
 ```
 
-3. Bắt gói tin trên giao diện `eth1` của `i5-app` hoặc `eth0` của `i5-db` bằng `tcpdump -ni eth1`, đồng thời kiểm tra cấu hình tường lửa và bảng theo dõi kết nối trên `i5-app`:
+3. Bắt gói tin trên giao diện `eth1` của `i5-app` hoặc `eth0` của `i5-db` bằng `tcpdump -ni eth1`, đồng thời kiểm tra cấu hình tường lửa trên `i5-app`:
 
 ```sh
 nft -a list ruleset
-conntrack -L
 ```
 
 ## 3. Nhiệm vụ
@@ -50,5 +49,5 @@ nc -zv -w2 10.50.1.1 9000
 ## Nguồn
 
 - nftables wiki — Simple ruleset for a workstation: https://wiki.nftables.org/wiki-nftables/index.php/Simple_ruleset_for_a_workstation
-- nftables wiki — Matching connection tracking stateful information: https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_information
+- nftables wiki — Matching connection tracking stateful metainformation: https://wiki.nftables.org/wiki-nftables/index.php/Matching_connection_tracking_stateful_metainformation
 - `nft(8)` man page: https://manpages.debian.org/bookworm/nftables/nft.8.en.html
