@@ -146,7 +146,9 @@ Status: in progress. Theo module:
 - m06 ACCEPT (`df58499`; r1 BLOCK, r2 PASS; harness 5/5).
 - m07 ACCEPT (`76a363e`; r1 BLOCK, r2 PASS).
 - m08 ACCEPT (`03fa2e6`; r1 BLOCK, r2 PASS).
-- m05, m09, m10: review r1 BLOCK, worker đang sửa.
+- m05 ACCEPT (`da92562`; r1 BLOCK, r2 PASS).
+- m10 ACCEPT (r1 BLOCK, r2 BLOCK một lỗi B5; người dùng chọn worker sửa, lead kiểm: `livrables/reviews/2026-12-17-labs-m10-lead-verify.md`).
+- m09: r2 BLOCK một lỗi (B3, `pgrep` tự khớp); người dùng chọn worker sửa, lead kiểm.
 
 Báo cáo review ở `livrables/reviews/2026-12-16-labs-mNN-rN.md`.
 
