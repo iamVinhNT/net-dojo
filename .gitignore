@@ -7,3 +7,5 @@ dist/
 *.log
 coverage/
 *.tsbuildinfo
+playwright-report/
+test-results/
