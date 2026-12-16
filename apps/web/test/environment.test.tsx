@@ -96,7 +96,7 @@ describe('EnvironmentPage', () => {
     expect(await screen.findByText('Could not load sandbox status')).toBeInTheDocument();
     expect(screen.getByText('The request failed.')).toBeInTheDocument();
     expect(screen.getByText('The Net Dojo API is not answering.')).toBeInTheDocument();
-    expect(screen.getByText('Start it with `npm run dev`, then retry.')).toBeInTheDocument();
+    expect(screen.getByText(/Start it with/)).toHaveTextContent('Start it with npm run dev, then retry.');
 
     failEnv = false;
     const retryButtons = screen.getAllByRole('button', { name: 'Retry' });

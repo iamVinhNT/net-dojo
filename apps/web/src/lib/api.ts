@@ -4,8 +4,17 @@ import {
   DeleteEnvResponse,
   EnvStatusResponse,
   HealthResponse,
+  LabCheckResponse,
+  LabDetailResponse,
+  LabHintResponse,
   LabListResponse,
+  LabResetResponse,
+  LabSolutionResponse,
+  LabStartResponse,
   ProgressResponse,
+  TerminalSessionSummary,
+  TerminalSessionsResponse,
+  TopologyResponse,
 } from '@net-dojo/shared';
 
 export const PreflightCheckSchema = z.object({
@@ -88,4 +97,23 @@ export const getEnv = () => getJson('/api/env', EnvStatusResponse);
 export const deleteEnv = (env: 'sandbox') =>
   requestJson(`/api/env/${env}`, DeleteEnvResponse, { method: 'DELETE' });
 export const getLabs = () => getJson('/api/labs', LabListResponse);
+export const getLabDetail = (id: string) => getJson(`/api/labs/${id}`, LabDetailResponse);
+export const startLab = (id: string) => requestJson(`/api/labs/${id}/start`, LabStartResponse, { method: 'POST' });
+export const checkLab = (id: string) => requestJson(`/api/labs/${id}/check`, LabCheckResponse, { method: 'POST' });
+export const resetLab = (id: string) => requestJson(`/api/labs/${id}/reset`, LabResetResponse, { method: 'POST' });
+export const getLabHint = (id: string, level: 1 | 2 | 3) =>
+  requestJson(`/api/labs/${id}/hints/${level}`, LabHintResponse, { method: 'POST' });
+export const getLabSolution = (id: string) =>
+  requestJson(`/api/labs/${id}/solution`, LabSolutionResponse, { method: 'POST' });
+export const getLabTopology = (id: string) => getJson(`/api/labs/${id}/topology`, TopologyResponse);
 export const getProgress = () => getJson('/api/progress', ProgressResponse);
+
+const DeleteTerminalSessionResponse = z.strictObject({ ok: z.literal(true) });
+export const getTerminalSessions = () => getJson('/api/terminal/sessions', TerminalSessionsResponse);
+export const createTerminalSession = (node: string) =>
+  requestJson('/api/terminal/sessions', TerminalSessionSummary, {
+    method: 'POST',
+    body: { env: 'sandbox', node },
+  });
+export const deleteTerminalSession = (id: string) =>
+  requestJson(`/api/terminal/sessions/${id}`, DeleteTerminalSessionResponse, { method: 'DELETE' });

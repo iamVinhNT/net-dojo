@@ -158,6 +158,7 @@ test('keyboard navigation from shell to Environment to Path and Delete sandbox f
   await expect(page.getByTestId('confirm-dialog-cancel')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('delete-sandbox-button')).toBeFocused();
   expect(api.getDeleteCalls()).toBe(0);
 
   // Confirm -> 409 LAB_BUSY shows inside dialog -> Confirm again deletes sandbox
@@ -192,6 +193,7 @@ test('clicking Cancel in Delete sandbox dialog makes no DELETE call', async ({ p
   await expect(dialog).toBeVisible();
   await page.getByTestId('confirm-dialog-cancel').click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('delete-sandbox-button')).toBeFocused();
   expect(api.getDeleteCalls()).toBe(0);
   await expect(page.getByTestId('sandbox-card')).toBeVisible();
 });

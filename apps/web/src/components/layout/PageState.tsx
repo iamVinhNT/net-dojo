@@ -33,6 +33,18 @@ export interface PageStateErrorProps {
 
 export type PageStateProps = PageStateLoadingProps | PageStateEmptyProps | PageStateErrorProps;
 
+function renderInlineCode(text: string): React.ReactNode {
+  return text.split(/`([^`]+)`/).map((part, idx) =>
+    idx % 2 === 1 ? (
+      <code key={idx} className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+        {part}
+      </code>
+    ) : (
+      part
+    )
+  );
+}
+
 export const PageState: React.FC<PageStateProps> = (props) => {
   const [showDetail, setShowDetail] = useState(false);
 
@@ -72,7 +84,7 @@ export const PageState: React.FC<PageStateProps> = (props) => {
         )}
         <div className="max-w-md space-y-1">
           {props.title && <h2 className="text-base font-semibold text-foreground">{props.title}</h2>}
-          <p className="text-sm text-muted-foreground">{props.message}</p>
+          <p className="text-sm text-muted-foreground">{renderInlineCode(props.message)}</p>
         </div>
         {props.action && <div className="pt-1">{props.action}</div>}
       </div>
@@ -91,8 +103,8 @@ export const PageState: React.FC<PageStateProps> = (props) => {
         <AlertCircle className={cn('mt-0.5 size-5 shrink-0', tone('statusDangerIcon'))} aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-2">
           <h2 className={cn('text-base font-semibold', tone('dangerText'))}>{props.title}</h2>
-          <p className="text-sm text-foreground">{info.cause}</p>
-          <p className="text-sm text-muted-foreground">{info.nextStep}</p>
+          <p className="text-sm text-foreground">{renderInlineCode(info.cause)}</p>
+          <p className="text-sm text-muted-foreground">{renderInlineCode(info.nextStep)}</p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             {props.onRetry && (

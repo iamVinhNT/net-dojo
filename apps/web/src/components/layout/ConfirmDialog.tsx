@@ -48,6 +48,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   testId = 'confirm-dialog',
 }) => {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const errorInfo = error ? describeApiError(error) : null;
 
   return (
@@ -63,7 +64,18 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         data-testid={testId}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
+          const active = document.activeElement;
+          openerRef.current = active instanceof HTMLElement ? active : null;
           cancelRef.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const opener = openerRef.current;
+          if (opener && opener.isConnected) {
+            opener.focus();
+          } else {
+            document.getElementById('main-content')?.focus();
+          }
         }}
       >
         <DialogHeader>

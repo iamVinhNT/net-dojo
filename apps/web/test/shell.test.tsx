@@ -24,6 +24,25 @@ function mockHealthyApi() {
           k8s: { state: 'absent', imageTag: null, startedAt: null },
         });
       }
+      if (url.endsWith('/api/labs/m0-debug-flow')) {
+        return jsonResponse(200, {
+          id: 'm0-debug-flow',
+          title: 'Quy trình debug mạng',
+          module: 0,
+          kind: 'incident',
+          level: 1,
+          minutes: 15,
+          order: 1,
+          competencies: ['net.0.debug-flow'],
+          passed: false,
+          objectives: ['Debug'],
+          lesson: 'Lesson text',
+          sysAdmin: false,
+          nodes: ['client'],
+          checks: [{ id: 'c1', description: 'Check 1', weight: 1 }],
+          attempt: { started: false, hintLevel: 0, solutionShown: false, passed: false },
+        });
+      }
       if (url.endsWith('/api/labs')) return jsonResponse(200, []);
       if (url.endsWith('/api/progress')) return jsonResponse(200, { version: 1, labs: {} });
       if (url.endsWith('/api/preflight')) return jsonResponse(200, { ok: true, checks: [] });
@@ -49,7 +68,7 @@ describe('AppShell and routing', () => {
     expect(sandboxLinks[0]).toHaveAttribute('href', '/environment');
   });
 
-  it('renders /labs and /labs/:id placeholder routes', async () => {
+  it('renders /labs/:id LabDetailPage', async () => {
     mockHealthyApi();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -62,8 +81,8 @@ describe('AppShell and routing', () => {
       </QueryClientProvider>
     );
 
-    expect(await screen.findByTestId('lab-detail-placeholder-page')).toBeInTheDocument();
-    expect(screen.getByText('m0-debug-flow')).toBeInTheDocument();
+    expect(await screen.findByTestId('lab-detail-page')).toBeInTheDocument();
+    expect(screen.getByText('Quy trình debug mạng')).toBeInTheDocument();
   });
 
   it('toggles dark/light theme on documentElement', async () => {
@@ -77,7 +96,7 @@ describe('AppShell and routing', () => {
       </QueryClientProvider>
     );
 
-    expect(await screen.findByTestId('labs-placeholder-page')).toBeInTheDocument();
+    expect(await screen.findByTestId('labs-page')).toBeInTheDocument();
     const toggleBtn = screen.getByRole('button', { name: 'Toggle theme' });
     fireEvent.click(toggleBtn);
     expect(document.documentElement.classList.contains('dark')).toBe(true);

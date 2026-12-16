@@ -233,7 +233,7 @@ export const PathPage: React.FC = () => {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-xs text-muted-foreground font-mono">
-                    {nextLab.lab.kind} · Level {nextLab.lab.level} · {nextLab.lab.minutes} min
+                    {nextLab.lab.kind[0]!.toUpperCase() + nextLab.lab.kind.slice(1)} · Level {nextLab.lab.level} · {nextLab.lab.minutes} min
                   </p>
                   <Button asChild size="sm" data-testid="open-next-lab-button" className="gap-1.5 self-start sm:self-auto">
                     <NavLink to={`/labs/${nextLab.lab.id}`}>
