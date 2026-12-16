@@ -1,0 +1,121 @@
+id: mtu-pmtud-incident
+title: "Sự cố truyền dữ liệu kích thước lớn bị treo giữa hai mạng"
+module: 9
+competencies:
+  - net.9.mtu-pmtud
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Kiểm chứng kết nối gói nhỏ thành công trong khi truyền dữ liệu lớn bị treo"
+  - "Dùng ping -M do, tracepath và kiểm tra thông số giao diện, tường lửa để khoanh vùng điểm nghẽn"
+  - "Giữ nguyên MTU các giao diện trên router và khôi phục khả năng truyền dữ liệu kích thước lớn ổn định"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.90.2.10/24"
+    "router:eth0":
+      - "10.90.2.1/24"
+    "router:eth1":
+      - "10.90.3.1/24"
+    "server:eth0":
+      - "10.90.3.20/24"
+  routes:
+    client:
+      - to: default
+        via: "10.90.2.1"
+        dev: eth0
+    server:
+      - to: default
+        via: "10.90.3.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: router
+      argv:
+        - /usr/sbin/ip
+        - link
+        - set
+        - dev
+        - eth1
+        - mtu
+        - "1400"
+    - node: router
+      file: nftables.conf
+      content: |
+        table inet edge {
+          chain output {
+            type filter hook output priority filter; policy accept;
+            icmp type destination-unreachable counter drop
+          }
+        }
+    - node: router
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/router/nftables.conf
+    - node: server
+      argv:
+        - /bin/bash
+        - -c
+        - setsid /usr/bin/socat -u -T 5 TCP-LISTEN:7101,reuseaddr,fork SYSTEM:'wc -c > /srv/lab/server/up.count' >/dev/null 2>&1 &
+checks:
+  - id: small-ping-ok
+    description: "Gói ping kích thước nhỏ từ client tới server hoạt động bình thường"
+    failMessage: "client không ping được tới 10.90.3.20"
+    atStart: pass
+    type: reachable
+    from: client
+    to: 10.90.3.20
+    proto: icmp
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: mtu-preserved
+    description: "MTU các giao diện của router giữ nguyên như ban đầu"
+    failMessage: "Không được thay đổi MTU trên giao diện của router (liên kết do nhà cung cấp quản lý)"
+    atStart: pass
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/ip
+      - -j
+      - link
+      - show
+      - dev
+      - eth1
+    contains: '"mtu":1400'
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: large-upload-ok
+    description: "client truyền đủ 20000 byte dữ liệu TCP tới server cổng 7101 không bị treo"
+    failMessage: "Truyền 20000 byte từ client tới 10.90.3.20:7101 bị treo hoặc không nhận đủ 20000 byte trên server"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - rm -f /srv/lab/server/up.count && ip route flush cache && head -c 20000 /dev/zero | timeout 6 nc -N -w4 10.90.3.20 7101 && sleep 1 && cat /srv/lab/server/up.count
+    equals: "20000"
+    timeoutMs: 10000
+    retryMs: 2000
+hints:
+  - "Thử kiểm tra xem gói nhỏ và gói lớn đi qua router khác nhau thế nào, và đường truyền có báo được giới hạn kích thước gói tin về cho client hay không."
+  - "Chạy ping -c 2 -M do -s 1472 10.90.3.20 và tracepath -n 10.90.3.20 trên client, rồi kiểm tra ip link và nft list ruleset trên router."
+  - "Trên router, xóa bảng đang chặn ICMP destination-unreachable (nft delete table inet edge) để khôi phục PMTUD, hoặc cấu hình MSS clamping (tcp flags syn tcp option maxseg size set rt mtu) trên chain forward."

@@ -1,0 +1,233 @@
+id: ssh-tunnel-forwarding
+title: "Chuyển tiếp cổng an toàn qua SSH tunnel"
+module: 9
+competencies:
+  - net.9.ssh-tunnel
+kind: guided
+level: 3
+minutes: 20
+order: 2
+env: sandbox
+objectives:
+  - "Thiết lập Local Port Forwarding (-L) từ client qua bastion tới dịch vụ nội bộ"
+  - "Thiết lập Remote Port Forwarding (-R) để đưa dịch vụ cục bộ lên cổng loopback trên bastion"
+  - "Dùng ProxyJump qua file cấu hình ssh_config để nhảy tới máy chủ trong mạng nội bộ"
+topology:
+  nodes:
+    - client
+    - bastion
+    - internal
+  links:
+    - a: "client:eth0"
+      b: "bastion:eth0"
+    - a: "bastion:eth1"
+      b: "internal:eth0"
+  addresses:
+    "client:eth0":
+      - "198.51.100.10/24"
+    "bastion:eth0":
+      - "198.51.100.1/24"
+    "bastion:eth1":
+      - "10.90.1.1/24"
+    "internal:eth0":
+      - "10.90.1.50/24"
+  routes:
+    internal:
+      - to: default
+        via: "10.90.1.1"
+        dev: eth0
+setup:
+  steps:
+    - node: bastion
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+    - node: client
+      file: nginx.conf
+      content: |
+        pid /srv/lab/client/nginx.pid;
+        error_log /srv/lab/client/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/client/tmp;
+          proxy_temp_path /srv/lab/client/tmp;
+          fastcgi_temp_path /srv/lab/client/tmp;
+          uwsgi_temp_path /srv/lab/client/tmp;
+          scgi_temp_path /srv/lab/client/tmp;
+          server {
+            listen 127.0.0.1:7000;
+            location / { return 200 "client-metrics-ok\n"; }
+          }
+        }
+    - node: client
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/client/tmp
+    - node: client
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/client/nginx.conf
+    - node: internal
+      file: nginx.conf
+      content: |
+        pid /srv/lab/internal/nginx.pid;
+        error_log /srv/lab/internal/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/internal/tmp;
+          proxy_temp_path /srv/lab/internal/tmp;
+          fastcgi_temp_path /srv/lab/internal/tmp;
+          uwsgi_temp_path /srv/lab/internal/tmp;
+          scgi_temp_path /srv/lab/internal/tmp;
+          server {
+            listen 8080;
+            location / { return 200 "internal-api-v1\n"; }
+          }
+        }
+    - node: internal
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/internal/tmp
+    - node: internal
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/internal/nginx.conf
+    - node: client
+      argv:
+        - /usr/bin/ssh-keygen
+        - -q
+        - -t
+        - ed25519
+        - -N
+        - ""
+        - -f
+        - /srv/lab/client/id_ed25519
+    - node: client
+      file: ssh_config
+      content: |
+        Host *
+          User root
+          IdentityFile /srv/lab/client/id_ed25519
+          UserKnownHostsFile /srv/lab/client/known_hosts
+          StrictHostKeyChecking accept-new
+          BatchMode yes
+
+        Host bastion
+          HostName 198.51.100.1
+
+        Host internal
+          HostName 10.90.1.50
+          ProxyJump bastion
+    - node: bastion
+      file: sshd_config
+      content: |
+        ListenAddress 0.0.0.0
+        HostKey /srv/lab/bastion/ssh_host_key
+        PidFile /srv/lab/bastion/sshd.pid
+        AuthorizedKeysFile /srv/lab/bastion/authorized_keys
+        UsePAM no
+        PasswordAuthentication no
+        PermitRootLogin prohibit-password
+        StrictModes no
+        AllowTcpForwarding yes
+    - node: bastion
+      argv:
+        - /bin/bash
+        - -c
+        - mkdir -p /run/sshd && ssh-keygen -q -t ed25519 -N "" -f /srv/lab/bastion/ssh_host_key && cp /srv/lab/client/id_ed25519.pub /srv/lab/bastion/authorized_keys && chmod 600 /srv/lab/bastion/authorized_keys && /usr/sbin/sshd -f /srv/lab/bastion/sshd_config -E /srv/lab/bastion/sshd.log
+    - node: internal
+      file: sshd_config
+      content: |
+        ListenAddress 0.0.0.0
+        HostKey /srv/lab/internal/ssh_host_key
+        PidFile /srv/lab/internal/sshd.pid
+        AuthorizedKeysFile /srv/lab/internal/authorized_keys
+        UsePAM no
+        PasswordAuthentication no
+        PermitRootLogin prohibit-password
+        StrictModes no
+        AllowTcpForwarding yes
+    - node: internal
+      argv:
+        - /bin/bash
+        - -c
+        - mkdir -p /run/sshd && ssh-keygen -q -t ed25519 -N "" -f /srv/lab/internal/ssh_host_key && cp /srv/lab/client/id_ed25519.pub /srv/lab/internal/authorized_keys && chmod 600 /srv/lab/internal/authorized_keys && /usr/sbin/sshd -f /srv/lab/internal/sshd_config -E /srv/lab/internal/sshd.log
+checks:
+  - id: local-forward-curl
+    description: "client truy cập được dịch vụ internal:8080 qua cổng chuyển tiếp cục bộ 127.0.0.1:18080"
+    failMessage: "Chưa truy cập được http://127.0.0.1:18080/ trên client (kiểm tra tunnel -L)"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - --max-time
+      - "2"
+      - http://127.0.0.1:18080/
+    equals: "internal-api-v1"
+    timeoutMs: 3000
+    retryMs: 2000
+  - id: local-forward-ssh
+    description: "Tiến trình ssh trên client đang giữ cổng chuyển tiếp 18080"
+    failMessage: "Không thấy tiến trình ssh lắng nghe trên cổng 18080 của client"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - ss -Htln 'sport = :18080' | grep -q ':18080' && pgrep -a -x ssh | grep -- '18080'
+    contains: "18080"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: remote-forward-curl
+    description: "bastion truy cập được dịch vụ client:7000 qua cổng chuyển tiếp ngược 127.0.0.1:19000"
+    failMessage: "Chưa truy cập được http://127.0.0.1:19000/ trên bastion (kiểm tra tunnel -R)"
+    type: exec-output
+    node: bastion
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - --max-time
+      - "2"
+      - http://127.0.0.1:19000/
+    equals: "client-metrics-ok"
+    timeoutMs: 3000
+    retryMs: 2000
+  - id: remote-forward-ssh
+    description: "Tiến trình sshd trên bastion đang giữ socket lắng nghe cổng 19000"
+    failMessage: "Không thấy tiến trình sshd lắng nghe trên cổng 19000 của bastion"
+    type: exec-output
+    node: bastion
+    argv:
+      - /usr/bin/ss
+      - -Htlnp
+      - "sport = :19000"
+    regex: '"sshd"'
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: proxyjump-known-hosts
+    description: "client đã kết nối tới internal (10.90.1.50) thông qua ProxyJump bastion"
+    failMessage: "Chưa thấy host key của 10.90.1.50 trong /srv/lab/client/known_hosts (chạy ssh -F /srv/lab/client/ssh_config internal ...)"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/ssh-keygen
+      - -l
+      - -F
+      - 10.90.1.50
+      - -f
+      - /srv/lab/client/known_hosts
+    contains: "10.90.1.50"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Kiểm tra /srv/lab/client/ssh_config đã khai báo sẵn bastion và internal; dùng ssh -L cho chuyển tiếp xuôi, ssh -R cho chuyển tiếp ngược, và ssh với ProxyJump để tới internal."
+  - "Dùng cờ -f -N -F /srv/lab/client/ssh_config cùng -L 127.0.0.1:18080:10.90.1.50:8080 và -R 127.0.0.1:19000:127.0.0.1:7000; dùng -F thay vì -J kèm -o trên dòng lệnh để tùy chọn không bị rớt ở chặng nhảy."
+  - "Chạy lần lượt trên client: ssh -f -N -F /srv/lab/client/ssh_config -L 127.0.0.1:18080:10.90.1.50:8080 bastion, rồi ssh -f -N -F /srv/lab/client/ssh_config -R 127.0.0.1:19000:127.0.0.1:7000 bastion, rồi ssh -F /srv/lab/client/ssh_config internal hostname."
