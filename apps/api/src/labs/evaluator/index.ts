@@ -429,6 +429,7 @@ function result(check: Check, passed: boolean, message: string): CheckResult {
     id: check.id,
     passed,
     weight: check.weight,
+    description: check.description,
     message: sanitizeText(message),
   };
 }
@@ -438,6 +439,7 @@ function infraErrorResult(check: Check, message: string): CheckResult {
     id: check.id,
     passed: false,
     weight: check.weight,
+    description: check.description,
     message: sanitizeText(message),
     error: true,
   };

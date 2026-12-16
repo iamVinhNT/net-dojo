@@ -1,0 +1,177 @@
+id: reverse-proxy-l4-l7
+title: "Cấu hình reverse proxy và cân bằng tải L4/L7"
+module: 8
+competencies:
+  - net.8.reverse-proxy-l4-l7
+kind: guided
+level: 3
+minutes: 20
+order: 1
+env: sandbox
+objectives:
+  - "Phân biệt reverse proxy tầng 4 (TCP, mode tcp) và tầng 7 (HTTP, mode http)"
+  - "Cấu hình HAProxy làm reverse proxy L7 cân bằng tải round-robin giữa hai backend HTTP"
+  - "Cấu hình thêm frontend L4 (mode tcp) trên cổng 8080 và kiểm chứng sự khác biệt khi xử lý header HTTP"
+topology:
+  nodes:
+    - client
+    - proxy
+    - backend1
+    - backend2
+  links:
+    - bridge: pubnet
+      members:
+        - "client:eth0"
+        - "proxy:eth0"
+    - bridge: privnet
+      members:
+        - "proxy:eth1"
+        - "backend1:eth0"
+        - "backend2:eth0"
+  addresses:
+    "client:eth0":
+      - "192.0.2.10/24"
+    "proxy:eth0":
+      - "192.0.2.2/24"
+    "proxy:eth1":
+      - "10.80.1.1/24"
+    "backend1:eth0":
+      - "10.80.1.11/24"
+    "backend2:eth0":
+      - "10.80.1.12/24"
+setup:
+  steps:
+    - node: backend1
+      file: nginx.conf
+      content: |
+        pid /srv/lab/backend1/nginx.pid;
+        error_log /srv/lab/backend1/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/backend1/tmp;
+          proxy_temp_path /srv/lab/backend1/tmp;
+          fastcgi_temp_path /srv/lab/backend1/tmp;
+          uwsgi_temp_path /srv/lab/backend1/tmp;
+          scgi_temp_path /srv/lab/backend1/tmp;
+          server {
+            listen 8080;
+            location / { return 200 "backend=be1 host=$http_host\n"; }
+          }
+        }
+    - node: backend1
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/backend1/tmp
+    - node: backend1
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/backend1/nginx.conf
+    - node: backend2
+      file: nginx.conf
+      content: |
+        pid /srv/lab/backend2/nginx.pid;
+        error_log /srv/lab/backend2/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/backend2/tmp;
+          proxy_temp_path /srv/lab/backend2/tmp;
+          fastcgi_temp_path /srv/lab/backend2/tmp;
+          uwsgi_temp_path /srv/lab/backend2/tmp;
+          scgi_temp_path /srv/lab/backend2/tmp;
+          server {
+            listen 8080;
+            location / { return 200 "backend=be2 host=$http_host\n"; }
+          }
+        }
+    - node: backend2
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/backend2/tmp
+    - node: backend2
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/backend2/nginx.conf
+    - node: proxy
+      file: haproxy.cfg
+      content: |
+        global
+          pidfile /srv/lab/proxy/haproxy.pid
+          stats socket /srv/lab/proxy/admin.sock mode 660 level admin
+
+        defaults
+          timeout connect 5s
+          timeout client 30s
+          timeout server 30s
+
+        # Thêm frontend/backend L7 (cổng 80, mode http) và L4 (cổng 8080, mode tcp) ở đây
+checks:
+  - id: l7-http-ok
+    description: "Reverse proxy L7 trả về HTTP 200 trên cổng 80"
+    failMessage: "Client chưa nhận được HTTP 200 từ http://192.0.2.2/"
+    type: http
+    from: client
+    url: "http://192.0.2.2/"
+    status: 200
+    bodyContains: "backend=be"
+    timeoutMs: 2000
+    retryMs: 3000
+  - id: l7-round-robin
+    description: "Cổng 80 (L7) cân bằng tải round-robin luân phiên giữa be1 và be2"
+    failMessage: "Bốn lần gọi liên tiếp tới http://192.0.2.2/ chưa luân phiên đều giữa be1 và be2"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "out=''; for i in 1 2 3 4; do r=$(curl -sS --max-time 2 http://192.0.2.2/ | grep -o 'backend=be[12]'); out=\"${out:+$out,}$r\"; done; printf '%s\\n' \"$out\""
+    regex: "^(backend=be1,backend=be2,backend=be1,backend=be2|backend=be2,backend=be1,backend=be2,backend=be1)$"
+    timeoutMs: 10000
+    retryMs: 3000
+  - id: l7-header-inserted
+    description: "Proxy L7 chèn header X-Proxy-Layer: L7 vào phản hồi HTTP"
+    failMessage: "Phản hồi từ http://192.0.2.2/ chưa có header X-Proxy-Layer: L7"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sSI
+      - --max-time
+      - "2"
+      - http://192.0.2.2/
+    regex: "[Xx]-[Pp]roxy-[Ll]ayer:\\s*[Ll]7"
+    timeoutMs: 3000
+    retryMs: 3000
+  - id: l4-tcp-round-robin
+    description: "Cổng 8080 (L4 mode tcp) cân bằng tải round-robin mà không chèn header HTTP"
+    failMessage: "Cổng 8080 chưa cân bằng tải luân phiên giữa be1 và be2 hoặc đang chèn nhầm header HTTP"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "out=''; has_hdr=0; for i in 1 2 3 4; do resp=$(curl -sSi --max-time 2 http://192.0.2.2:8080/); if printf '%s' \"$resp\" | grep -qi '^x-proxy-layer:'; then has_hdr=1; fi; b=$(printf '%s' \"$resp\" | grep -o 'backend=be[12]'); out=\"${out:+$out,}$b\"; done; if [ \"$has_hdr\" -eq 1 ]; then echo HAS_HEADER; else printf '%s\\n' \"$out\"; fi"
+    regex: "^(backend=be1,backend=be2,backend=be1,backend=be2|backend=be2,backend=be1,backend=be2,backend=be1)$"
+    timeoutMs: 10000
+    retryMs: 3000
+  - id: l4-tcp-passthrough-400
+    description: "Cổng 8080 chuyển tiếp TCP thuần túy (lỗi HTTP trả trang 400 từ nginx, không phải HAProxy)"
+    failMessage: "Cổng 8080 không trả về trang 400 của nginx khi nhận request HTTP hỏng (có thể đang chạy mode http thay vì mode tcp)"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "printf 'X\\r\\n\\r\\n' | nc -w2 192.0.2.2 8080"
+    contains: "nginx"
+    timeoutMs: 4000
+    retryMs: 3000
+hints:
+  - "Kiểm tra kết nối từ proxy tới hai backend trước: curl http://10.80.1.11:8080/ và curl http://10.80.1.12:8080/. Client nằm ở mạng 192.0.2.0/24 nên chỉ gọi được 192.0.2.2."
+  - "Trong /srv/lab/proxy/haproxy.cfg, khai báo hai cặp frontend/backend: một cặp dùng mode http lắng nghe 192.0.2.2:80 kèm http-response set-header X-Proxy-Layer L7, và một cặp dùng mode tcp lắng nghe 192.0.2.2:8080."
+  - "Sau khi sửa /srv/lab/proxy/haproxy.cfg, kiểm tra cú pháp bằng haproxy -c -f /srv/lab/proxy/haproxy.cfg rồi chạy haproxy -D -f /srv/lab/proxy/haproxy.cfg."

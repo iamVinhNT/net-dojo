@@ -273,7 +273,7 @@ export class ExamEngine {
             checks = (await this.evaluate(lab.checks, runner)).checks;
           } catch (err) {
             this.logger.error({ err, lab: lab.id }, 'Final exam check failed to run');
-            checks = lab.checks.map((c) => ({ id: c.id, passed: false, weight: c.weight, message: 'Could not run this check', error: true }));
+            checks = lab.checks.map((c) => ({ id: c.id, passed: false, weight: c.weight, description: c.description, message: 'Could not run this check', error: true }));
           }
           const total = checks.reduce((n, c) => n + c.weight, 0);
           const earned = checks.reduce((n, c) => n + (c.passed && !c.error ? c.weight : 0), 0);
