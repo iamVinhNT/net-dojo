@@ -25,7 +25,7 @@ function isSameOriginOrRelativeUrl(src: string): boolean {
 
 /**
  * Renders sanitized lesson Markdown (no raw HTML, no javascript:/data: links, no remote images).
- * Code blocks wrap long lines so lessons never scroll sideways (DESIGN.md).
+ * Code blocks, inline code and links wrap long lines so lessons never scroll sideways (DESIGN.md).
  */
 export const LabMarkdown: React.FC<LabMarkdownProps> = ({ content, className }) => (
   <div data-testid="lab-markdown" className={cn('space-y-3 text-sm leading-relaxed text-foreground', className)}>
@@ -47,7 +47,7 @@ export const LabMarkdown: React.FC<LabMarkdownProps> = ({ content, className }) 
               href={href}
               target={isExternal ? '_blank' : undefined}
               rel={isExternal ? 'noreferrer noopener' : undefined}
-              className="text-link underline underline-offset-2 hover:opacity-80"
+              className="text-link underline underline-offset-2 [overflow-wrap:anywhere] hover:opacity-80"
             >
               {children}
             </a>
@@ -67,7 +67,7 @@ export const LabMarkdown: React.FC<LabMarkdownProps> = ({ content, className }) 
             );
           }
           return (
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground [overflow-wrap:anywhere]">
               {children}
             </code>
           );

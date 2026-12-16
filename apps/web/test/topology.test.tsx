@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TopologyPanel } from '../src/components/topology/index.js';
+import { buildTopologyLayout } from '../src/components/topology/topology-layout.js';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -84,5 +85,37 @@ describe('TopologyPanel', () => {
     expect(screen.getByTestId('topology-link-veth-0')).toHaveAttribute('data-down', 'true');
     expect(screen.getByTestId('topology-interfaces-table')).toHaveTextContent('expected 10.10.1.20/24, not set');
     expect(screen.getByTestId('topology-routes-table')).toHaveTextContent('10.10.1.1');
+  });
+});
+
+describe('buildTopologyLayout', () => {
+  const chain = {
+    nodes: ['client', 'router', 'server'],
+    links: [
+      { a: 'client:eth0', b: 'router:eth0' },
+      { a: 'router:eth1', b: 'server:eth0' },
+    ],
+    addresses: {},
+    routes: {},
+  };
+
+  it('keeps hop columns side by side without a width limit', () => {
+    const layout = buildTopologyLayout(chain, []);
+    expect(new Set(layout.nodes.map((n) => n.y)).size).toBe(1);
+    expect(layout.width).toBeGreaterThan(900);
+  });
+
+  it('wraps hop columns into rows so the diagram fits the panel (no sideways scroll)', () => {
+    const layout = buildTopologyLayout(chain, [], 574);
+    expect(layout.width).toBeLessThanOrEqual(574);
+    const at = (name: string) => {
+      const node = layout.nodes.find((n) => n.name === name);
+      if (!node) throw new Error(`node ${name} missing`);
+      return node;
+    };
+    const [client, router, server] = [at('client'), at('router'), at('server')];
+    expect(router.y).toBeGreaterThanOrEqual(client.y + client.height);
+    expect(server.y).toBeGreaterThanOrEqual(router.y + router.height);
+    for (const n of layout.nodes) expect(n.x + n.width).toBeLessThanOrEqual(layout.width);
   });
 });

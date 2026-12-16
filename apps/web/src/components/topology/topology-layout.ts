@@ -155,7 +155,15 @@ function buildNodeInterfaces(
   });
 }
 
-export function buildTopologyLayout(declared: Topology, live: readonly NodeState[]): TopologyLayout {
+/**
+ * Lays hop columns left to right. When `maxWidth` (the panel's inner width in px) cannot hold
+ * them all, columns wrap onto further rows so the diagram never needs sideways scrolling.
+ */
+export function buildTopologyLayout(
+  declared: Topology,
+  live: readonly NodeState[],
+  maxWidth?: number
+): TopologyLayout {
   const hops = computeNodeHops(declared);
   const liveByNode = new Map(live.map((n) => [n.node, n]));
 
@@ -171,11 +179,19 @@ export function buildTopologyLayout(declared: Topology, live: readonly NodeState
   const positionedNodes: PositionedNode[] = [];
   const nodeMap = new Map<string, PositionedNode>();
 
+  const perRow =
+    maxWidth && maxWidth > 0
+      ? Math.max(1, Math.floor((maxWidth - PAD_X * 2 + COL_GAP) / (NODE_WIDTH + COL_GAP)))
+      : Math.max(1, sortedCols.length);
+  const colsInRow = Math.min(perRow, Math.max(1, sortedCols.length));
+
   let maxBottom = PAD_Y + 100;
+  let rowTop = PAD_Y;
 
   sortedCols.forEach((colIdx, visualCol) => {
-    const x = PAD_X + visualCol * (NODE_WIDTH + COL_GAP);
-    let y = PAD_Y;
+    if (visualCol > 0 && visualCol % perRow === 0) rowTop = maxBottom - ROW_GAP + COL_GAP / 2;
+    const x = PAD_X + (visualCol % perRow) * (NODE_WIDTH + COL_GAP);
+    let y = rowTop;
     for (const nodeName of cols.get(colIdx) ?? []) {
       const ifaces = buildNodeInterfaces(nodeName, declared, liveByNode.get(nodeName));
       const lineCount = ifaces.reduce(
@@ -270,7 +286,7 @@ export function buildTopologyLayout(declared: Topology, live: readonly NodeState
 
   const width = Math.max(
     320,
-    PAD_X * 2 + Math.max(1, sortedCols.length) * NODE_WIDTH + Math.max(0, sortedCols.length - 1) * COL_GAP
+    PAD_X * 2 + colsInRow * NODE_WIDTH + (colsInRow - 1) * COL_GAP
   );
   const height = Math.max(160, maxBottom);
 

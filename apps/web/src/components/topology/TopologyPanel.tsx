@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Network, RotateCw } from 'lucide-react';
 import { PageState } from '@/components/layout/PageState.js';
@@ -36,9 +36,21 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   });
 
   const data = topologyQuery.data;
+  // Inner width of the diagram box; the layout wraps hop columns to fit it (no sideways scroll).
+  const [availableWidth, setAvailableWidth] = useState<number | undefined>(undefined);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const wrapperRef = useCallback((el: HTMLDivElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!el) return;
+    const measure = () => setAvailableWidth(el.clientWidth - 16); // p-2 on both sides
+    measure();
+    observerRef.current = new ResizeObserver(measure);
+    observerRef.current.observe(el);
+  }, []);
   const layout = useMemo(
-    () => (data ? buildTopologyLayout(data.declared, data.live) : null),
-    [data]
+    () => (data ? buildTopologyLayout(data.declared, data.live, availableWidth) : null),
+    [data, availableWidth]
   );
 
   if (!started) {
@@ -109,6 +121,7 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
       </div>
 
       <div
+        ref={wrapperRef}
         data-testid="topology-svg-wrapper"
         className="shrink-0 overflow-x-auto rounded-lg border border-border bg-background p-2"
       >
@@ -117,18 +130,37 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
           aria-label={ariaLabel}
           data-testid="topology-svg"
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          style={{ minWidth: `${layout.width}px` }}
-          className="h-auto w-full"
+          style={{ minWidth: `${layout.width}px`, width: `${layout.width}px` }}
+          className="h-auto"
         >
           {/* Links */}
           {layout.links.map((link, idx) => {
             if (link.kind === 'veth') {
               const mx = (link.x1 + link.x2) / 2;
               const my = (link.y1 + link.y2) / 2;
-              const lx1 = link.x1 + (link.x2 - link.x1) * 0.28;
-              const ly1 = link.y1 + (link.y2 - link.y1) * 0.28;
-              const lx2 = link.x1 + (link.x2 - link.x1) * 0.72;
-              const ly2 = link.y1 + (link.y2 - link.y1) * 0.72;
+              let lx1 = link.x1 + (link.x2 - link.x1) * 0.28;
+              let ly1 = link.y1 + (link.y2 - link.y1) * 0.28 - 6;
+              let lx2 = link.x1 + (link.x2 - link.x1) * 0.72;
+              let ly2 = link.y1 + (link.y2 - link.y1) * 0.72 - 6;
+              let labelAnchor: 'middle' | 'start' = 'middle';
+              let downX = mx;
+              let downY = my + 14;
+              let downAnchor: 'middle' | 'end' = 'middle';
+              // Wrapped (stacked) nodes: put the labels in the gap between the boxes, beside the line.
+              const fromNode = layout.nodes.find((n) => n.name === link.fromNode);
+              const toNode = layout.nodes.find((n) => n.name === link.toNode);
+              if (fromNode && toNode && link.x1 === link.x2) {
+                const fromAbove = fromNode.y < toNode.y;
+                const gapTop = fromAbove ? fromNode.y + fromNode.height : toNode.y + toNode.height;
+                const gapBottom = fromAbove ? toNode.y : fromNode.y;
+                lx1 = lx2 = mx + 8;
+                ly1 = fromAbove ? gapTop + 15 : gapBottom - 5;
+                ly2 = fromAbove ? gapBottom - 5 : gapTop + 15;
+                labelAnchor = 'start';
+                downX = mx - 8;
+                downY = (gapTop + gapBottom) / 2 + 4;
+                downAnchor = 'end';
+              }
               return (
                 <g key={`veth-${idx}`} data-testid={`topology-link-veth-${idx}`} data-down={link.down ? 'true' : 'false'}>
                   <line
@@ -140,14 +172,14 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
                     strokeWidth={2}
                     strokeDasharray={link.down ? '6 4' : undefined}
                   />
-                  <text x={lx1} y={ly1 - 6} textAnchor="middle" fill="var(--muted-foreground)" fontSize="12" className="font-mono">
+                  <text x={lx1} y={ly1} textAnchor={labelAnchor} fill="var(--muted-foreground)" fontSize="12" className="font-mono">
                     {link.fromIface}
                   </text>
-                  <text x={lx2} y={ly2 - 6} textAnchor="middle" fill="var(--muted-foreground)" fontSize="12" className="font-mono">
+                  <text x={lx2} y={ly2} textAnchor={labelAnchor} fill="var(--muted-foreground)" fontSize="12" className="font-mono">
                     {link.toIface}
                   </text>
                   {link.down && (
-                    <text x={mx} y={my + 14} textAnchor="middle" fill="var(--danger)" fontSize="12" fontWeight={600}>
+                    <text x={downX} y={downY} textAnchor={downAnchor} fill="var(--danger)" fontSize="12" fontWeight={600}>
                       down
                     </text>
                   )}

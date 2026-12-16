@@ -42,6 +42,13 @@ const KIND_LABELS: Record<LabKind, string> = {
   incident: 'Incident',
 };
 
+/** Scrolls to and focuses content revealed below the fold (hint, solution), like Check results. */
+function focusRevealed(elementId: string): void {
+  const el = document.getElementById(elementId);
+  el?.scrollIntoView({ behavior: 'auto', block: 'start' });
+  el?.focus();
+}
+
 export const LabDetailPage: React.FC = () => {
   const { id = '' } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
@@ -156,6 +163,8 @@ export const LabDetailPage: React.FC = () => {
         return [...prev, { level: res.level, hint: res.hint }].sort((a, b) => a.level - b.level);
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.labs.detail(id) });
+      // The hint renders below the lesson; move focus there so it is seen and announced.
+      requestAnimationFrame(() => focusRevealed(`lab-hint-${res.level}`));
     },
     onError: (err) => setActionError(err),
   });
@@ -166,6 +175,7 @@ export const LabDetailPage: React.FC = () => {
       setSolutionText(res.explanation);
       setSolutionDialogOpen(false);
       await invalidateAfterStateChange();
+      requestAnimationFrame(() => focusRevealed('solution-heading'));
     },
   });
 
@@ -443,8 +453,10 @@ export const LabDetailPage: React.FC = () => {
               {hints.map((h) => (
                 <div
                   key={h.level}
+                  id={`lab-hint-${h.level}`}
+                  tabIndex={-1}
                   data-testid={`lab-hint-${h.level}`}
-                  className="rounded-lg border border-border bg-card p-3 text-sm"
+                  className="scroll-mt-24 rounded-lg border border-border bg-card p-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <p className="text-xs font-semibold text-muted-foreground">Hint {h.level} of 3</p>
                   <p className="mt-1 leading-relaxed text-foreground">{h.hint}</p>
@@ -456,7 +468,11 @@ export const LabDetailPage: React.FC = () => {
 
         {solutionText && (
           <section aria-labelledby="solution-heading" className="space-y-2" data-testid="lab-solution-section">
-            <h2 id="solution-heading" className="text-base font-semibold text-foreground">
+            <h2
+              id="solution-heading"
+              tabIndex={-1}
+              className="scroll-mt-24 text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+            >
               Reference solution
             </h2>
             <div className="rounded-lg border border-border bg-card p-4">

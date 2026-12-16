@@ -1,0 +1,100 @@
+# Plan: gia cố cuối giai đoạn A
+
+Doc: NETDOJO-PLN-003
+Version: v1.0
+Updated: 2026-12-16 15:05 +0700
+Status: approved    Type: plan
+Approved by: người dùng, 2026-12-16 (2 wave × 2 worker Antigravity)
+Spec: `docs/specs/2026-12-16-stage-a-hardening.md` (v2, approved). Gốc: `main` sau commit chứa spec này và phần sửa UI B1–B3.
+Review: chưa có vòng nào.
+
+## Overview
+
+Spec có 18 AC, gom thành 4 task chạy trong 2 wave, mỗi wave 2 worker Antigravity qua Orca (`gemini-4-hydrogen`, effort medium, như wave 4 của plan NETDOJO-PLN-002). Lead viết brief, merge và review.
+
+Q-H1 dự kiến 3 worker song song. Đọc code thì thấy chia như vậy làm ba phần cùng sửa `runtime/service.ts`, `evaluator`, `terminal/session-manager.ts` và schema lab. Chia thành 2 wave × 2 task thì phạm vi ghi không chồng nhau.
+
+## Architecture decisions
+
+- Bỏ hẳn `learner.sysAdmin` và cờ `--sysadmin` (spec, Decisions). Container vẫn giữ `SYS_ADMIN` theo D12, để app tạo namespace của node.
+- `netns-veth`: các node `host`, `ns-a`, `ns-b` do app tạo. Người học chuyển veth vào namespace bằng `ip link set <dev> netns <ns>`. Spike 2026-12-16 xác nhận lệnh này chạy được khi không có `SYS_ADMIN`; còn `ip -n` và `ip netns add` thì bị chặn.
+- Tên sandbox dùng cho test lấy từ biến môi trường `NET_DOJO_SANDBOX_CONTAINER` và `NET_DOJO_SANDBOX_NETWORK`, phải khớp `^net-dojo-test-`. Không đặt biến thì dùng tên thật.
+- Trường `atStart: pass` là tùy chọn trên mỗi check, mặc định là phải fail lúc Start.
+- File dùng chung giữa task cùng wave: Task H1 chỉ xóa dòng `sysAdmin` trong `apps/api/src/labs/runtime/service.ts`, `apps/api/src/routes/labs.ts` và `packages/shared/src/labs-api.ts`. Phần còn lại của ba file đó do Task H3 sở hữu. Lead gộp các hunk khi merge.
+
+## Task List
+
+### Wave 1 (song song)
+
+### Task H1: Bỏ sysAdmin, lab netns-veth dùng node do app tạo
+Type: implement    Size: L
+Covers: AC1, AC2, AC3, AC4
+Description: Bỏ `--sysadmin` khỏi `node-shell` và `node-shell-stage2`; mọi đường gọi luôn drop `cap_sys_admin`. Bỏ `learner` khỏi schema lab; loader từ chối khóa này. Bỏ tham số `sysAdmin` ở `env/sandbox.ts`, evaluator và `terminal/session-manager.ts`. Viết lại `labs/m02/netns-veth` (lab, lesson, solution) theo node `host`, `ns-a`, `ns-b`. Thêm probe AC2 vào `tests/int/sandbox-image.int.test.ts`. Sửa test và fixture còn dùng sysAdmin. Cập nhật D1 và D13 (superseded) trong `docs/ARCHITECTURE.md`, cùng dòng invariant trong `AGENTS.md`.
+Acceptance: - [ ] AC1–AC4 có bằng chứng - [ ] harness module 2 pass - [ ] `lab-content-reviewer` PASS cho `netns-veth`
+Verify: - [ ] `NET_DOJO_HARNESS_MODULE=2 npm run test:int -- labs` - [ ] `npm run test:int -- sandbox-image` - [ ] `bash scripts/verify.sh full`
+Depends on: none
+Write scope (sole owner): `images/sandbox/`, `packages/shared/src/lab.ts`, `packages/shared/test/lab.test.ts`, `apps/api/src/env/sandbox.ts`, `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, `apps/api/src/terminal/session-manager.ts`, `labs/m02/netns-veth/`, `apps/api/test/fixtures/labs/m02/`, `tests/int/sandbox-image.int.test.ts`, `docs/ARCHITECTURE.md`, `AGENTS.md`; test của các file đó.
+Shared: chỉ xóa dòng `sysAdmin` trong `runtime/service.ts`, `routes/labs.ts`, `packages/shared/src/labs-api.ts`, `tests/e2e/lab.e2e.test.ts`.    Off limits: `apps/web/`, `apps/api/src/progress/`, `tests/int/labs.int.test.ts`, `tests/int/host-diff.int.test.ts`.
+Review: correctness, `sandbox-isolation-reviewer` (bắt buộc), `lab-content-reviewer`.
+Status: todo
+
+### Task H3: Tiến độ không mất im lặng, badge Passed, topology xếp chồng
+Type: implement    Size: L
+Covers: AC6, AC7, AC8, AC9, AC18
+Description: Store tiến độ dời file hỏng sang chỗ khác một lần rồi dùng file mới. `recordCheck` trả kết quả ghi; response Check có `progressSaved`. Check có kết quả `error` thì không ghi attempt. Start hoặc Reset lỗi trước khi xóa container thì giữ `activeLabId`. Trang lab hiện cảnh báo khi `progressSaved: false`; badge lấy từ `lab.passed` hoặc `assisted` đã lưu. Topology xếp chồng: mỗi cạnh có đường đi riêng, nhãn interface sát box của node, không đè nhau; viền focus `focus-visible:outline-solid` cho hint, solution và Check results.
+Acceptance: - [ ] AC6–AC9, AC18 có test hỏng trước và qua sau - [ ] kiểm trên trình duyệt thật `bridge-forward` và `debug-flow-layers` ở 1280 và 390 px, dùng `NET_DOJO_DATA_DIR` tạm
+Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:e2e` - [ ] `bash scripts/verify.sh full`
+Depends on: none
+Write scope (sole owner): `apps/api/src/progress/`, `apps/api/src/labs/runtime/`, `apps/api/src/routes/labs.ts`, `packages/shared/src/labs-api.ts`, `apps/web/src/`, `apps/web/test/`, `tests/e2e/`; test của các file đó.    Off limits: mọi file thuộc phạm vi của H1 (trừ xung đột merge do lead xử lý).
+Review: correctness, UI.
+Status: todo
+
+### Checkpoint: sau wave 1
+- [ ] merge H1, H3 vào `main`; `verify full` qua
+- [ ] review H1 (correctness, sandbox-isolation, nội dung) và H3 (correctness, UI); tối đa hai vòng mỗi task
+
+### Wave 2 (song song, sau checkpoint wave 1)
+
+### Task H2: Cô lập test, harness chặt hơn, host-diff, argv tuyệt đối
+Type: implement    Size: L
+Covers: AC5, AC10, AC11, AC12, AC13
+Description: API đọc `NET_DOJO_SANDBOX_CONTAINER` và `NET_DOJO_SANDBOX_NETWORK` (phải khớp `^net-dojo-test-`, khác thì từ chối khởi động). Mọi test tích hợp dùng tên `net-dojo-test-*`. Thêm `atStart: pass` vào schema check. Harness kiểm từng check lúc Start và chụp trạng thái host quanh vòng đời từng lab, có thêm sysctl net của host. host-diff chỉ bỏ qua veth có master là bridge của network khác. Loader bắt `argv[0]` tuyệt đối cho setup và `exec-output`; sửa lab m01.
+Acceptance: - [ ] AC5, AC10–AC13 có bằng chứng - [ ] container mồi `net-dojo-sandbox` giữ nguyên ID sau `npm run test:int`
+Verify: - [ ] `npm run test:int` - [ ] `npm run labs:validate` - [ ] `bash scripts/verify.sh full`
+Depends on: H1 (schema và loader)
+Write scope (sole owner): `apps/api/src/config/`, `apps/api/src/env/sandbox.ts` (chỉ phần chọn tên), `packages/shared/src/lab.ts`, `apps/api/src/labs/loader/`, `labs/m01/`, `tests/int/` (trừ file mới của H4), `scripts/`.    Off limits: `apps/web/`, `apps/api/src/terminal/`, `apps/api/src/labs/evaluator/`.
+Review: correctness, `sandbox-isolation-reviewer` (vì có test host-diff).
+Status: todo
+
+### Task H4: Terminal và evaluator: token, Origin, giới hạn regex, credential ttyd
+Type: implement    Size: M
+Covers: AC14, AC15, AC16
+Description: `GET /api/terminal/sessions` không trả token; mọi route `/api/terminal/*` kiểm Origin và Sec-Fetch-Site. Nếu web đang dùng token từ danh sách thì sửa web cho khớp (chỉ `apps/web/src/components/terminal/` và `apps/web/src/lib/`). Evaluator so regex trên tối đa 64 KiB. Credential ttyd không còn trong argv trên host. Probe tích hợp nằm ở file mới `tests/int/ttyd-credential.int.test.ts`.
+Acceptance: - [ ] AC14–AC16 có test hỏng trước và qua sau
+Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:int -- terminal ttyd-credential` - [ ] `bash scripts/verify.sh full`
+Depends on: H1 (session-manager, evaluator), H3 (web)
+Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/terminal.ts`, `apps/api/src/server/guards.ts`, `apps/api/src/labs/evaluator/`, `images/sandbox/` (nếu cần wrapper ttyd), `apps/web/src/components/terminal/`, `apps/web/src/lib/`, `tests/int/ttyd-credential.int.test.ts`; test của các file đó.    Off limits: phạm vi của H2.
+Review: correctness, security, `sandbox-isolation-reviewer` (terminal, process execution).
+Status: todo
+
+### Checkpoint cuối
+- [ ] merge H2, H4; `verify full` qua (AC17)
+- [ ] review mỗi task tối đa hai vòng; chạy lại pass UI cho AC18 nếu H4 sửa web
+- [ ] cập nhật `docs/STATUS.md`, change-log, CHANGELOG; tick checkpoint cuối của NETDOJO-PLN-002; người dùng duyệt sang giai đoạn B
+
+## AC coverage
+
+AC1–AC4 → H1 · AC5 → H2 · AC6–AC9 → H3 · AC10–AC13 → H2 · AC14–AC16 → H4 · AC17 → mọi checkpoint · AC18 → H3.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Merge H1 và H3 xung đột ở `service.ts`, `routes/labs.ts`, `labs-api.ts` | Chậm merge | H1 chỉ xóa dòng `sysAdmin`; lead merge H1 trước rồi rebase H3 |
+| Harness chặt hơn (AC10) làm lab hiện có fail | Phải sửa lab module 0–3 | H2 được sửa `labs/m01/` và khai báo `atStart: pass` có lý do; lab module khác thì hỏi lead |
+| Đổi tên sandbox cho test làm hỏng `verify full` | Chặn checkpoint | H2 chạy `verify full` trong worktree trước khi báo xong |
+| Worker chạy test tích hợp song song trên cùng Docker | Test chập chờn | Harness chạy tuần tự qua `flock` như wave 4 |
+
+## Open questions
+
+None.
