@@ -30,6 +30,7 @@ describe('ERROR_CODES', () => {
         'INVALID_CONTENT_TYPE',
         'NOT_FOUND',
         'PAYLOAD_TOO_LARGE',
+        'PROGRESS_STATE_UNREADABLE',
         'VALIDATION_FAILED',
       ].sort(),
     );

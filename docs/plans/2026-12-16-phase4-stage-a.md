@@ -117,10 +117,12 @@ Verify: - [ ] `npx vitest run apps/api/test/{runtime,progress}` - [ ] `npm run t
 Depends on: 4, 5, 6
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/progress/`, `apps/api/src/jobs/`, `apps/api/src/routes/{labs,progress}.ts` (phần POST), `tests/int/labs.int.test.ts`    Off limits: `packages/shared`
 Shared interface/resource: Docker của host
-Status: todo
+Review: vòng 1 (commit `01f7e8f`) `sandbox-isolation-reviewer` PASS; correctness BLOCK: Start lab B lỗi thì lab A vẫn được coi là đang chạy dù container đã bị xóa (Check A trả check lỗi thay vì `LAB_NOT_STARTED`; không chấm đạt sai). Khóa, ghi tiến độ atomic, `allPassed`, harness đạt. Đã giao worker sửa kèm: body 503 của `GET /api/progress` lộ đường dẫn host, xóa env lỗi giữa chừng vẫn bỏ lab đang chạy, harness kiểm không có check lỗi sau Reset, unit test không đụng `.data` thật, bỏ export thừa. Mã lỗi mới `PROGRESS_STATE_UNREADABLE` chuyển vào shared khi merge.
+Vòng 2 (commit `5bf23a0`): correctness PASS; test B1 fail trên `01f7e8f`, pass trên bản sửa; unit test không còn đụng `.data` thật. Để sau: test cho xóa env lỗi giữa chừng; `env-sandbox.test.ts` nên dùng thư mục data tạm.
+Status: ACCEPT (merge 2026-12-16)
 
 ### Checkpoint: sau wave 2
-- [ ] gọi API bằng curl: Start lab fixture, Check fail, áp lời giải, Check pass, Reset; host-diff sạch; review `sandbox-isolation-reviewer` cho Task 4 và 7
+- [x] gọi API bằng curl: Start lab fixture, Check fail, áp lời giải, Check pass, Reset; host-diff sạch; review `sandbox-isolation-reviewer` cho Task 4 và 7 (2026-12-16, nhánh Task 7 `5bf23a0`, API build chạy với `NET_DOJO_LABS_DIR` = thư mục fixture và data dir tạm: Start 200; Check fail (ICMP timeout); gợi ý 3 trước 1 → 400 `INVALID_HINT_LEVEL`; sửa như người học qua `node-shell` → Check pass, `progress.json` có `passedAt`, `assisted: true`; Reset → Check fail; Reset và DELETE cùng lúc → 409 `LAB_BUSY`; DELETE → container và network biến mất, Check → 409 `LAB_NOT_STARTED`; Origin lạ 403, id sai 400. Host: route IPv4, `resolv.conf` và mọi link không phải veth không đổi; 4 veth trên `docker0` mất lúc 08:55:50 thuộc container khác chạy từ 08:46, không phải của app)
 
 ### Wave 3 (terminal, topology, giao diện)
 

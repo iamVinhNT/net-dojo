@@ -1,4 +1,4 @@
-import { LabId, type LabProgress, type ProgressFile } from '@net-dojo/shared';
+import { ERROR_CODES, LabId, type LabProgress, type ProgressFile } from '@net-dojo/shared';
 import {
   PROGRESS_FILE_VERSION,
   moveAsideCorrupt,
@@ -7,7 +7,7 @@ import {
   writeProgressFileAtomic,
 } from './file.js';
 
-export const PROGRESS_STATE_UNREADABLE = 'PROGRESS_STATE_UNREADABLE' as const;
+export const PROGRESS_STATE_UNREADABLE = ERROR_CODES.PROGRESS_STATE_UNREADABLE;
 
 export class ProgressUnreadableError extends Error {
   public readonly code = PROGRESS_STATE_UNREADABLE;

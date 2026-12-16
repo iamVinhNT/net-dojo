@@ -1,11 +1,13 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v4.4    Updated: 2026-12-16 08:26 +0700
+Doc: NETDOJO-ARC-001    Version: v4.5    Updated: 2026-12-16 08:59 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
 
 v2: sửa ba lỗi chặn và các follow-up của review bảo mật vòng 1 (`livrables/reviews/2026-12-15-architecture-security-r1.md`).
 
 v3: người dùng chấp nhận D8 và cách sửa N1 của review vòng 2 (`livrables/reviews/2026-12-15-architecture-security-r2.md`) ngày 2026-12-15. node-shell dùng `nsenter`, bỏ `/etc/netns`, dịch vụ lab chạy qua node-shell (D11, spike S1b).
+
+v4.5: mã lỗi `PROGRESS_STATE_UNREADABLE` (Task 7). Không đổi thiết kế.
 
 v4.4: thư mục lab là `labs/mNN/<id>`; ghi chú profile AppArmor của host gắn vào binary trong sandbox (Task 4). Không đổi thiết kế.
 
@@ -165,6 +167,7 @@ Lỗi luôn có dạng `{ error: { code, message } }`, giống Kube Dojo. Mã l�
 | `ENV_NOT_READY` | 409 | Môi trường chưa sẵn sàng |
 | `DOCKER_UNAVAILABLE` | 503 | Docker không chạy hoặc không có quyền |
 | `EXAM_STATE_UNREADABLE` | 503 | Không đọc được file phiên thi |
+| `PROGRESS_STATE_UNREADABLE` | 503 | `progress.json` hỏng, không đọc được hoặc của phiên bản mới hơn; file được giữ nguyên |
 | `INTERNAL_ERROR` | 500 | Lỗi nội bộ |
 
 Route nào làm thay đổi trạng thái đều khai `mutating: true`, và test sẽ liệt kê danh sách các route đó.

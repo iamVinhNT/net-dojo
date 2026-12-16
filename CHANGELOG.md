@@ -8,6 +8,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
+- Phase 4 wave 2: runtime lab với khóa sandbox, tiến độ lưu atomic, `POST /api/labs/:id/*`, `GET /api/progress`, harness lab ([chi tiết](change-log/2026-12-16-0905-phase4-wave2-runtime.md)).
 - Phase 4 wave 2: vòng đời sandbox và dựng topology, loader lab và `labs:validate`, evaluator 5 loại check, `GET /api/env`, `GET /api/labs` ([chi tiết](change-log/2026-12-16-0830-phase4-wave2-engine.md)).
 - Phase 4 wave 1: image sandbox với `node-shell`, schema lab và 5 loại check, gọi tiến trình và Docker chỉ qua tên `net-dojo-*`, `GET /api/preflight`, `DESIGN.md` v2 ([chi tiết](change-log/2026-12-16-0039-phase4-wave1.md)).
 - Khung mã phase 3: workspace, API có guard và `/api/health`, web có brand, lint cấm shell, hook gitleaks, verify ba tầng ([chi tiết](change-log/2026-12-15-2357-phase3-skeleton.md)).
