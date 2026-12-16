@@ -1,0 +1,67 @@
+id: fixture-gateway
+title: "Khắc phục sự cố gateway chuyển tiếp gói tin"
+module: 1
+competencies:
+  - net.1.routing
+kind: incident
+level: 1
+minutes: 10
+order: 1
+env: sandbox
+objectives:
+  - "Kiểm tra cấu hình định tuyến trên client và server"
+  - "Khôi phục chuyển tiếp gói tin IPv4 trên router để client kết nối tới server"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.10.1.2/24"
+    "router:eth0":
+      - "10.10.1.1/24"
+    "router:eth1":
+      - "10.10.2.1/24"
+    "server:eth0":
+      - "10.10.2.2/24"
+  routes:
+    client:
+      - to: default
+        via: "10.10.1.1"
+        dev: eth0
+    server:
+      - to: default
+        via: "10.10.2.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+checks:
+  - id: icmp-client-server
+    description: "Client ping được tới server qua router"
+    type: reachable
+    from: client
+    to: "10.10.2.2"
+    proto: icmp
+    expect: reachable
+  - id: client-route
+    description: "Client định tuyến tới server qua gateway 10.10.1.1"
+    type: route-via
+    from: client
+    to: "10.10.2.2"
+    via: "10.10.1.1"
+    dev: eth0
+hints:
+  - "Kiểm tra bảng định tuyến trên client bằng lệnh ip route."
+  - "Kiểm tra tham số net.ipv4.ip_forward trên router bằng sysctl net.ipv4.ip_forward."
+  - "Bật chuyển tiếp gói tin IPv4 trên router: sysctl -w net.ipv4.ip_forward=1."

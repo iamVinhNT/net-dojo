@@ -22,6 +22,7 @@ import {
   resolveAllowDevOrigins,
 } from './guards.js';
 import { validateWithSchema } from './validation.js';
+import { initLabCatalog, isLabCacheInitialized } from '../labs/loader/index.js';
 
 export interface ServerOptions {
   host?: string;
@@ -142,6 +143,18 @@ export function buildServer(options?: ServerOptions): FastifyInstance {
       },
     },
   });
+
+  if (!isLabCacheInitialized()) {
+    const { error } = initLabCatalog();
+    if (error) {
+      for (const prob of error.problems) {
+        server.log.error(
+          { file: prob.file, field: prob.field, message: prob.message },
+          'Lab validation error',
+        );
+      }
+    }
+  }
 
   // Hook 1: onRequest guard — Absolute-form target check and Host header check for EVERY request
   server.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {

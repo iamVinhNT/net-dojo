@@ -1,0 +1,7 @@
+steps:
+  - node: router
+    argv:
+      - sysctl
+      - -w
+      - net.ipv4.ip_forward=1
+explanation: "Bật chuyển tiếp gói tin IPv4 trên router bằng sysctl -w net.ipv4.ip_forward=1."

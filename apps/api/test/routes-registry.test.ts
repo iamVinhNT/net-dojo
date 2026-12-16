@@ -7,6 +7,8 @@ describe('route registry', () => {
     expect(listRoutes()).toEqual([
       { method: 'GET', path: '/api/health', mutating: false },
       { method: 'GET', path: '/api/preflight', mutating: false },
+      { method: 'GET', path: '/api/labs', mutating: false },
+      { method: 'GET', path: '/api/labs/:id', mutating: false },
     ]);
   });
 
