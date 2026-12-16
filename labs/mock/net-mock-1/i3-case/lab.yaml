@@ -104,18 +104,18 @@ checks:
       - "10.30.2.50"
     timeoutMs: 2000
     retryMs: 2000
-  - id: client-resolves-db
+  - id: client-resolves-db-cached
     description: "i3-client phân giải các bản ghi khác của vùng app.internal (db.app.internal) qua i3-resolver"
-    failMessage: "i3-resolver chưa chuyển tiếp truy vấn vùng app.internal tới máy chủ authoritative (db.app.internal không phân giải được)"
-    type: dns-answer
-    from: i3-client
-    server: "10.30.1.3"
-    name: db.app.internal
-    rtype: A
-    expect:
-      - "10.30.2.60"
-    timeoutMs: 2000
-    retryMs: 2000
+    failMessage: "i3-client chưa nhận được câu trả lời hợp lệ từ bộ nhớ đệm của i3-resolver cho db.app.internal"
+    type: exec-output
+    node: i3-client
+    argv:
+      - /bin/bash
+      - -c
+      - "dig +time=1 +tries=1 +noall +answer @10.30.1.3 db.app.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +comments +answer @10.30.1.3 db.app.internal | awk '/^;; flags:/{ok=/^;; flags: qr rd ra;/} ok && /IN[ \\t]+A/'"
+    regex: "^db\\.app\\.internal\\.\\s+(?:[1-9]|[12][0-9]|30)\\s+IN\\s+A\\s+10\\.30\\.2\\.60$"
+    timeoutMs: 5000
+    retryMs: 3000
 hints:
   - "Trên i3-client, thử dig @10.30.1.3 api.app.internal; trên i3-resolver, thử dig @10.30.2.2 api.app.internal để kiểm tra máy chủ authoritative có phản hồi bình thường không."
   - "Kiểm tra /srv/lab/i3-resolver/dnsmasq.conf và /srv/lab/i3-resolver/dns.log trên i3-resolver, đối chiếu địa chỉ upstream với IP thực tế của i3-auth."

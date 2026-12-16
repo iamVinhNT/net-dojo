@@ -39,7 +39,7 @@ Tìm và sửa đúng cấu hình trên **`i1-gw`** để `i1-client` truy cập
 ## 4. Cách tự kiểm tra
 
 1. Từ `i1-client`, gọi lại `curl -s http://198.51.100.1/` và xác nhận nhận được `i1-app-ok`.
-2. Trên `i1-gw`, chạy `conntrack -L -p tcp --dport 80` để xác nhận cặp địa chỉ trả lời xuất phát từ đúng IP và cổng của `i1-app`.
+2. Trên `i1-gw`, chạy `conntrack -L -p tcp --dport 80` để xác nhận luồng kết nối từ `i1-client` đã có phản hồi hợp lệ.
 
 ## Nguồn
 

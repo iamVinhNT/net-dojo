@@ -9,7 +9,7 @@ minutes: 7
 env: sandbox
 objectives:
   - "Kiểm tra luồng kết nối từ i1-client qua i1-gw tới i1-app bằng curl, ss và conntrack"
-  - "Đối chiếu cấu hình dịch vụ trên i1-app với quy tắc xử lý lưu lượng trên i1-gw"
+  - "Kiểm tra cấu hình dịch vụ trên i1-app và bộ quy tắc mạng trên i1-gw"
   - "Khôi phục truy cập HTTP tới http://198.51.100.1/ mà vẫn giữ nguyên chính sách lọc hiện có"
 topology:
   nodes:
@@ -121,9 +121,9 @@ checks:
     bodyContains: "i1-app-ok"
     timeoutMs: 2000
     retryMs: 2000
-  - id: conntrack-dnat-8080
-    description: "Bảng conntrack trên i1-gw ghi nhận phiên TCP cổng 80 được chuyển tiếp tới 10.10.1.10:8080"
-    failMessage: "Chưa thấy bản ghi conntrack chuyển tiếp lưu lượng cổng 80 tới 10.10.1.10:8080 trên i1-gw"
+  - id: conntrack-reply-from-app
+    description: "Bảng conntrack trên i1-gw cho thấy phiên HTTP của i1-client được i1-app trả lời"
+    failMessage: "Chưa thấy phiên HTTP từ i1-client được i1-app trả lời"
     type: exec-output
     node: i1-gw
     argv:

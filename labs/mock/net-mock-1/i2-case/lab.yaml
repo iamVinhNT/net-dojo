@@ -54,17 +54,16 @@ setup:
         - -c
         - /srv/lab/i2-api/nginx.conf
 checks:
-  - id: api-listen-external
-    description: "Dịch vụ trên i2-api lắng nghe ở cổng 8080 trên địa chỉ mạng của node (không chỉ loopback)"
-    failMessage: "Socket cổng 8080 trên i2-api chưa lắng nghe trên 10.20.1.20 hoặc tất cả giao diện"
+  - id: api-listen-ready
+    description: "Socket cổng 8080 của nginx trên i2-api nhận được kết nối từ i2-client"
+    failMessage: "Socket cổng 8080 của nginx trên i2-api chưa sẵn sàng cho i2-client"
     type: exec-output
     node: i2-api
     argv:
       - /usr/bin/ss
-      - -tln
-      - sport
-      - "= :8080"
-    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.20\\.1\\.20|\\[::\\]):8080\\b"
+      - -Htlnp
+      - "sport = :8080"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.20\\.1\\.20|\\[::\\]):8080\\s+\\S+\\s+users:\\(\\(\"nginx\""
     timeoutMs: 2000
     retryMs: 1000
   - id: http-client-api

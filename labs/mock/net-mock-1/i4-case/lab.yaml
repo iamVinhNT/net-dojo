@@ -101,7 +101,7 @@ checks:
       - /bin/bash
       - -c
       - "cert=$(mktemp); trap 'rm -f \"$cert\"' EXIT; echo | /usr/bin/openssl s_client -connect 10.40.1.20:443 -servername app.example -CAfile /srv/lab/i4-web/pki/ca.crt 2>/dev/null | /usr/bin/openssl x509 -out \"$cert\" && /usr/bin/openssl verify -CAfile /srv/lab/i4-web/pki/ca.crt \"$cert\" >/dev/null && /usr/bin/openssl x509 -in \"$cert\" -noout -issuer -ext subjectAltName"
-    regex: "issuer=.*CN\\s*=\\s*Lab Root CA[^\\n]*\\nX509v3 Subject Alternative Name:\\s*\\n\\s*DNS:app\\.example\\b"
+    regex: "issuer=.*CN\\s*=\\s*Lab Root CA[^\\n]*\\nX509v3 Subject Alternative Name: *\\n *DNS:app\\.example\\b"
     timeoutMs: 4000
     retryMs: 2000
 hints:
