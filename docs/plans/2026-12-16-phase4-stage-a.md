@@ -205,7 +205,8 @@ Description: Phát hiện khi viết spec wave 4: `runSteps` và evaluator gọi
 Verify: - [ ] `NET_DOJO_HARNESS_MODULE=2 npm run test:int -- labs` - [ ] review `sandbox-isolation-reviewer` và correctness
 Depends on: 12
 Người dùng chọn 2026-12-16: làm task engine riêng trước lab namespace của module 2.
-Status: todo
+Review: vòng 1 correctness PASS, `sandbox-isolation-reviewer` PASS (probe Docker riêng: mọi mount của container private trừ `/run/netns`; mount ngoài `/run/netns` trong shell sysAdmin không lộ ra shell khác; `/run/netns` của host trống). Worker Antigravity, commit `fc79dc0`, `verify full` PASSED tree `2383f0af52a4`; merge 2026-12-16. Rủi ro người học bind-mount đè namespace node khác ở lab sysAdmin: người dùng chấp nhận, ghi vào D13. Để sau: probe thêm cho bind `resolv.conf` từ shell sysAdmin; ARCHITECTURE dòng 83 nói mọi mount khác private (`docker-init` là slave của host, chỉ nhận).
+Status: ACCEPT
 
 
 ### Task 13–16: Lab module 0, 1, 2, 3
