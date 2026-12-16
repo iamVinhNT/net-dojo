@@ -182,7 +182,7 @@ checks:
     argv:
       - /bin/bash
       - -c
-      - ss -Htln 'sport = :18080' | grep -q ':18080' && pgrep -af 'ssh.*18080'
+      - ss -Htln 'sport = :18080' | grep -q ':18080' && pgrep -a -x ssh | grep -- '18080'
     contains: "18080"
     timeoutMs: 2000
     retryMs: 1000

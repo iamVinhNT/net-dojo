@@ -36,7 +36,7 @@ ping -c 2 -M do -s 1472 10.90.3.20
 tracepath -n 10.90.3.20
 ```
 
-Quan sát xem gói `1500` byte có nhận được phản hồi ICMP báo giới hạn kích thước hay rơi vào im lặng.
+Quan sát kết quả trả về: gói `1500` byte dừng ở chặng nào, có phản hồi gì quay về hay không, và giá trị MTU trên các giao diện dọc đường đi ra sao?
 
 ## 3. Nhiệm vụ
 
