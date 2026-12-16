@@ -90,6 +90,7 @@ export interface RunOptions {
   signal?: AbortSignal;
   env?: Record<string, string>;
   cwd?: string;
+  input?: string;
 }
 
 export interface RunResult {
@@ -214,11 +215,18 @@ export function run(
         env: childEnv,
         detached: true,
         shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [options.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       });
     } catch (err) {
       const msg = formatProcessErrorMessage(toolPath, 1, null);
       return reject(new ProcessError(msg, 1, '', String(err)));
+    }
+
+    if (options.input !== undefined && child.stdin) {
+      child.stdin.on('error', () => {
+        // Ignore EPIPE if child exits before reading all stdin
+      });
+      child.stdin.end(options.input);
     }
 
     const stdoutChunks: Buffer[] = [];

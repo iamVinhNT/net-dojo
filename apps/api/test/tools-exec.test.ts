@@ -329,4 +329,23 @@ describe('tools/exec', () => {
       }
     });
   });
+
+  describe('input option', () => {
+    it('passes input string to child stdin', async () => {
+      const result = await run('/bin/cat', [], { input: 'hello\nstdin\n' });
+      expect(result.stdout).toBe('hello\nstdin\n');
+      expect(result.exitCode).toBe(0);
+    });
+
+    it('handles empty input string', async () => {
+      const result = await run('/bin/cat', [], { input: '' });
+      expect(result.stdout).toBe('');
+      expect(result.exitCode).toBe(0);
+    });
+
+    it('does not throw when child exits before reading stdin', async () => {
+      const result = await run('/bin/true', [], { input: 'ignored\n'.repeat(1000) });
+      expect(result.exitCode).toBe(0);
+    });
+  });
 });
