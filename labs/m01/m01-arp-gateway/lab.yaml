@@ -1,0 +1,87 @@
+id: m01-arp-gateway
+title: "Phân giải ARP và định tuyến qua default gateway"
+module: 1
+competencies:
+  - net.1.arp-gateway
+kind: guided
+level: 2
+minutes: 15
+order: 2
+env: sandbox
+prerequisites:
+  - m01-ipv4-cidr
+objectives:
+  - "Phân biệt lưu lượng on-link trong cùng subnet và lưu lượng phải đi qua default gateway"
+  - "Cấu hình default route trên client trỏ tới địa chỉ IP của router"
+  - "Quan sát bảng láng giềng ARP (ip neigh) để thấy địa chỉ MAC của gateway được phân giải"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.20.1.10/24"
+    "router:eth0":
+      - "10.20.1.1/24"
+    "router:eth1":
+      - "198.51.100.1/24"
+    "server:eth0":
+      - "198.51.100.10/24"
+  routes:
+    server:
+      - to: default
+        via: "198.51.100.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+checks:
+  - id: client-default-route
+    description: "client định tuyến tới server 198.51.100.10 qua gateway 10.20.1.1"
+    failMessage: "client chưa có tuyến đường qua gateway 10.20.1.1 trên eth0 tới 198.51.100.10."
+    type: route-via
+    from: client
+    to: "198.51.100.10"
+    via: "10.20.1.1"
+    dev: eth0
+    timeoutMs: 1000
+    retryMs: 0
+  - id: icmp-client-server
+    description: "client ping được server 198.51.100.10 qua router"
+    failMessage: "client chưa ping được tới server 198.51.100.10."
+    type: reachable
+    from: client
+    to: "198.51.100.10"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 1000
+  - id: gw-arp-entry
+    description: "Bảng ARP trên client có địa chỉ MAC (lladdr) của gateway 10.20.1.1"
+    failMessage: "Chưa thấy mục ARP hợp lệ (lladdr) của gateway 10.20.1.1 trong ip neigh trên client."
+    type: exec-output
+    node: client
+    argv:
+      - ip
+      - neigh
+      - show
+      - "10.20.1.1"
+      - dev
+      - eth0
+    regex: "\\blladdr\\s+([0-9a-f]{2}:){5}[0-9a-f]{2}\\b"
+    timeoutMs: 1000
+    retryMs: 1000
+hints:
+  - "Kiểm tra bảng định tuyến hiện tại trên client bằng lệnh ip route; bạn sẽ chỉ thấy subnet 10.20.1.0/24."
+  - "Địa chỉ của router phía mạng client là 10.20.1.1 trên giao diện eth0."
+  - "Trên client chạy: ip route add default via 10.20.1.1 dev eth0, sau đó ping -c 2 198.51.100.10 và kiểm tra ip neigh."

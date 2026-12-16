@@ -1,0 +1,12 @@
+steps:
+  - node: client
+    argv:
+      - ip
+      - route
+      - add
+      - default
+      - via
+      - "10.20.1.1"
+      - dev
+      - eth0
+explanation: "Thêm default route trên client qua gateway 10.20.1.1 (eth0) để các gói tin đi ra ngoài subnet 10.20.1.0/24 được gửi tới router."
