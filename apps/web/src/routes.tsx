@@ -14,6 +14,14 @@ const LabDetailPage = React.lazy(() =>
   import('@/pages/LabDetail/index.js').then((m) => ({ default: m.LabDetailPage }))
 );
 
+const ExamPage = React.lazy(() =>
+  import('@/pages/Exam/index.js').then((m) => ({ default: m.ExamPage }))
+);
+
+const ResultPage = React.lazy(() =>
+  import('@/pages/Result/index.js').then((m) => ({ default: m.ResultPage }))
+);
+
 const RouteFallback: React.FC<{ label: string }> = ({ label }) => (
   <div className="space-y-4 p-4 sm:py-6" role="status" aria-busy="true" aria-label={label}>
     <span className="sr-only">{label}</span>
@@ -66,6 +74,28 @@ export const routesConfig: RouteMeta[] = [
     element: (
       <RouteErrorBoundary key="/path">
         <PathPage />
+      </RouteErrorBoundary>
+    ),
+  },
+  {
+    path: '/exam',
+    label: 'Exam',
+    element: (
+      <RouteErrorBoundary key="/exam">
+        <React.Suspense fallback={<RouteFallback label="Loading exam" />}>
+          <ExamPage />
+        </React.Suspense>
+      </RouteErrorBoundary>
+    ),
+  },
+  {
+    path: '/exam/results/:n',
+    label: 'Exam Result',
+    element: (
+      <RouteErrorBoundary key="/exam/results/:n">
+        <React.Suspense fallback={<RouteFallback label="Loading exam result" />}>
+          <ResultPage />
+        </React.Suspense>
       </RouteErrorBoundary>
     ),
   },

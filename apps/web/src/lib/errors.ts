@@ -1,4 +1,4 @@
-import { ERROR_CODES, LAB_ERROR_CODES, TERMINAL_ERROR_CODES } from '@net-dojo/shared';
+import { ERROR_CODES, EXAM_ERROR_CODES, LAB_ERROR_CODES, TERMINAL_ERROR_CODES } from '@net-dojo/shared';
 import { ApiRequestError } from './api.js';
 
 export interface DescribedError {
@@ -41,6 +41,55 @@ export function describeApiError(error: unknown): DescribedError {
         return {
           cause: 'Your saved progress file could not be read.',
           nextStep: 'Inspect `.data/progress.json` for syntax errors or back it up before retrying.',
+          code: error.code,
+          status: error.status,
+        };
+      case EXAM_ERROR_CODES.EXAM_ACTIVE:
+        return {
+          cause: 'An exam session is already active or starting.',
+          nextStep: 'Submit or abandon the current exam before starting another one.',
+          code: error.code,
+          status: error.status,
+        };
+      case EXAM_ERROR_CODES.EXAM_NOT_ACTIVE:
+        return {
+          cause: 'There is no active exam session.',
+          nextStep: 'Return to Exam to start a mock exam.',
+          code: error.code,
+          status: error.status,
+        };
+      case EXAM_ERROR_CODES.EXAM_MOCK_NOT_FOUND:
+        return {
+          cause: 'This mock exam does not exist.',
+          nextStep: 'Return to Exam and choose an available mock.',
+          code: error.code,
+          status: error.status,
+        };
+      case EXAM_ERROR_CODES.EXAM_INCIDENT_NOT_FOUND:
+        return {
+          cause: 'This incident is not part of the running exam.',
+          nextStep: 'Select one of the incidents in the current exam.',
+          code: error.code,
+          status: error.status,
+        };
+      case EXAM_ERROR_CODES.EXAM_BUSY:
+        return {
+          cause: 'Another exam action is running, try again in a moment.',
+          nextStep: 'Wait a moment and retry.',
+          code: error.code,
+          status: error.status,
+        };
+      case ERROR_CODES.EXAM_IN_PROGRESS:
+        return {
+          cause: 'An exam is running.',
+          nextStep: 'Submit or abandon the exam before using hints, solutions, or starting/resetting labs.',
+          code: error.code,
+          status: error.status,
+        };
+      case ERROR_CODES.EXAM_STATE_UNREADABLE:
+        return {
+          cause: 'The exam session file could not be read.',
+          nextStep: 'Inspect `.data/exam-session.json` for syntax errors or back it up before retrying.',
           code: error.code,
           status: error.status,
         };

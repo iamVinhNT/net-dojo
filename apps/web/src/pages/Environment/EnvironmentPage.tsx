@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink } from 'react-router-dom';
 import { Server, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
 import { PageHeader } from '@/components/layout/PageHeader.js';
 import { PageState } from '@/components/layout/PageState.js';
 import { ConfirmDialog } from '@/components/layout/ConfirmDialog.js';
@@ -15,6 +16,7 @@ import { deleteEnv, getEnv, getPreflight } from '@/lib/api.js';
 import { queryKeys } from '@/lib/query-keys.js';
 import { cn } from '@/lib/utils.js';
 import type { EnvState } from '@net-dojo/shared';
+import { useExamSession } from '@/pages/Exam/use-exam-session.js';
 import { EnvironmentChecksPanel } from './EnvironmentChecksPanel.js';
 
 function formatStartedAt(iso: string | null): string {
@@ -55,6 +57,10 @@ export const EnvironmentPage: React.FC = () => {
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
   });
+
+  const examQuery = useExamSession(false);
+  const examRunning =
+    examQuery.data?.starting?.state === 'running' || examQuery.data?.session?.status === 'active';
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteEnv('sandbox'),
@@ -148,20 +154,23 @@ export const EnvironmentPage: React.FC = () => {
             </CardContent>
 
             <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                data-testid="delete-sandbox-button"
-                onClick={() => {
-                  deleteMutation.reset();
-                  setConfirmOpen(true);
-                }}
-                className="gap-1.5"
-              >
-                <Trash2 className="size-3.5" aria-hidden="true" />
-                Delete sandbox
-              </Button>
+              <ExamGatedControl gated={examRunning}>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={examRunning}
+                  data-testid="delete-sandbox-button"
+                  onClick={() => {
+                    deleteMutation.reset();
+                    setConfirmOpen(true);
+                  }}
+                  className="gap-1.5"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  Delete sandbox
+                </Button>
+              </ExamGatedControl>
             </CardFooter>
           </Card>
         )}
