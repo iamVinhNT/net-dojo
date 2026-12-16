@@ -1,0 +1,34 @@
+steps:
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - table
+      - ip
+      - nat
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - ip
+      - nat
+      - prerouting
+      - "{ type nat hook prerouting priority dstnat; policy accept; }"
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - prerouting
+      - iifname
+      - eth0
+      - tcp
+      - dport
+      - "80"
+      - dnat
+      - to
+      - "10.30.2.20:8080"
+explanation: "Tạo bảng ip nat với chain prerouting gắn hook prerouting (priority dstnat), sau đó thêm rule dnat to 10.30.2.20:8080 cho gói TCP cổng 80 đi vào giao diện eth0. Vì đổi địa chỉ đích trước bước định tuyến, router sẽ chuyển tiếp gói tin sang nhánh eth1 tới máy chủ web nội bộ."

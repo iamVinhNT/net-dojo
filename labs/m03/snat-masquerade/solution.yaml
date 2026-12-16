@@ -1,0 +1,32 @@
+steps:
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - table
+      - ip
+      - nat
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - ip
+      - nat
+      - postrouting
+      - "{ type nat hook postrouting priority srcnat; policy accept; }"
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - postrouting
+      - ip
+      - saddr
+      - 10.30.1.0/24
+      - oifname
+      - eth1
+      - masquerade
+explanation: "Tạo bảng ip nat với chain postrouting gắn hook postrouting (priority srcnat), sau đó thêm rule masquerade cho lưu lượng từ 10.30.1.0/24 đi ra giao diện eth1. Khi đó gói tin tới server mang IP nguồn 198.51.100.1 nên server trả lời được về router, và conntrack tự động dịch ngược lại cho client."

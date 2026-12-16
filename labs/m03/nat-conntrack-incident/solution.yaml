@@ -1,0 +1,24 @@
+steps:
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - flush
+      - chain
+      - ip
+      - nat
+      - postrouting
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - postrouting
+      - ip
+      - saddr
+      - 10.30.3.0/24
+      - oifname
+      - eth1
+      - masquerade
+explanation: "Rule masquerade ban đầu gắn nhầm oifname \"eth0\" (giao diện LAN) thay vì \"eth1\" (giao diện WAN đi tới server), khiến gói tin ra ngoài vẫn mang IP riêng 10.30.3.10 và conntrack báo [UNREPLIED]. Làm sạch chain postrouting rồi thêm lại rule với oifname \"eth1\" giúp NAT hoạt động mà vẫn giữ nguyên bảng inet filter."

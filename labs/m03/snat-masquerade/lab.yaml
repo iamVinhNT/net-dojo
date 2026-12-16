@@ -1,0 +1,115 @@
+id: snat-masquerade
+title: "Cấu hình SNAT và MASQUERADE với nftables"
+module: 3
+competencies:
+  - net.3.snat-masquerade
+kind: guided
+level: 2
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Phân biệt SNAT tĩnh (snat to) và MASQUERADE trong nftables"
+  - "Tạo bảng ip nat và chain postrouting để dịch địa chỉ nguồn cho mạng nội bộ 10.30.1.0/24"
+  - "Kiểm chứng lưu lượng TCP/HTTP đi qua router được dịch sang IP công cộng của router bằng conntrack"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.30.1.10/24"
+    "router:eth0":
+      - "10.30.1.1/24"
+    "router:eth1":
+      - "198.51.100.1/24"
+    "server:eth0":
+      - "198.51.100.10/24"
+  routes:
+    client:
+      - to: default
+        via: "10.30.1.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 80;
+            location / { return 200 "hello-internet\n"; }
+            location /who { return 200 "$remote_addr\n"; }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+    - node: server
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/server/nginx.conf
+checks:
+  - id: http-client-server
+    description: "Client gửi HTTP tới server và server thấy địa chỉ nguồn là 198.51.100.1"
+    failMessage: "Client chưa kết nối được tới http://198.51.100.10/who hoặc địa chỉ nguồn chưa được dịch sang 198.51.100.1"
+    type: http
+    from: client
+    url: "http://198.51.100.10/who"
+    status: 200
+    bodyContains: "198.51.100.1"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: tcp-client-server
+    description: "Client kết nối TCP cổng 80 tới 198.51.100.10 thành công"
+    failMessage: "Kết nối TCP từ client tới 198.51.100.10:80 chưa thành công"
+    type: reachable
+    from: client
+    to: "198.51.100.10"
+    proto: tcp
+    port: 80
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: conntrack-snat-router
+    description: "Bảng conntrack trên router ghi nhận phiên kết nối đã được dịch nguồn sang 198.51.100.1"
+    failMessage: "Chưa thấy bản ghi conntrack dịch nguồn từ 10.30.1.10 sang 198.51.100.1 trên router"
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/conntrack
+      - -L
+      - -p
+      - tcp
+      - --dport
+      - "80"
+    regex: "src=10\\.30\\.1\\.10\\s+dst=198\\.51\\.100\\.10.*dst=198\\.51\\.100\\.1"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Thử chạy curl -m 2 http://198.51.100.10/who trên client và bắt gói tin trên server bằng tcpdump -ni eth0 để thấy gói tin đến mang IP nguồn 10.30.1.10 nên server không có đường trả về."
+  - "Trên router, tạo bảng nat và chain postrouting gắn hook postrouting với priority srcnat: nft add table ip nat && nft add chain ip nat postrouting '{ type nat hook postrouting priority srcnat; policy accept; }'."
+  - "Thêm rule dịch địa chỉ nguồn cho dải 10.30.1.0/24 đi ra giao diện eth1: nft add rule ip nat postrouting ip saddr 10.30.1.0/24 oifname \"eth1\" masquerade."

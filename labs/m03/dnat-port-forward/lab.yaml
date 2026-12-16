@@ -1,0 +1,114 @@
+id: dnat-port-forward
+title: "Cấu hình DNAT và chuyển tiếp cổng với nftables"
+module: 3
+competencies:
+  - net.3.dnat-port-forward
+kind: guided
+level: 2
+minutes: 15
+order: 2
+env: sandbox
+objectives:
+  - "Hiểu vì sao DNAT phải đặt ở hook prerouting trước khi kernel quyết định định tuyến"
+  - "Cấu hình rule dnat to để chuyển tiếp lưu lượng cổng 80 trên router vào dịch vụ 10.30.2.20:8080"
+  - "Kiểm chứng luồng chuyển tiếp cổng bằng curl và conntrack"
+topology:
+  nodes:
+    - client
+    - router
+    - web
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "web:eth0"
+  addresses:
+    "client:eth0":
+      - "203.0.113.10/24"
+    "router:eth0":
+      - "203.0.113.1/24"
+    "router:eth1":
+      - "10.30.2.1/24"
+    "web:eth0":
+      - "10.30.2.20/24"
+  routes:
+    web:
+      - to: default
+        via: "10.30.2.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: web
+      file: nginx.conf
+      content: |
+        pid /srv/lab/web/nginx.pid;
+        error_log /srv/lab/web/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/web/tmp;
+          proxy_temp_path /srv/lab/web/tmp;
+          fastcgi_temp_path /srv/lab/web/tmp;
+          uwsgi_temp_path /srv/lab/web/tmp;
+          scgi_temp_path /srv/lab/web/tmp;
+          server {
+            listen 8080;
+            location / { return 200 "internal-web-v1\n"; }
+          }
+        }
+    - node: web
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/web/tmp
+    - node: web
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/web/nginx.conf
+checks:
+  - id: http-client-dnat
+    description: "Client truy cập HTTP tới 203.0.113.1:80 nhận được phản hồi internal-web-v1 từ web"
+    failMessage: "Client chưa nhận được mã 200 cùng nội dung internal-web-v1 từ http://203.0.113.1/"
+    type: http
+    from: client
+    url: "http://203.0.113.1/"
+    status: 200
+    bodyContains: "internal-web-v1"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: web-still-internal
+    description: "Dịch vụ gốc vẫn chạy trên máy chủ nội bộ 10.30.2.20:8080"
+    failMessage: "Không kết nối được tới 10.30.2.20:8080 từ router; không tự dựng dịch vụ giả trên router"
+    type: reachable
+    from: router
+    to: "10.30.2.20"
+    proto: tcp
+    port: 8080
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: conntrack-dnat-router
+    description: "Bảng conntrack trên router ghi nhận phiên DNAT từ 203.0.113.1:80 sang 10.30.2.20:8080"
+    failMessage: "Chưa thấy bản ghi conntrack chuyển tiếp cổng 80 sang 10.30.2.20:8080 trên router"
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/conntrack
+      - -L
+      - -p
+      - tcp
+      - --dport
+      - "80"
+    regex: "src=203\\.0\\.113\\.10\\s+dst=203\\.0\\.113\\.1.*dport=80\\s+src=10\\.30\\.2\\.20\\s+dst=203\\.0\\.113\\.10\\s+sport=8080"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Thử curl http://203.0.113.1/ từ client: hiện tại router từ chối kết nối (Connection refused) vì không có dịch vụ nào lắng nghe cổng 80 trên router."
+  - "Trên router, tạo bảng ip nat và chain prerouting gắn hook prerouting (priority dstnat): nft add table ip nat && nft add chain ip nat prerouting '{ type nat hook prerouting priority dstnat; policy accept; }'."
+  - "Thêm rule chuyển tiếp cổng 80 đi vào từ eth0 sang 10.30.2.20:8080: nft add rule ip nat prerouting iifname \"eth0\" tcp dport 80 dnat to 10.30.2.20:8080."

@@ -1,0 +1,137 @@
+id: nat-conntrack-incident
+title: "Sự cố mất kết nối ra ngoài do cấu hình sai rule NAT"
+module: 3
+competencies:
+  - net.3.nat-conntrack-debug
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Dùng nft list ruleset, conntrack -L và tcpdump để khoanh vùng lỗi NAT"
+  - "Phát hiện rule masquerade đang gắn nhầm giao diện đầu ra trên router"
+  - "Sửa đúng rule NAT mà không làm mất chính sách forward hiện có"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.30.3.10/24"
+    "router:eth0":
+      - "10.30.3.1/24"
+    "router:eth1":
+      - "203.0.113.1/24"
+    "server:eth0":
+      - "203.0.113.50/24"
+  routes:
+    client:
+      - to: default
+        via: "10.30.3.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: router
+      file: nftables.conf
+      content: |
+        table ip nat {
+          chain postrouting {
+            type nat hook postrouting priority srcnat; policy accept;
+            ip saddr 10.30.3.0/24 oifname "eth0" masquerade
+          }
+        }
+        table inet filter {
+          chain forward {
+            type filter hook forward priority filter; policy drop;
+            ct state invalid drop
+            ct state established,related accept
+            iifname "eth0" oifname "eth1" accept
+          }
+        }
+    - node: router
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/router/nftables.conf
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 80;
+            location / { return 200 "api-ok\n"; }
+            location /who { return 200 "$remote_addr\n"; }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+    - node: server
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/server/nginx.conf
+checks:
+  - id: http-client-api
+    description: "Client gửi HTTP tới 203.0.113.50/who và server thấy IP nguồn 203.0.113.1"
+    failMessage: "Client chưa kết nối được tới http://203.0.113.50/who hoặc địa chỉ nguồn chưa được dịch sang 203.0.113.1"
+    type: http
+    from: client
+    url: "http://203.0.113.50/who"
+    status: 200
+    bodyContains: "203.0.113.1"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: tcp-client-api
+    description: "Client kết nối TCP cổng 80 tới 203.0.113.50 thành công"
+    failMessage: "Kết nối TCP từ client tới 203.0.113.50:80 chưa thành công"
+    type: reachable
+    from: client
+    to: "203.0.113.50"
+    proto: tcp
+    port: 80
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: conntrack-nat-fixed
+    description: "Bảng conntrack trên router ghi nhận phiên kết nối đã được dịch nguồn sang 203.0.113.1"
+    failMessage: "Chưa thấy bản ghi conntrack dịch nguồn từ 10.30.3.10 sang 203.0.113.1 trên router"
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/conntrack
+      - -L
+      - -p
+      - tcp
+      - --dport
+      - "80"
+    regex: "src=10\\.30\\.3\\.10\\s+dst=203\\.0\\.113\\.50.*dst=203\\.0\\.113\\.1"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Thử curl -m 2 http://203.0.113.50/who từ client, rồi chạy conntrack -L trên router: bạn sẽ thấy phiên ở trạng thái [UNREPLIED] và không có bản dịch sang 203.0.113.1."
+  - "Chạy nft list ruleset trên router và đối chiếu tên giao diện trong ip -4 -br addr: giao diện hướng ra server là eth1, không phải eth0."
+  - "Xoá rule sai trong chain ip nat postrouting và thêm lại đúng giao diện ra: nft flush chain ip nat postrouting && nft add rule ip nat postrouting ip saddr 10.30.3.0/24 oifname \"eth1\" masquerade."
