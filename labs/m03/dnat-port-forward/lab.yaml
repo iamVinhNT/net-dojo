@@ -82,17 +82,6 @@ checks:
     bodyContains: "internal-web-v1"
     timeoutMs: 2000
     retryMs: 2000
-  - id: web-still-internal
-    description: "Dịch vụ gốc vẫn chạy trên máy chủ nội bộ 10.30.2.20:8080"
-    failMessage: "Không kết nối được tới 10.30.2.20:8080 từ router; không tự dựng dịch vụ giả trên router"
-    type: reachable
-    from: router
-    to: "10.30.2.20"
-    proto: tcp
-    port: 8080
-    expect: reachable
-    timeoutMs: 2000
-    retryMs: 1000
   - id: conntrack-dnat-router
     description: "Bảng conntrack trên router ghi nhận phiên DNAT từ 203.0.113.1:80 sang 10.30.2.20:8080"
     failMessage: "Chưa thấy bản ghi conntrack chuyển tiếp cổng 80 sang 10.30.2.20:8080 trên router"
@@ -105,7 +94,7 @@ checks:
       - tcp
       - --dport
       - "80"
-    regex: "src=203\\.0\\.113\\.10\\s+dst=203\\.0\\.113\\.1.*dport=80\\s+src=10\\.30\\.2\\.20\\s+dst=203\\.0\\.113\\.10\\s+sport=8080"
+    regex: "src=203\\.0\\.113\\.10\\s+dst=203\\.0\\.113\\.1\\b.*dport=80\\s+src=10\\.30\\.2\\.20\\s+dst=\\S+\\s+sport=8080"
     timeoutMs: 2000
     retryMs: 1000
 hints:

@@ -102,18 +102,7 @@ checks:
     from: client
     url: "http://203.0.113.50/who"
     status: 200
-    bodyContains: "203.0.113.1"
-    timeoutMs: 2000
-    retryMs: 2000
-  - id: tcp-client-api
-    description: "Client kết nối TCP cổng 80 tới 203.0.113.50 thành công"
-    failMessage: "Kết nối TCP từ client tới 203.0.113.50:80 chưa thành công"
-    type: reachable
-    from: client
-    to: "203.0.113.50"
-    proto: tcp
-    port: 80
-    expect: reachable
+    bodyContains: "203.0.113.1\n"
     timeoutMs: 2000
     retryMs: 2000
   - id: conntrack-nat-fixed
@@ -128,10 +117,25 @@ checks:
       - tcp
       - --dport
       - "80"
-    regex: "src=10\\.30\\.3\\.10\\s+dst=203\\.0\\.113\\.50.*dst=203\\.0\\.113\\.1"
+    regex: "src=10\\.30\\.3\\.10\\s+dst=203\\.0\\.113\\.50\\b.*dst=203\\.0\\.113\\.1\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: filter-forward-preserved
+    description: "Chính sách tường lửa forward trên router vẫn giữ policy drop và luật ct state established,related accept"
+    failMessage: "Chuỗi inet filter forward bị xoá hoặc không còn policy drop và luật ct state established,related accept"
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - filter
+      - forward
+    regex: "policy drop;[\\s\\S]*ct state established,related accept"
     timeoutMs: 2000
     retryMs: 1000
 hints:
-  - "Thử curl -m 2 http://203.0.113.50/who từ client, rồi chạy conntrack -L trên router: bạn sẽ thấy phiên ở trạng thái [UNREPLIED] và không có bản dịch sang 203.0.113.1."
+  - "Thử curl -m 2 http://203.0.113.50/who từ client, rồi chạy conntrack -L trên router: bạn sẽ thấy phiên ở trạng thái [UNREPLIED] (chưa có gói trả lời nào quay về) và không có bản dịch sang 203.0.113.1."
   - "Chạy nft list ruleset trên router và đối chiếu tên giao diện trong ip -4 -br addr: giao diện hướng ra server là eth1, không phải eth0."
   - "Xoá rule sai trong chain ip nat postrouting và thêm lại đúng giao diện ra: nft flush chain ip nat postrouting && nft add rule ip nat postrouting ip saddr 10.30.3.0/24 oifname \"eth1\" masquerade."

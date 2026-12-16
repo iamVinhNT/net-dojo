@@ -80,18 +80,7 @@ checks:
     from: client
     url: "http://198.51.100.10/who"
     status: 200
-    bodyContains: "198.51.100.1"
-    timeoutMs: 2000
-    retryMs: 2000
-  - id: tcp-client-server
-    description: "Client kết nối TCP cổng 80 tới 198.51.100.10 thành công"
-    failMessage: "Kết nối TCP từ client tới 198.51.100.10:80 chưa thành công"
-    type: reachable
-    from: client
-    to: "198.51.100.10"
-    proto: tcp
-    port: 80
-    expect: reachable
+    bodyContains: "198.51.100.1\n"
     timeoutMs: 2000
     retryMs: 2000
   - id: conntrack-snat-router
@@ -106,10 +95,10 @@ checks:
       - tcp
       - --dport
       - "80"
-    regex: "src=10\\.30\\.1\\.10\\s+dst=198\\.51\\.100\\.10.*dst=198\\.51\\.100\\.1"
+    regex: "src=10\\.30\\.1\\.10\\s+dst=198\\.51\\.100\\.10\\b.*dst=198\\.51\\.100\\.1\\b"
     timeoutMs: 2000
     retryMs: 1000
 hints:
-  - "Thử chạy curl -m 2 http://198.51.100.10/who trên client và bắt gói tin trên server bằng tcpdump -ni eth0 để thấy gói tin đến mang IP nguồn 10.30.1.10 nên server không có đường trả về."
+  - "Thử chạy curl -m 2 http://198.51.100.10/who trên client và bắt gói tin trên server bằng tcpdump -ni eth0 (công cụ bắt gói tin trên giao diện mạng) để thấy gói tin đến mang IP nguồn 10.30.1.10 nên server không có đường trả về."
   - "Trên router, tạo bảng nat và chain postrouting gắn hook postrouting với priority srcnat: nft add table ip nat && nft add chain ip nat postrouting '{ type nat hook postrouting priority srcnat; policy accept; }'."
   - "Thêm rule dịch địa chỉ nguồn cho dải 10.30.1.0/24 đi ra giao diện eth1: nft add rule ip nat postrouting ip saddr 10.30.1.0/24 oifname \"eth1\" masquerade."

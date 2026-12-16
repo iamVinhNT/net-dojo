@@ -77,5 +77,5 @@ Trong đầu ra `conntrack -L`, bạn sẽ thấy cặp gốc `src=203.0.113.10 
 
 - nftables wiki — Performing Network Address Translation (NAT): https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)
 - nftables wiki — Netfilter hooks: https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks
-- conntrack-tools manual (`conntrack(8)`): https://conntrack-tools.netfilter.org/conntrack.html
+- conntrack-tools manual (`conntrack(8)`, `--dport` là alias của `--orig-port-dst`): https://conntrack-tools.netfilter.org/conntrack.html
 - RFC 5737 — IPv4 Address Blocks Reserved for Documentation: https://datatracker.ietf.org/doc/html/rfc5737
