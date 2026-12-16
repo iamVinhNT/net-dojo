@@ -8,7 +8,9 @@ import type {
 import { progressFile } from '../../config/paths.js';
 import {
   SANDBOX_CONTAINER,
+  sandboxState,
   startSandbox,
+  type SandboxState,
   type SandboxTargetOptions,
 } from '../../env/sandbox.js';
 import { ProgressStore, type ProgressLogger } from '../../progress/index.js';
@@ -33,6 +35,7 @@ import { AttemptStore } from './store.js';
 export interface SandboxOps {
   containerName: string;
   startSandbox: (lab: Lab, opts?: SandboxTargetOptions) => Promise<void>;
+  sandboxState?: (opts?: SandboxTargetOptions) => Promise<SandboxState>;
 }
 
 export type EvaluateChecksFn = (
@@ -79,6 +82,7 @@ export class LabRuntime {
     this.sandbox = options.sandbox ?? {
       containerName: SANDBOX_CONTAINER,
       startSandbox,
+      sandboxState,
     };
     this.evaluate = options.evaluateChecks ?? evaluateChecks;
     this.createRunner = options.createNodeRunner ?? createDockerNodeRunner;
@@ -108,10 +112,11 @@ export class LabRuntime {
     return lab;
   }
 
-  getProgressState(labId: string): { passed: boolean; attempt: LabAttempt } {
+  getProgressState(labId: string): { passed: boolean; assisted: boolean; attempt: LabAttempt } {
     const dur = this.progress.getLab(labId);
     return {
       passed: dur?.passedAt !== undefined,
+      assisted: dur?.assisted ?? false,
       attempt: this.attempts.getAttempt(labId),
     };
   }
@@ -135,7 +140,12 @@ export class LabRuntime {
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
       } catch (err) {
-        this.attempts.failStart(lab.id);
+        const state = this.sandbox.sandboxState
+          ? await this.sandbox.sandboxState({ containerName: this.sandbox.containerName }).catch(() => null)
+          : null;
+        if (state?.state !== 'running') {
+          this.attempts.failStart(lab.id);
+        }
         this.logger.error({ err, labId: lab.id }, 'Lab sandbox setup failed');
         throw new LabSetupFailedError('Lab sandbox setup failed');
       }
@@ -154,17 +164,21 @@ export class LabRuntime {
 
       const runner = this.createRunner(this.sandbox.containerName);
       const evaluation = await this.evaluate(lab.checks, runner);
+      const hasError = evaluation.checks.some((c) => Boolean(c.error));
       const allPassed =
-        evaluation.allPassed && evaluation.checks.every((c) => c.passed && !c.error);
+        !hasError && evaluation.allPassed && evaluation.checks.every((c) => c.passed && !c.error);
 
       const attempt = this.attempts.recordCheck(lab.id, allPassed, evaluation.checks);
       const assisted = attempt.hintLevel > 0 || attempt.solutionShown;
-      this.progress.recordCheck(lab.id, { passed: allPassed, assisted });
+      const progressSaved = hasError
+        ? false
+        : this.progress.recordCheck(lab.id, { passed: allPassed, assisted });
 
       return {
         allPassed,
         checks: evaluation.checks,
         attempt,
+        progressSaved,
       };
     });
   }
@@ -181,7 +195,12 @@ export class LabRuntime {
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
       } catch (err) {
-        this.attempts.failStart(lab.id);
+        const state = this.sandbox.sandboxState
+          ? await this.sandbox.sandboxState({ containerName: this.sandbox.containerName }).catch(() => null)
+          : null;
+        if (state?.state !== 'running') {
+          this.attempts.failStart(lab.id);
+        }
         this.logger.error({ err, labId: lab.id }, 'Lab sandbox reset failed');
         throw new LabSetupFailedError('Lab sandbox reset failed');
       }

@@ -48,6 +48,7 @@ export const LabSummary = z.strictObject({
   order: z.number().int().positive().optional(),
   competencies: z.array(CompetencyId),
   passed: z.boolean(),
+  assisted: z.boolean(),
 });
 export type LabSummary = z.infer<typeof LabSummary>;
 export const LabListResponse = z.array(LabSummary);
@@ -64,7 +65,12 @@ export const LabDetailResponse = z.strictObject({
 export type LabDetailResponse = z.infer<typeof LabDetailResponse>;
 
 export const LabStartResponse = z.strictObject({ attempt: LabAttempt });
-export const LabCheckResponse = z.strictObject({ allPassed: z.boolean(), checks: z.array(CheckResult), attempt: LabAttempt });
+export const LabCheckResponse = z.strictObject({
+  allPassed: z.boolean(),
+  checks: z.array(CheckResult),
+  attempt: LabAttempt,
+  progressSaved: z.boolean(),
+});
 export type LabCheckResponse = z.infer<typeof LabCheckResponse>;
 export const LabHintResponse = z.strictObject({ level: z.number().int().min(1).max(3), hint: z.string(), attempt: LabAttempt });
 export const LabSolutionResponse = z.strictObject({ explanation: z.string(), attempt: LabAttempt });

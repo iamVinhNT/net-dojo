@@ -60,6 +60,7 @@ export const LabDetailPage: React.FC = () => {
   const [solutionDialogOpen, setSolutionDialogOpen] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [progressSaveWarning, setProgressSaveWarning] = useState(false);
 
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const restoredForRef = useRef<string | null>(null);
@@ -86,6 +87,7 @@ export const LabDetailPage: React.FC = () => {
     setHints([]);
     setSolutionText(null);
     setActionError(null);
+    setProgressSaveWarning(false);
     setActiveTab('terminal');
     restoredForRef.current = null;
   }, [id]);
@@ -125,7 +127,10 @@ export const LabDetailPage: React.FC = () => {
 
   const startMutation = useMutation({
     mutationFn: () => startLab(id),
-    onMutate: () => setActionError(null),
+    onMutate: () => {
+      setActionError(null);
+      setProgressSaveWarning(false);
+    },
     onSuccess: async () => {
       setStartConfirmOpen(false);
       setResetEpoch((e) => e + 1);
@@ -139,14 +144,22 @@ export const LabDetailPage: React.FC = () => {
 
   const checkMutation = useMutation({
     mutationFn: () => checkLab(id),
-    onMutate: () => setActionError(null),
+    onMutate: () => {
+      setActionError(null);
+      setProgressSaveWarning(false);
+    },
     onSuccess: async (res) => {
+      const hasInfraError = res.checks.some((c) => c.error);
+      const saveWarning = !hasInfraError && !res.progressSaved;
+      setProgressSaveWarning(saveWarning);
       await invalidateAfterStateChange();
-      if (res.allPassed) {
+      if (saveWarning) {
+        toast.warning('Checks ran, but your progress could not be saved.');
+      } else if (res.allPassed) {
         toast.success('All checks passed.');
       }
       requestAnimationFrame(() => {
-        resultsHeadingRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+        resultsHeadingRef.current?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
         resultsHeadingRef.current?.focus();
       });
     },
@@ -180,6 +193,7 @@ export const LabDetailPage: React.FC = () => {
 
   const resetMutation = useMutation({
     mutationFn: () => resetLab(id),
+    onMutate: () => setProgressSaveWarning(false),
     onSuccess: async () => {
       setResetDialogOpen(false);
       setResetEpoch((e) => e + 1);
@@ -272,17 +286,18 @@ export const LabDetailPage: React.FC = () => {
             <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
               {lab.title}
             </h1>
-            {lab.attempt.passed && (
+            {lab.passed && (
               <Badge
+                data-testid="lab-passed-badge"
                 variant="secondary"
                 className={cn(
                   'rounded-full px-2.5 py-0.5 text-xs font-medium',
-                  lab.attempt.solutionShown || lab.attempt.hintLevel > 0
+                  lab.assisted
                     ? tone('badgeAssisted')
                     : tone('badgeCompleted')
                 )}
               >
-                {lab.attempt.solutionShown || lab.attempt.hintLevel > 0 ? 'Completed with help' : 'Passed'}
+                {lab.assisted ? 'Completed with help' : 'Passed'}
               </Badge>
             )}
           </div>
@@ -427,6 +442,7 @@ export const LabDetailPage: React.FC = () => {
             checks={lab.checks}
             results={lab.attempt.lastResult}
             headingRef={resultsHeadingRef}
+            progressSaveWarning={progressSaveWarning}
           />
         )}
 
@@ -440,9 +456,11 @@ export const LabDetailPage: React.FC = () => {
                 <div
                   key={h.level}
                   id={`lab-hint-${h.level}`}
+                  role="group"
+                  aria-label={`Hint ${h.level} of 3`}
                   tabIndex={-1}
                   data-testid={`lab-hint-${h.level}`}
-                  className="scroll-mt-24 rounded-lg border border-border bg-card p-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                  className="scroll-mt-24 rounded-lg border border-border bg-card p-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
                 >
                   <p className="text-xs font-semibold text-muted-foreground">Hint {h.level} of 3</p>
                   <p className="mt-1 leading-relaxed text-foreground">{h.hint}</p>
@@ -457,7 +475,7 @@ export const LabDetailPage: React.FC = () => {
             <h2
               id="solution-heading"
               tabIndex={-1}
-              className="scroll-mt-24 text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+              className="scroll-mt-24 text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
             >
               Reference solution
             </h2>

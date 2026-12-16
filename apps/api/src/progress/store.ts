@@ -60,7 +60,6 @@ export class ProgressStore {
 
   private ensureLoaded(): void {
     if (this.data !== undefined && this.block === undefined) return;
-    if (this.block?.kind === 'corrupt') return;
 
     removeStaleTempFiles(this.file);
     const loaded = readProgressFile(this.file);

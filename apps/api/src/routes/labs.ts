@@ -19,12 +19,12 @@ import { LabRuntimeError, getLabRuntime } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 
-function getLabProgressState(labId: string): { passed: boolean; attempt: LabAttempt } {
+function getLabProgressState(labId: string): { passed: boolean; assisted: boolean; attempt: LabAttempt } {
   return getLabRuntime().getProgressState(labId);
 }
 
 function toLabSummary(lab: LoadedLab): LabSummary {
-  const { passed } = getLabProgressState(lab.id);
+  const { passed, assisted } = getLabProgressState(lab.id);
   return {
     id: lab.id,
     title: lab.title,
@@ -35,6 +35,7 @@ function toLabSummary(lab: LoadedLab): LabSummary {
     ...(lab.order !== undefined ? { order: lab.order } : {}),
     competencies: lab.competencies,
     passed,
+    assisted,
   };
 }
 

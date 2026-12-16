@@ -136,50 +136,62 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
           {/* Links */}
           {layout.links.map((link, idx) => {
             if (link.kind === 'veth') {
-              const mx = (link.x1 + link.x2) / 2;
-              const my = (link.y1 + link.y2) / 2;
-              let lx1 = link.x1 + (link.x2 - link.x1) * 0.28;
-              let ly1 = link.y1 + (link.y2 - link.y1) * 0.28 - 6;
-              let lx2 = link.x1 + (link.x2 - link.x1) * 0.72;
-              let ly2 = link.y1 + (link.y2 - link.y1) * 0.72 - 6;
-              let labelAnchor: 'middle' | 'start' = 'middle';
-              let downX = mx;
-              let downY = my + 14;
-              let downAnchor: 'middle' | 'end' = 'middle';
-              // Wrapped (stacked) nodes: put the labels in the gap between the boxes, beside the line.
-              const fromNode = layout.nodes.find((n) => n.name === link.fromNode);
-              const toNode = layout.nodes.find((n) => n.name === link.toNode);
-              if (fromNode && toNode && link.x1 === link.x2) {
-                const fromAbove = fromNode.y < toNode.y;
-                const gapTop = fromAbove ? fromNode.y + fromNode.height : toNode.y + toNode.height;
-                const gapBottom = fromAbove ? toNode.y : fromNode.y;
-                lx1 = lx2 = mx + 8;
-                ly1 = fromAbove ? gapTop + 15 : gapBottom - 5;
-                ly2 = fromAbove ? gapBottom - 5 : gapTop + 15;
-                labelAnchor = 'start';
-                downX = mx - 8;
-                downY = (gapTop + gapBottom) / 2 + 4;
-                downAnchor = 'end';
-              }
+              const stroke = link.down ? 'var(--danger)' : 'var(--muted-foreground)';
+              const dash = link.down ? '6 4' : undefined;
+              const isStraight = link.points.length === 2;
+              const p0 = link.points[0]!;
+              const p1 = link.points[1]!;
+              const pathD = link.points.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ');
               return (
                 <g key={`veth-${idx}`} data-testid={`topology-link-veth-${idx}`} data-down={link.down ? 'true' : 'false'}>
-                  <line
-                    x1={link.x1}
-                    y1={link.y1}
-                    x2={link.x2}
-                    y2={link.y2}
-                    stroke={link.down ? 'var(--danger)' : 'var(--muted-foreground)'}
-                    strokeWidth={2}
-                    strokeDasharray={link.down ? '6 4' : undefined}
-                  />
-                  <text x={lx1} y={ly1} textAnchor={labelAnchor} fill="var(--muted-foreground)" fontSize="12" className="font-mono">
+                  {isStraight ? (
+                    <line
+                      x1={p0.x}
+                      y1={p0.y}
+                      x2={p1.x}
+                      y2={p1.y}
+                      stroke={stroke}
+                      strokeWidth={2}
+                      strokeDasharray={dash}
+                    />
+                  ) : (
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={2}
+                      strokeDasharray={dash}
+                    />
+                  )}
+                  <text
+                    x={link.fromLabel.x}
+                    y={link.fromLabel.y}
+                    textAnchor={link.fromLabel.anchor}
+                    fill="var(--muted-foreground)"
+                    fontSize="12"
+                    className="font-mono"
+                  >
                     {link.fromIface}
                   </text>
-                  <text x={lx2} y={ly2} textAnchor={labelAnchor} fill="var(--muted-foreground)" fontSize="12" className="font-mono">
+                  <text
+                    x={link.toLabel.x}
+                    y={link.toLabel.y}
+                    textAnchor={link.toLabel.anchor}
+                    fill="var(--muted-foreground)"
+                    fontSize="12"
+                    className="font-mono"
+                  >
                     {link.toIface}
                   </text>
                   {link.down && (
-                    <text x={downX} y={downY} textAnchor={downAnchor} fill="var(--danger)" fontSize="12" fontWeight={600}>
+                    <text
+                      x={link.downLabel.x}
+                      y={link.downLabel.y}
+                      textAnchor={link.downLabel.anchor}
+                      fill="var(--danger)"
+                      fontSize="12"
+                      fontWeight={600}
+                    >
                       down
                     </text>
                   )}

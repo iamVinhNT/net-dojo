@@ -83,7 +83,7 @@ describe('progress file and store', () => {
     });
   });
 
-  it('moves corrupt JSON aside, reports 503 ProgressUnreadableError, and never overwrites it', () => {
+  it('moves corrupt JSON aside once, reports 503 on first read, then saves later passes to a fresh file', () => {
     fs.writeFileSync(file, '{not valid json', 'utf8');
     const logger = { error: vi.fn() };
     const store = new ProgressStore(file, {
@@ -91,35 +91,56 @@ describe('progress file and store', () => {
       logger,
     });
 
-    expect(() => store.getAll()).toThrow(ProgressUnreadableError);
+    let caught: unknown;
     try {
       store.getAll();
     } catch (err) {
-      expect(err).toBeInstanceOf(ProgressUnreadableError);
-      expect((err as ProgressUnreadableError).code).toBe(PROGRESS_STATE_UNREADABLE);
-      expect((err as ProgressUnreadableError).statusCode).toBe(503);
+      caught = err;
     }
+    expect(caught).toBeInstanceOf(ProgressUnreadableError);
+    expect((caught as ProgressUnreadableError).code).toBe(PROGRESS_STATE_UNREADABLE);
+    expect((caught as ProgressUnreadableError).statusCode).toBe(503);
 
     // Corrupt file was moved aside under .corrupt-* and original content preserved
     expect(fs.existsSync(file)).toBe(false);
     const corruptFiles = fs.readdirSync(tmpDir).filter((n) => n.startsWith('progress.json.corrupt-'));
     expect(corruptFiles).toHaveLength(1);
     expect(fs.readFileSync(path.join(tmpDir, corruptFiles[0]!), 'utf8')).toBe('{not valid json');
-
-    // recordCheck refuses to write progress.json
-    const saved = store.recordCheck('fixture-gateway', { passed: true, assisted: false });
-    expect(saved).toBe(false);
-    expect(fs.existsSync(file)).toBe(false);
     expect(logger.error).toHaveBeenCalled();
+
+    // Subsequent recordCheck uses a fresh file and persists without restart
+    const saved = store.recordCheck('fixture-gateway', { passed: true, assisted: false });
+    expect(saved).toBe(true);
+    expect(fs.existsSync(file)).toBe(true);
+    expect(store.getLab('fixture-gateway')?.passedAt).toBe('2026-12-16T09:00:00.000Z');
   });
 
-  it('treats wrong-shape JSON as corrupt and does not overwrite', () => {
+  it('returns false on first recordCheck of a corrupt file, moves it aside once, and saves the next pass', () => {
+    fs.writeFileSync(file, '{not valid json', 'utf8');
+    const logger = { error: vi.fn() };
+    const store = new ProgressStore(file, {
+      now: () => new Date('2026-12-16T09:00:00.000Z'),
+      logger,
+    });
+
+    expect(store.recordCheck('fixture-gateway', { passed: true, assisted: false })).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(fs.readdirSync(tmpDir).filter((n) => n.startsWith('progress.json.corrupt-'))).toHaveLength(1);
+
+    // Later pass saves to the fresh file without restart
+    expect(store.recordCheck('fixture-gateway', { passed: true, assisted: false })).toBe(true);
+    expect(fs.existsSync(file)).toBe(true);
+    expect(store.getLab('fixture-gateway')?.passedAt).toBe('2026-12-16T09:00:00.000Z');
+  });
+
+  it('treats wrong-shape JSON as corrupt, moves it aside once, and recovers on next write', () => {
     fs.writeFileSync(file, JSON.stringify({ version: 1, labs: { BAD_ID: { attempts: -1 } } }), 'utf8');
     const store = new ProgressStore(file, { logger: { error: vi.fn() } });
 
     expect(() => store.getAll()).toThrow(ProgressUnreadableError);
-    expect(store.recordCheck('fixture-gateway', { passed: true, assisted: false })).toBe(false);
     expect(fs.existsSync(file)).toBe(false);
+    expect(store.recordCheck('fixture-gateway', { passed: true, assisted: false })).toBe(true);
+    expect(fs.existsSync(file)).toBe(true);
   });
 
   it('refuses to read symlinks (treats as corrupt)', () => {

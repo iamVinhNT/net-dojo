@@ -8,6 +8,7 @@ export interface LabCheckResultListProps {
   checks: ReadonlyArray<{ id: string; description: string; weight: number }>;
   results: readonly CheckResult[];
   headingRef?: React.RefObject<HTMLHeadingElement | null>;
+  progressSaveWarning?: boolean;
 }
 
 export function formatCheckSummary(
@@ -25,7 +26,12 @@ export function formatCheckSummary(
   return `${passedCount} of ${checksCount} checks passed`;
 }
 
-export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({ checks, results, headingRef }) => {
+export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({
+  checks,
+  results,
+  headingRef,
+  progressSaveWarning = false,
+}) => {
   const byId = new Map(results.map((r) => [r.id, r]));
   const passedCount = results.filter((r) => r.passed && !r.error).length;
 
@@ -36,7 +42,7 @@ export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({ checks, 
           id="check-results-heading"
           ref={headingRef}
           tabIndex={-1}
-          className="scroll-mt-24 text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+          className="scroll-mt-24 text-base font-semibold text-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
         >
           Check results
         </h2>
@@ -44,6 +50,19 @@ export const LabCheckResultList: React.FC<LabCheckResultListProps> = ({ checks, 
           {passedCount} of {checks.length} checks passed
         </span>
       </div>
+
+      {progressSaveWarning && (
+        <div
+          role="status"
+          data-testid="lab-progress-save-warning"
+          className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
+        >
+          <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', tone('statusWarningIcon'))} aria-hidden="true" />
+          <p className="leading-relaxed">
+            Checks ran, but your progress could not be saved.
+          </p>
+        </div>
+      )}
 
       <ol className="space-y-2">
         {checks.map((check) => {
