@@ -37,6 +37,13 @@ fi
 
 # Step 2: private mount namespace, then the node's network namespace. Stage 2 continues inside both
 # and closes fd 4 with every other fd above 2.
-exec /usr/bin/unshare --mount --propagation private \
+# For --sysadmin labs (module 2 only), keep mount propagation unchanged so /run/netns (made shared
+# by `ip netns add` at topology setup) propagates learner-created namespaces to the container while
+# /, /srv/lab and /etc remain private.
+prop=private
+if [ "$sysadmin" = "1" ]; then
+  prop=unchanged
+fi
+exec /usr/bin/unshare --mount --propagation "$prop" \
   /usr/bin/nsenter --net=/proc/self/fd/4 \
   /usr/local/lib/net-dojo/node-shell-stage2 "$sysadmin" "$node" "$@"
