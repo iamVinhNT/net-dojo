@@ -1,36 +1,122 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i3-case
-title: "Sự cố 3"
+title: "Sự cố không phân giải được tên miền nội bộ qua resolver"
 module: 5
 competencies:
-  - net.5.ttl-cache
+  - net.5.dnsmasq-authoritative
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i3-a ping được i3-b ở 10.30.1.2"
+  - "Dùng dig để kiểm tra phản hồi DNS từ resolver và máy chủ authoritative"
+  - "Kiểm tra cấu hình và log của dnsmasq trên i3-resolver"
+  - "Khôi phục phân giải tên miền vùng app.internal cho i3-client qua i3-resolver"
 topology:
   nodes:
-    - i3-a
-    - i3-b
+    - i3-client
+    - i3-resolver
+    - i3-auth
   links:
-    - a: "i3-a:eth0"
-      b: "i3-b:eth0"
+    - a: "i3-client:eth0"
+      b: "i3-resolver:eth0"
+    - a: "i3-resolver:eth1"
+      b: "i3-auth:eth0"
   addresses:
-    "i3-a:eth0":
-      - "10.30.1.1/24"
+    "i3-client:eth0":
+      - "10.30.1.10/24"
+    "i3-resolver:eth0":
+      - "10.30.1.3/24"
+    "i3-resolver:eth1":
+      - "10.30.2.3/24"
+    "i3-auth:eth0":
+      - "10.30.2.2/24"
+setup:
+  steps:
+    - node: i3-resolver
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+    - node: i3-auth
+      file: dnsmasq.conf
+      content: |
+        port=53
+        listen-address=10.30.2.2
+        bind-interfaces
+        no-resolv
+        no-hosts
+        user=root
+        pid-file=/srv/lab/i3-auth/dnsmasq.pid
+        log-facility=/srv/lab/i3-auth/dns.log
+        auth-server=ns1.app.internal,10.30.2.2
+        auth-zone=app.internal,10.30.2.0/24
+        auth-ttl=30
+        host-record=ns1.app.internal,10.30.2.2
+        host-record=api.app.internal,10.30.2.50
+        host-record=db.app.internal,10.30.2.60
+    - node: i3-auth
+      argv:
+        - /usr/sbin/dnsmasq
+        - -C
+        - /srv/lab/i3-auth/dnsmasq.conf
+    - node: i3-resolver
+      file: dnsmasq.conf
+      content: |
+        port=53
+        listen-address=10.30.1.3
+        bind-interfaces
+        no-resolv
+        no-hosts
+        user=root
+        pid-file=/srv/lab/i3-resolver/dnsmasq.pid
+        log-queries
+        log-facility=/srv/lab/i3-resolver/dns.log
+        server=/app.internal/10.30.2.99
+        cache-size=150
+    - node: i3-resolver
+      argv:
+        - /usr/sbin/dnsmasq
+        - -C
+        - /srv/lab/i3-resolver/dnsmasq.conf
 checks:
-  - id: icmp-a-b
-    description: "i3-a ping được 10.30.1.2"
-    type: reachable
-    from: i3-a
-    to: "10.30.1.2"
-    proto: icmp
-    expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+  - id: auth-healthy
+    description: "Máy chủ authoritative i3-auth (10.30.2.2) vẫn trả lời đúng bản ghi api.app.internal"
+    failMessage: "Máy chủ authoritative i3-auth (10.30.2.2) không trả lời đúng bản ghi api.app.internal"
+    atStart: pass
+    type: dns-answer
+    from: i3-resolver
+    server: "10.30.2.2"
+    name: api.app.internal
+    rtype: A
+    expect:
+      - "10.30.2.50"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: client-resolves-api
+    description: "i3-client phân giải api.app.internal qua i3-resolver (10.30.1.3) nhận được 10.30.2.50"
+    failMessage: "i3-client chưa phân giải được api.app.internal qua resolver 10.30.1.3"
+    type: dns-answer
+    from: i3-client
+    server: "10.30.1.3"
+    name: api.app.internal
+    rtype: A
+    expect:
+      - "10.30.2.50"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: client-resolves-db-cached
+    description: "i3-client phân giải các bản ghi khác của vùng app.internal (db.app.internal) qua i3-resolver"
+    failMessage: "i3-client chưa nhận được câu trả lời hợp lệ từ bộ nhớ đệm của i3-resolver cho db.app.internal"
+    type: exec-output
+    node: i3-client
+    argv:
+      - /bin/bash
+      - -c
+      - "dig +time=1 +tries=1 +noall +answer @10.30.1.3 db.app.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +comments +answer @10.30.1.3 db.app.internal | awk '/^;; flags:/{ok=/^;; flags: qr rd ra;/} ok && /IN[ \\t]+A/'"
+    regex: "^db\\.app\\.internal\\.\\s+(?:[1-9]|[12][0-9]|30)\\s+IN\\s+A\\s+10\\.30\\.2\\.60$"
+    timeoutMs: 5000
+    retryMs: 3000
 hints:
-  - "Xem địa chỉ của i3-b bằng ip -br addr."
-  - "i3-b chưa có địa chỉ trong 10.30.1.0/24."
-  - "Gán 10.30.1.2/24 cho eth0 của i3-b."
+  - "Trên i3-client, thử dig @10.30.1.3 api.app.internal; trên i3-resolver, thử dig @10.30.2.2 api.app.internal để kiểm tra máy chủ authoritative có phản hồi bình thường không."
+  - "Kiểm tra /srv/lab/i3-resolver/dnsmasq.conf và /srv/lab/i3-resolver/dns.log trên i3-resolver, đối chiếu địa chỉ upstream với IP thực tế của i3-auth."
+  - "Sửa server=/app.internal/10.30.2.99 thành server=/app.internal/10.30.2.2 trong /srv/lab/i3-resolver/dnsmasq.conf rồi khởi động lại dnsmasq bằng pid file /srv/lab/i3-resolver/dnsmasq.pid."

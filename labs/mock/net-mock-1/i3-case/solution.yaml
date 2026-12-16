@@ -1,10 +1,21 @@
 steps:
-  - node: i3-b
+  - node: i3-resolver
+    file: dnsmasq.conf
+    content: |
+      port=53
+      listen-address=10.30.1.3
+      bind-interfaces
+      no-resolv
+      no-hosts
+      user=root
+      pid-file=/srv/lab/i3-resolver/dnsmasq.pid
+      log-queries
+      log-facility=/srv/lab/i3-resolver/dns.log
+      server=/app.internal/10.30.2.2
+      cache-size=150
+  - node: i3-resolver
     argv:
-      - /usr/sbin/ip
-      - addr
-      - add
-      - "10.30.1.2/24"
-      - dev
-      - eth0
-explanation: "Gán 10.30.1.2/24 cho eth0 của i3-b."
+      - /bin/bash
+      - -c
+      - "pid=$(cat /srv/lab/i3-resolver/dnsmasq.pid); kill \"$pid\"; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.05; done; /usr/sbin/dnsmasq -C /srv/lab/i3-resolver/dnsmasq.conf"
+explanation: "i3-resolver cấu hình chuyển tiếp vùng app.internal tới IP không tồn tại 10.30.2.99 thay vì 10.30.2.2 (i3-auth). Sửa server=/app.internal/10.30.2.2 trong /srv/lab/i3-resolver/dnsmasq.conf rồi khởi động lại dnsmasq bằng pid file riêng giúp i3-client phân giải được các bản ghi của vùng app.internal."

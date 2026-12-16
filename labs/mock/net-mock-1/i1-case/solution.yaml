@@ -1,10 +1,26 @@
 steps:
-  - node: i1-b
+  - node: i1-gw
     argv:
-      - /usr/sbin/ip
-      - addr
+      - /usr/sbin/nft
+      - flush
+      - chain
+      - ip
+      - nat
+      - prerouting
+  - node: i1-gw
+    argv:
+      - /usr/sbin/nft
       - add
-      - "10.10.1.2/24"
-      - dev
+      - rule
+      - ip
+      - nat
+      - prerouting
+      - iifname
       - eth0
-explanation: "Gán 10.10.1.2/24 cho eth0 của i1-b."
+      - tcp
+      - dport
+      - "80"
+      - dnat
+      - to
+      - "10.10.1.10:8080"
+explanation: "Rule DNAT trong chain ip nat prerouting trên i1-gw đang chuyển tiếp cổng 80 về 10.10.1.10:80, trong khi nginx trên i1-app lắng nghe ở cổng 8080. Làm sạch chain prerouting và thêm lại rule dnat to 10.10.1.10:8080 giúp lưu lượng đi đúng cổng và khớp với luật forward đang mở cho tcp dport 8080."
