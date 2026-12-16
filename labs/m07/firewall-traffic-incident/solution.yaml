@@ -1,0 +1,66 @@
+steps:
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - flush
+      - chain
+      - inet
+      - fw
+      - forward
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - forward
+      - ct
+      - state
+      - invalid
+      - drop
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - forward
+      - ct
+      - state
+      - established,related
+      - accept
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - forward
+      - iifname
+      - eth0
+      - oifname
+      - eth1
+      - tcp
+      - dport
+      - "80"
+      - accept
+  - node: router
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - forward
+      - iifname
+      - eth0
+      - oifname
+      - eth1
+      - counter
+      - name
+      - blocked_fwd
+      - drop
+explanation: "Trong chain forward, rule drop rộng theo IP nguồn (ip saddr 10.70.3.0/24 ... drop) đứng phía trên rule tcp dport 80 accept, nên mọi gói tin từ client tới cổng 80 bị chặn trước khi kịp khớp rule accept. Sắp xếp lại chain để rule tcp dport 80 accept đứng trước rule drop (hoặc xoá rule drop chắn đường) giúp cổng 80 thông suốt trong khi vẫn giữ policy drop và chặn cổng 8080."

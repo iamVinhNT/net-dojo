@@ -1,0 +1,85 @@
+steps:
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - table
+      - inet
+      - fw
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - counter
+      - inet
+      - fw
+      - dropped_in
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - inet
+      - fw
+      - input
+      - "{ type filter hook input priority 0; policy drop; }"
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - iif
+      - lo
+      - accept
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - ct
+      - state
+      - invalid
+      - drop
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - ct
+      - state
+      - established,related
+      - accept
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - tcp
+      - dport
+      - "80"
+      - accept
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - counter
+      - name
+      - dropped_in
+      - drop
+explanation: "Tạo bảng inet fw, counter có tên dropped_in và chain input với policy drop. Các rule iif \"lo\" accept, ct state invalid drop, ct state established,related accept và tcp dport 80 accept cho phép kết nối hợp lệ (bao gồm gói trả lời của kết nối do server chủ động mở ra ngoài), còn các gói không khớp sẽ đi qua counter name \"dropped_in\" drop."

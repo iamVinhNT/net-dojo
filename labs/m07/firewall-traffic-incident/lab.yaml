@@ -1,0 +1,161 @@
+id: firewall-traffic-incident
+title: "Sự cố mất kết nối dịch vụ qua tường lửa nftables"
+module: 7
+competencies:
+  - net.7.nftables-basics
+  - net.7.stateful-default-drop
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Dùng nft -a list chain, tcpdump và nft monitor trace để khoanh vùng điểm chặn gói tin"
+  - "Xác định nguyên nhân lưu lượng HTTP hợp lệ từ client tới server bị hết thời gian chờ"
+  - "Khôi phục kết nối HTTP cổng 80 mà vẫn giữ nguyên policy drop và chặn các cổng khác"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.70.3.10/24"
+    "router:eth0":
+      - "10.70.3.1/24"
+    "router:eth1":
+      - "10.70.4.1/24"
+    "server:eth0":
+      - "10.70.4.20/24"
+  routes:
+    client:
+      - to: default
+        via: "10.70.3.1"
+        dev: eth0
+    server:
+      - to: default
+        via: "10.70.4.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: router
+      file: nftables.conf
+      content: |
+        table inet fw {
+          counter blocked_fwd { }
+          chain forward {
+            type filter hook forward priority filter; policy drop;
+            ct state invalid drop
+            ct state established,related accept
+            iifname "eth0" oifname "eth1" tcp dport 8080 counter name "blocked_fwd" drop
+            iifname "eth0" oifname "eth1" ip saddr 10.70.3.0/24 counter name "blocked_fwd" drop
+            iifname "eth0" oifname "eth1" tcp dport 80 accept
+          }
+        }
+    - node: router
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/router/nftables.conf
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 80;
+            location / { return 200 "service-ok\n"; }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+    - node: server
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/server/nginx.conf
+    - node: server
+      argv:
+        - /bin/bash
+        - -c
+        - "setsid /usr/bin/socat TCP-LISTEN:8080,fork,reuseaddr EXEC:/bin/cat >/dev/null 2>&1 < /dev/null &"
+checks:
+  - id: http-client-server
+    description: "Client truy cập được dịch vụ HTTP cổng 80 trên server"
+    failMessage: "Client vẫn không truy cập được http://10.70.4.20/ (lưu lượng bị chặn hoặc dịch vụ chưa phản hồi)"
+    type: http
+    from: client
+    url: "http://10.70.4.20/"
+    status: 200
+    bodyContains: "service-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: port-8080-still-blocked
+    description: "Cổng 8080 trên server vẫn bị tường lửa chặn đối với client"
+    failMessage: "Cổng 8080 trên server đang bị mở cho client (không được xoá policy drop hoặc mở toàn bộ)"
+    atStart: pass
+    type: reachable
+    from: client
+    to: "10.70.4.20"
+    proto: tcp
+    port: 8080
+    expect: timeout
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: fw-policy-drop-preserved
+    description: "Chain inet fw forward trên router vẫn giữ policy drop"
+    failMessage: "Chain inet fw forward bị xoá hoặc không còn policy drop"
+    atStart: pass
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - fw
+      - forward
+    contains: "policy drop;"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: fw-ct-established-preserved
+    description: "Chain inet fw forward vẫn giữ rule ct state established,related accept"
+    failMessage: "Thiếu rule ct state established,related accept trong chain inet fw forward"
+    atStart: pass
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - fw
+      - forward
+    regex: "ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Thử gọi curl -m 2 http://10.70.4.20/ từ client và bắt gói tin trên các giao diện bằng tcpdump để xem gói tin đi tới đâu, đồng thời kiểm tra cấu hình tường lửa hiện có."
+  - "Rule trong chain nftables được duyệt từ trên xuống dưới và dừng ở verdict đầu tiên. Dùng nft -a list chain inet fw forward (hoặc gắn meta nftrace set 1 và chạy nft monitor trace) để xem rule nào đang khớp trước."
+  - "Xoá rule drop rộng đang chắn trước bằng handle (nft delete rule inet fw forward handle <N>) hoặc dựng lại chain forward theo đúng thứ tự: ct state trước, rồi tcp dport 80 accept, cuối cùng mới đến rule drop/policy drop."
