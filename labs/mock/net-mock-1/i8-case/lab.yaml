@@ -199,15 +199,16 @@ checks:
     timeoutMs: 2000
     retryMs: 2000
   - id: natgw-nat-active
-    description: "Lưu lượng từ i8-priv được dịch địa chỉ qua i8-natgw"
-    failMessage: "Chưa ghi nhận lưu lượng của i8-priv được dịch địa chỉ trên i8-natgw"
+    description: "Phiên HTTP của i8-priv ra Internet đi qua i8-natgw"
+    failMessage: "Chưa thấy phiên HTTP của i8-priv ra Internet đi qua i8-natgw"
     type: exec-output
     node: i8-natgw
     argv:
       - /bin/bash
       - -c
       - "/usr/sbin/conntrack -L -s 10.80.2.10 2>/dev/null"
-    contains: "dst=10.80.1.3"
+    # Reply tuple from i8-internet to the natgw address; the original tuple of a ping to natgw must not match.
+    regex: "src=198\\.51\\.100\\.226 dst=10\\.80\\.1\\.3 "
     timeoutMs: 2000
     retryMs: 2000
   - id: pub-http-internet
