@@ -8,6 +8,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
+- Phase 4 wave 3: trang Labs và LabDetail (Start, Check từng check, gợi ý, lời giải, Reset có xác nhận), panel Terminal chọn node, tab Topology ([chi tiết](change-log/2026-12-16-0950-web-labs-terminal-topology.md)).
 - Phase 4 wave 3: khung web, trang Environment và Path, bộ e2e Playwright chạy trong `verify full` ([chi tiết](change-log/2026-12-16-0914-web-shell-env-path.md)).
 - Phase 4 wave 3: terminal theo node qua ttyd và proxy WebSocket, phiên đóng khi Start, Reset, Delete; prompt `[node]` ([chi tiết](change-log/2026-12-16-0913-terminal-backend.md)).
 - Phase 4 wave 3: `GET /api/labs/:id/topology` đọc địa chỉ và route thật của từng node ([chi tiết](change-log/2026-12-16-0910-topology-api.md)).
