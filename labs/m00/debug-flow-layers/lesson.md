@@ -6,7 +6,7 @@ Bài học này giúp bạn dùng mô hình tầng như một **công cụ khoan
 
 ## 1. Mô hình tầng để debug (không học vẹt)
 
-Trong Linux networking, đường đi của một yêu cầu HTTP từ `client` tới `server` dựa vào 4 lớp phụ thuộc lẫn nhau (số tầng bên dưới theo mô hình OSI 7 tầng, chỉ dùng 4 tầng đầu, đối chiếu với 4 tầng của RFC 1122 gồm *link*, *internet*, *transport*, *application*):
+Trong Linux networking, đường đi của một yêu cầu HTTP từ `client` tới `server` dựa vào 4 lớp phụ thuộc lẫn nhau (số tầng bên dưới theo mô hình OSI 7 tầng, gộp 7 tầng OSI thành 4 bước, đối chiếu với 4 tầng của RFC 1122 gồm *link*, *internet*, *transport*, *application*):
 
 1. **Link (tầng 1–2 OSI; tầng *link* trong RFC 1122):** Giao diện mạng (`eth0`, `eth1`, ...) có tồn tại và đang bật (`UP`) hay không? Cáp ảo (`veth`) có nối thông sang đầu bên kia không?
 2. **IP (tầng 3 OSI; tầng *internet* trong RFC 1122):** Giao diện đã được gán đúng địa chỉ IPv4 và prefix length (ví dụ `10.10.1.2/24`) chưa?

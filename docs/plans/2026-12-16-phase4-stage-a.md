@@ -218,6 +218,7 @@ Depends on: 7, 12
 Write scope (sole owner): `labs/<module>/`    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host (harness chạy tuần tự qua `flock`)
 Cách chạy (người dùng chọn 2026-12-16): mỗi module một worker Antigravity; lab namespace của module 2 làm sau khi Task 12b merge. Harness lọc module bằng `NET_DOJO_HARNESS_MODULE=<n> npm run test:int -- labs`.
+Review Task 13 (module 0, lab `debug-flow-layers`): correctness PASS vòng 1; `lab-content-reviewer` vòng 1 BLOCK (số tầng OSI tự mâu thuẫn trong bài), vòng 2 PASS. Merge 2026-12-16; lead sửa follow-up R2-F1 (một câu) khi merge. Báo cáo: `livrables/reviews/2026-12-16-labs-m00-r1.md`, `-r2.md`. Để sau: F4 (proxy `socat` trên server qua check mà không sửa nginx), F7.
 Status: todo
 
 ### Checkpoint cuối giai đoạn A
