@@ -1,10 +1,7 @@
 steps:
-  - node: i7-b
+  - node: i7-a
     argv:
-      - /usr/sbin/ip
-      - addr
-      - add
-      - "10.70.1.2/24"
-      - dev
-      - eth0
-explanation: "Gán 10.70.1.2/24 cho eth0 của i7-b."
+      - /bin/bash
+      - -c
+      - "/usr/bin/wg set wg0 peer $(cat /srv/lab/i7-b/pub) allowed-ips 10.70.9.2/32,10.70.3.0/24"
+explanation: "Trên i7-a, bảng định tuyến hệ điều hành đã đẩy 10.70.3.0/24 vào wg0, nhưng AllowedIPs (cryptokey routing) của peer i7-b chỉ khai báo 10.70.9.2/32 nên WireGuard từ chối gửi gói tới 10.70.3.10 (Required key not available). Bổ sung 10.70.3.0/24 vào AllowedIPs của peer i7-b giúp lưu lượng đi qua đường hầm tới i7-lan."

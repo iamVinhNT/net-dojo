@@ -1,36 +1,208 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i7-case
-title: "Sự cố 7"
+title: "Sự cố không truy cập được mạng nội bộ qua đường hầm WireGuard"
 module: 9
 competencies:
-  - net.9.mtu-pmtud
+  - net.9.wireguard
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i7-a ping được i7-b ở 10.70.1.2"
+  - "Kiểm tra đường hầm WireGuard (wg show, ip route get) để phân biệt lỗi kết nối underlay và lỗi cấu hình đường hầm"
+  - "Khôi phục kết nối từ i7-a tới máy chủ i7-lan (10.70.3.10) qua giao diện wg0"
+  - "Giữ nguyên định tuyến tới 10.70.3.10 đi qua giao diện wg0"
 topology:
   nodes:
     - i7-a
+    - i7-router
     - i7-b
+    - i7-lan
   links:
     - a: "i7-a:eth0"
+      b: "i7-router:eth0"
+    - a: "i7-router:eth1"
       b: "i7-b:eth0"
+    - a: "i7-b:eth1"
+      b: "i7-lan:eth0"
   addresses:
     "i7-a:eth0":
-      - "10.70.1.1/24"
+      - "198.51.100.194/28"
+    "i7-router:eth0":
+      - "198.51.100.193/28"
+    "i7-router:eth1":
+      - "198.51.100.209/28"
+    "i7-b:eth0":
+      - "198.51.100.210/28"
+    "i7-b:eth1":
+      - "10.70.3.1/24"
+    "i7-lan:eth0":
+      - "10.70.3.10/24"
+  routes:
+    i7-a:
+      - to: default
+        via: "198.51.100.193"
+        dev: eth0
+    i7-b:
+      - to: default
+        via: "198.51.100.209"
+        dev: eth0
+    i7-lan:
+      - to: default
+        via: "10.70.3.1"
+        dev: eth0
+setup:
+  steps:
+    - node: i7-router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: i7-b
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: i7-lan
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i7-lan/nginx.pid;
+        error_log /srv/lab/i7-lan/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i7-lan/tmp;
+          proxy_temp_path /srv/lab/i7-lan/tmp;
+          fastcgi_temp_path /srv/lab/i7-lan/tmp;
+          uwsgi_temp_path /srv/lab/i7-lan/tmp;
+          scgi_temp_path /srv/lab/i7-lan/tmp;
+          server {
+            listen 80;
+            location / { return 200 "lan-ok\n"; }
+          }
+        }
+    - node: i7-lan
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i7-lan/tmp
+    - node: i7-lan
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i7-lan/nginx.conf
+    - node: i7-a
+      argv:
+        - /bin/bash
+        - -c
+        - "umask 077 && /usr/bin/wg genkey | tee /srv/lab/i7-a/priv | /usr/bin/wg pubkey > /srv/lab/i7-a/pub"
+    - node: i7-b
+      argv:
+        - /bin/bash
+        - -c
+        - "umask 077 && /usr/bin/wg genkey | tee /srv/lab/i7-b/priv | /usr/bin/wg pubkey > /srv/lab/i7-b/pub"
+    - node: i7-a
+      argv:
+        - /bin/bash
+        - -c
+        - |
+          cat > /srv/lab/i7-a/wg0.conf <<EOF
+          [Interface]
+          PrivateKey = $(cat /srv/lab/i7-a/priv)
+          ListenPort = 51820
+
+          [Peer]
+          PublicKey = $(cat /srv/lab/i7-b/pub)
+          Endpoint = 198.51.100.210:51820
+          AllowedIPs = 10.70.9.2/32
+          PersistentKeepalive = 5
+          EOF
+          /usr/sbin/ip link add wg0 type wireguard
+          /usr/sbin/ip addr add 10.70.9.1/24 dev wg0
+          cat /srv/lab/i7-a/wg0.conf | /usr/bin/wg setconf wg0 /dev/stdin
+          /usr/sbin/ip link set wg0 up
+          /usr/sbin/ip route add 10.70.3.0/24 dev wg0
+    - node: i7-b
+      argv:
+        - /bin/bash
+        - -c
+        - |
+          cat > /srv/lab/i7-b/wg0.conf <<EOF
+          [Interface]
+          PrivateKey = $(cat /srv/lab/i7-b/priv)
+          ListenPort = 51820
+
+          [Peer]
+          PublicKey = $(cat /srv/lab/i7-a/pub)
+          Endpoint = 198.51.100.194:51820
+          AllowedIPs = 10.70.9.1/32
+          PersistentKeepalive = 5
+          EOF
+          /usr/sbin/ip link add wg0 type wireguard
+          /usr/sbin/ip addr add 10.70.9.2/24 dev wg0
+          cat /srv/lab/i7-b/wg0.conf | /usr/bin/wg setconf wg0 /dev/stdin
+          /usr/sbin/ip link set wg0 up
 checks:
-  - id: icmp-a-b
-    description: "i7-a ping được 10.70.1.2"
+  - id: lan-http-ok
+    description: "i7-a truy cập được dịch vụ HTTP trên i7-lan (10.70.3.10)"
+    failMessage: "i7-a vẫn không gọi được http://10.70.3.10/"
+    type: http
+    from: i7-a
+    url: "http://10.70.3.10/"
+    status: 200
+    bodyContains: "lan-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: lan-icmp-ok
+    description: "i7-a ping được i7-lan ở 10.70.3.10"
+    failMessage: "i7-a chưa ping được 10.70.3.10"
     type: reachable
     from: i7-a
-    to: "10.70.1.2"
+    to: "10.70.3.10"
     proto: icmp
     expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: route-to-lan
+    description: "Lưu lượng từ i7-a tới 10.70.3.10 đi qua giao diện wg0"
+    failMessage: "Tuyến đường tới 10.70.3.10 trên i7-a không đi qua wg0"
+    atStart: pass
+    type: exec-output
+    node: i7-a
+    argv:
+      - /usr/sbin/ip
+      - -j
+      - "-4"
+      - route
+      - get
+      - 10.70.3.10
+    regex: '"dev"\s*:\s*"wg0"'
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: wg-tunnel-ok
+    description: "Đường hầm WireGuard giữa i7-a (10.70.9.1) và i7-b (10.70.9.2) hoạt động bình thường"
+    failMessage: "i7-a không ping được IP đường hầm 10.70.9.2 của i7-b"
+    atStart: pass
+    type: reachable
+    from: i7-a
+    to: "10.70.9.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 15000
+  - id: wg-peer-config
+    description: "Đường hầm WireGuard trên i7-a chấp nhận lưu lượng tới 10.70.3.10"
+    failMessage: "Cấu hình đường hầm WireGuard trên i7-a chưa cho phép lưu lượng tới dải đích 10.70.3.0/24"
+    type: exec-output
+    node: i7-a
+    argv:
+      - /usr/bin/wg
+      - show
+      - wg0
+      - allowed-ips
+    regex: "10\\.70\\.3\\.(?:0/24|10/32)"
+    timeoutMs: 2000
+    retryMs: 1000
 hints:
-  - "Xem địa chỉ của i7-b bằng ip -br addr."
-  - "i7-b chưa có địa chỉ trong 10.70.1.0/24."
-  - "Gán 10.70.1.2/24 cho eth0 của i7-b."
+  - "Kiểm tra xem i7-a có ping được đầu kia của đường hầm (10.70.9.2) hay không, rồi thử ping 10.70.3.10 và quan sát thông báo lỗi."
+  - "Trên i7-a, chạy ip route get 10.70.3.10 và wg show wg0 để kiểm tra định tuyến hệ điều hành và bảng định tuyến nội bộ của WireGuard."
+  - "Trên i7-a, bổ sung 10.70.3.0/24 vào AllowedIPs của peer i7-b bằng: wg set wg0 peer $(cat /srv/lab/i7-b/pub) allowed-ips 10.70.9.2/32,10.70.3.0/24 (hoặc cập nhật wg0.conf và nạp qua /dev/stdin)."

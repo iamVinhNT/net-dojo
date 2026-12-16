@@ -20,6 +20,7 @@ import { sandboxImage, skipDocker } from './helpers/sandbox.js';
 // fixture mock. AC20: switching incidents keeps the work done on another one. Also measures Start.
 
 const mock = validateLabs(path.join(findRepoRoot(), 'apps/api/test/fixtures/mocks')).mocks[0]!;
+const netMock1 = validateLabs(path.join(findRepoRoot(), 'labs')).mocks.find((m) => m.id === 'net-mock-1')!;
 
 describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => {
   const hex = randomBytes(3).toString('hex');
@@ -83,5 +84,72 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
     await assertHostSnapshotUnchanged(hostBefore, async () =>
       takeHostSnapshot(await getTestBridgeNames(targets.networkName), hostBaseline),
     );
+  }, 300_000);
+
+  it('runs net-mock-1 end-to-end: fails non-atStart checks at start, reaches 100% after all 8 solutions', async () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-exam-mock1-'));
+    const targets2 = {
+      containerName: `net-dojo-test-mock1-${hex}`,
+      networkName: `net-dojo-test-mock1net-${hex}`,
+      imageTag: skipDocker ? '' : sandboxImage(),
+    };
+    try {
+      const engine = new ExamEngine({
+        getMocks: () => [netMock1],
+        file: path.join(dir2, 'exam-session.json'),
+        containerName: targets2.containerName,
+        startSandbox: (labs, onLabReady) => startSandbox(labs, targets2, onLabReady),
+        deleteSandbox: () => deleteSandbox(targets2),
+        closeTerminals: () => {},
+        onSandboxTaken: () => {},
+      });
+
+      const hostBaseline = await collectHostBaseline();
+      const hostBefore = await takeHostSnapshot(await getTestBridgeNames(null), hostBaseline);
+
+      const begin = performance.now();
+      expect(engine.start(netMock1.id).starting?.total).toBe(8);
+      await engine.whenStarted();
+      const startMs = Math.round(performance.now() - begin);
+      console.log(`[exam] start of ${netMock1.id} (${netMock1.labs.length} incidents): ${startMs} ms`);
+
+      for (const loaded of netMock1.labs) {
+        engine.switch(loaded.id);
+        const res = await engine.check();
+        expect(res.lab).toBe(loaded.id);
+        for (const checkDef of loaded.checks) {
+          const got = res.checks.find((c) => c.id === checkDef.id);
+          expect(got, `${loaded.id}:${checkDef.id} missing`).toBeDefined();
+          expect(got?.error, `${loaded.id}:${checkDef.id} error`).toBeUndefined();
+          const expectedAtStart = checkDef.atStart === 'pass';
+          expect(got?.passed, `${loaded.id}:${checkDef.id} atStart=${expectedAtStart}`).toBe(expectedAtStart);
+        }
+      }
+
+      for (const loaded of netMock1.labs) {
+        engine.switch(loaded.id);
+        await runSteps(targets2.containerName, loaded.solution.steps);
+      }
+
+      const done = await engine.submit();
+      const result = done.session?.result;
+      expect(done.session?.status).toBe('locked');
+      expect(result?.reason).toBe('submit');
+      expect(result?.pass).toBe(true);
+      expect(result?.score).toBe(100);
+      for (const loaded of netMock1.labs) {
+        const inc = result?.incidents.find((i) => i.lab === loaded.id);
+        expect(inc?.score, `${loaded.id} score`).toBe(100);
+        expect(inc?.passed, `${loaded.id} passed`).toBe(true);
+      }
+
+      await deleteSandbox(targets2);
+      await assertHostSnapshotUnchanged(hostBefore, async () =>
+        takeHostSnapshot(await getTestBridgeNames(targets2.networkName), hostBaseline),
+      );
+    } finally {
+      await deleteSandbox(targets2).catch(() => {});
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
   }, 300_000);
 });

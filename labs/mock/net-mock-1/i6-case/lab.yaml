@@ -1,36 +1,180 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i6-case
-title: "Sự cố 6"
+title: "Sự cố reverse proxy trả về lỗi 503 khi cân bằng tải"
 module: 8
 competencies:
-  - net.8.timeouts-keepalive
+  - net.8.health-headers
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i6-a ping được i6-b ở 10.60.1.2"
+  - "Kiểm tra trạng thái các backend qua HAProxy stats socket và curl trực tiếp"
+  - "Xác định nguyên nhân HAProxy không chuyển tiếp yêu cầu từ i6-client tới các backend"
+  - "Khôi phục cân bằng tải HTTP 200 qua cả i6-be1 và i6-be2 mà không tắt health check hay sửa backend"
 topology:
   nodes:
-    - i6-a
-    - i6-b
+    - i6-client
+    - i6-proxy
+    - i6-be1
+    - i6-be2
   links:
-    - a: "i6-a:eth0"
-      b: "i6-b:eth0"
+    - a: "i6-client:eth0"
+      b: "i6-proxy:eth0"
+    - bridge: i6-backend
+      members:
+        - "i6-proxy:eth1"
+        - "i6-be1:eth0"
+        - "i6-be2:eth0"
   addresses:
-    "i6-a:eth0":
+    "i6-client:eth0":
+      - "10.60.1.10/24"
+    "i6-proxy:eth0":
       - "10.60.1.1/24"
+    "i6-proxy:eth1":
+      - "10.60.2.1/24"
+    "i6-be1:eth0":
+      - "10.60.2.11/24"
+    "i6-be2:eth0":
+      - "10.60.2.12/24"
+setup:
+  steps:
+    - node: i6-be1
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i6-be1/nginx.pid;
+        error_log /srv/lab/i6-be1/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i6-be1/tmp;
+          proxy_temp_path /srv/lab/i6-be1/tmp;
+          fastcgi_temp_path /srv/lab/i6-be1/tmp;
+          uwsgi_temp_path /srv/lab/i6-be1/tmp;
+          scgi_temp_path /srv/lab/i6-be1/tmp;
+          server {
+            listen 8080;
+            location = /health { return 200 "ok\n"; }
+            location = / { return 200 "be1 xff=[$http_x_forwarded_for]\n"; }
+            location / { return 404 "not found\n"; }
+          }
+        }
+    - node: i6-be1
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i6-be1/tmp
+    - node: i6-be1
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i6-be1/nginx.conf
+    - node: i6-be2
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i6-be2/nginx.pid;
+        error_log /srv/lab/i6-be2/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i6-be2/tmp;
+          proxy_temp_path /srv/lab/i6-be2/tmp;
+          fastcgi_temp_path /srv/lab/i6-be2/tmp;
+          uwsgi_temp_path /srv/lab/i6-be2/tmp;
+          scgi_temp_path /srv/lab/i6-be2/tmp;
+          server {
+            listen 8080;
+            location = /health { return 200 "ok\n"; }
+            location = / { return 200 "be2 xff=[$http_x_forwarded_for]\n"; }
+            location / { return 404 "not found\n"; }
+          }
+        }
+    - node: i6-be2
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i6-be2/tmp
+    - node: i6-be2
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i6-be2/nginx.conf
+    - node: i6-proxy
+      file: haproxy.cfg
+      content: |
+        global
+          pidfile /srv/lab/i6-proxy/haproxy.pid
+          stats socket /srv/lab/i6-proxy/admin.sock mode 660 level admin
+
+        defaults
+          mode http
+          timeout connect 2s
+          timeout client 5s
+          timeout server 5s
+
+        frontend web
+          bind 10.60.1.1:80
+          default_backend app
+
+        backend app
+          balance roundrobin
+          option forwardfor
+          option httpchk GET /healthz
+          server s1 10.60.2.11:8080 check inter 300ms fall 2 rise 1
+          server s2 10.60.2.12:8080 check inter 300ms fall 2 rise 1
+    - node: i6-proxy
+      argv:
+        - /bin/bash
+        - -c
+        - "/usr/sbin/haproxy -D -f /srv/lab/i6-proxy/haproxy.cfg && sleep 1"
 checks:
-  - id: icmp-a-b
-    description: "i6-a ping được 10.60.1.2"
-    type: reachable
-    from: i6-a
-    to: "10.60.1.2"
-    proto: icmp
-    expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+  - id: proxy-http-ok
+    description: "i6-client nhận HTTP 200 và header X-Forwarded-For qua i6-proxy"
+    failMessage: "http://10.60.1.1/ chưa trả về HTTP 200 kèm xff=[10.60.1.10]"
+    type: http
+    from: i6-client
+    url: "http://10.60.1.1/"
+    status: 200
+    bodyContains: "xff=[10.60.1.10]"
+    timeoutMs: 2000
+    retryMs: 3000
+  - id: lb-roundrobin
+    description: "i6-proxy cân bằng tải luân phiên giữa i6-be1 và i6-be2"
+    failMessage: "Các yêu cầu liên tiếp tới http://10.60.1.1/ chưa phân bổ qua cả be1 và be2"
+    type: exec-output
+    node: i6-client
+    argv:
+      - /bin/bash
+      - -c
+      - "curl -s http://10.60.1.1/; curl -s http://10.60.1.1/"
+    regex: "be1[^\\n]*\\nbe2|be2[^\\n]*\\nbe1"
+    timeoutMs: 3000
+    retryMs: 3000
+  - id: haproxy-stats-up
+    description: "Cả hai backend s1 và s2 ở trạng thái UP trong HAProxy stats"
+    failMessage: "HAProxy stats chưa ghi nhận s1 và s2 cùng ở trạng thái UP (không được tắt health check)"
+    type: exec-output
+    node: i6-proxy
+    argv:
+      - /bin/bash
+      - -c
+      - "echo 'show stat' | /usr/bin/socat - UNIX-CONNECT:/srv/lab/i6-proxy/admin.sock"
+    regex: "app,s1,[^\\n]*,UP,[^\\n]*\\napp,s2,[^\\n]*,UP,"
+    timeoutMs: 2000
+    retryMs: 3000
+  - id: backends-unchanged
+    description: "Hai backend i6-be1 và i6-be2 giữ nguyên cấu hình ban đầu"
+    failMessage: "Không sửa cấu hình trên i6-be1 và i6-be2; sự cố phải được xử lý trên i6-proxy"
+    atStart: pass
+    type: exec-output
+    node: i6-proxy
+    argv:
+      - /bin/bash
+      - -c
+      - "c1=$(curl -s -o /dev/null -w '%{http_code}' http://10.60.2.11:8080/healthz); c2=$(curl -s -o /dev/null -w '%{http_code}' http://10.60.2.12:8080/healthz); echo $c1,$c2"
+    equals: "404,404"
+    timeoutMs: 2000
+    retryMs: 1000
 hints:
-  - "Xem địa chỉ của i6-b bằng ip -br addr."
-  - "i6-b chưa có địa chỉ trong 10.60.1.0/24."
-  - "Gán 10.60.1.2/24 cho eth0 của i6-b."
+  - "Trên i6-proxy, gọi trực tiếp các backend bằng curl và truy vấn trạng thái backend qua socket /srv/lab/i6-proxy/admin.sock."
+  - "Chạy echo 'show stat' | socat - UNIX-CONNECT:/srv/lab/i6-proxy/admin.sock để xem lý do s1 và s2 bị đánh dấu DOWN, rồi đối chiếu với /srv/lab/i6-proxy/haproxy.cfg."
+  - "Sửa option httpchk GET /healthz thành option httpchk GET /health trong /srv/lab/i6-proxy/haproxy.cfg, rồi nạp lại HAProxy bằng haproxy -D -f /srv/lab/i6-proxy/haproxy.cfg -sf $(cat /srv/lab/i6-proxy/haproxy.pid)."

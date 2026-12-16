@@ -1,36 +1,228 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i8-case
-title: "Sự cố 8"
+title: "Sự cố máy chủ ở subnet private không truy cập được Internet"
 module: 10
 competencies:
-  - net.10.sg-bastion
+  - net.10.igw-nat-gw
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i8-a ping được i8-b ở 10.80.1.2"
+  - "Kiểm tra đường đi và địa chỉ nguồn thấy được ở i8-internet cho cả subnet public và private"
+  - "Dùng ip rule, ip route, nft list ruleset và tcpdump để khoanh vùng điểm nghẽn ra Internet"
+  - "Khôi phục kết nối ra Internet cho i8-priv qua i8-natgw (198.51.100.236) mà không lộ i8-priv ra bên ngoài"
 topology:
   nodes:
-    - i8-a
-    - i8-b
+    - i8-internet
+    - i8-igw
+    - i8-natgw
+    - i8-vpcr
+    - i8-pub
+    - i8-priv
   links:
-    - a: "i8-a:eth0"
-      b: "i8-b:eth0"
+    - a: "i8-internet:eth0"
+      b: "i8-igw:eth0"
+    - bridge: i8-pubnet
+      members:
+        - "i8-igw:eth1"
+        - "i8-vpcr:eth0"
+        - "i8-natgw:eth0"
+        - "i8-pub:eth0"
+    - bridge: i8-privnet
+      members:
+        - "i8-vpcr:eth1"
+        - "i8-priv:eth0"
   addresses:
-    "i8-a:eth0":
+    "i8-internet:eth0":
+      - "198.51.100.226/27"
+    "i8-igw:eth0":
+      - "198.51.100.225/27"
+      - "198.51.100.235/27"
+      - "198.51.100.236/27"
+    "i8-igw:eth1":
       - "10.80.1.1/24"
+    "i8-vpcr:eth0":
+      - "10.80.1.2/24"
+    "i8-natgw:eth0":
+      - "10.80.1.3/24"
+    "i8-pub:eth0":
+      - "10.80.1.10/24"
+    "i8-vpcr:eth1":
+      - "10.80.2.1/24"
+    "i8-priv:eth0":
+      - "10.80.2.10/24"
+  routes:
+    i8-pub:
+      - to: default
+        via: "10.80.1.1"
+        dev: eth0
+      - to: "10.80.2.0/24"
+        via: "10.80.1.2"
+        dev: eth0
+    i8-priv:
+      - to: default
+        via: "10.80.2.1"
+        dev: eth0
+    i8-natgw:
+      - to: default
+        via: "10.80.1.1"
+        dev: eth0
+      - to: "10.80.2.0/24"
+        via: "10.80.1.2"
+        dev: eth0
+setup:
+  steps:
+    - node: i8-vpcr
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: i8-igw
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: i8-natgw
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: i8-vpcr
+      argv:
+        - /bin/bash
+        - -c
+        - |
+          /usr/sbin/ip route add 10.80.1.0/24 dev eth0 table 200
+          /usr/sbin/ip route add 10.80.2.0/24 dev eth1 table 200
+          /usr/sbin/ip route add default via 10.80.1.3 dev eth0 table 200
+          /usr/sbin/ip rule add from 10.80.2.0/24 lookup 200
+    - node: i8-igw
+      file: nftables.conf
+      content: |
+        table ip nat {
+          chain prerouting {
+            type nat hook prerouting priority dstnat; policy accept;
+            iifname "eth0" ip daddr 198.51.100.235 dnat to 10.80.1.10
+            iifname "eth0" ip daddr 198.51.100.236 dnat to 10.80.1.3
+          }
+          chain postrouting {
+            type nat hook postrouting priority srcnat; policy accept;
+            oifname "eth0" ip saddr 10.80.1.10 snat to 198.51.100.235
+            oifname "eth0" ip saddr 10.80.1.3 snat to 198.51.100.236
+          }
+        }
+    - node: i8-igw
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/i8-igw/nftables.conf
+    - node: i8-natgw
+      file: nftables.conf
+      content: |
+        table ip nat {
+          chain postrouting {
+            type nat hook postrouting priority srcnat; policy accept;
+            oifname "eth1" ip saddr 10.80.2.0/24 masquerade
+          }
+        }
+    - node: i8-natgw
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/i8-natgw/nftables.conf
+    - node: i8-internet
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i8-internet/nginx.pid;
+        error_log /srv/lab/i8-internet/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i8-internet/tmp;
+          proxy_temp_path /srv/lab/i8-internet/tmp;
+          fastcgi_temp_path /srv/lab/i8-internet/tmp;
+          uwsgi_temp_path /srv/lab/i8-internet/tmp;
+          scgi_temp_path /srv/lab/i8-internet/tmp;
+          server {
+            listen 80;
+            location / { return 200 "internet-ok\n"; }
+            location /who { return 200 "$remote_addr\n"; }
+          }
+        }
+    - node: i8-internet
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i8-internet/tmp
+    - node: i8-internet
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i8-internet/nginx.conf
+    - node: i8-priv
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i8-priv/nginx.pid;
+        error_log /srv/lab/i8-priv/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i8-priv/tmp;
+          proxy_temp_path /srv/lab/i8-priv/tmp;
+          fastcgi_temp_path /srv/lab/i8-priv/tmp;
+          uwsgi_temp_path /srv/lab/i8-priv/tmp;
+          scgi_temp_path /srv/lab/i8-priv/tmp;
+          server {
+            listen 80;
+            location / { return 200 "priv-ok\n"; }
+          }
+        }
+    - node: i8-priv
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i8-priv/tmp
+    - node: i8-priv
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i8-priv/nginx.conf
 checks:
-  - id: icmp-a-b
-    description: "i8-a ping được 10.80.1.2"
-    type: reachable
-    from: i8-a
-    to: "10.80.1.2"
-    proto: icmp
-    expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+  - id: priv-http-internet
+    description: "i8-priv truy cập được i8-internet và xuất hiện với IP công cộng của i8-natgw (198.51.100.236)"
+    failMessage: "i8-priv chưa truy cập được http://198.51.100.226/who hoặc chưa đi qua NAT của i8-natgw (198.51.100.236)"
+    type: http
+    from: i8-priv
+    url: "http://198.51.100.226/who"
+    status: 200
+    bodyContains: "198.51.100.236"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: pub-http-internet
+    description: "i8-pub vẫn truy cập được i8-internet với IP công cộng 198.51.100.235"
+    failMessage: "i8-pub không còn truy cập được http://198.51.100.226/who với IP 198.51.100.235"
+    atStart: pass
+    type: http
+    from: i8-pub
+    url: "http://198.51.100.226/who"
+    status: 200
+    bodyContains: "198.51.100.235"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: priv-not-exposed
+    description: "i8-internet không thể kết nối trực tiếp vào i8-priv (10.80.2.10)"
+    failMessage: "i8-priv đang bị lộ trực tiếp ra i8-internet"
+    atStart: pass
+    type: exec-output
+    node: i8-internet
+    argv:
+      - /bin/bash
+      - -c
+      - "nc -z -w1 10.80.2.10 80 >/dev/null 2>&1; echo rc=$?"
+    regex: "^rc=[1-9]"
+    timeoutMs: 2000
+    retryMs: 1000
 hints:
-  - "Xem địa chỉ của i8-b bằng ip -br addr."
-  - "i8-b chưa có địa chỉ trong 10.80.1.0/24."
-  - "Gán 10.80.1.2/24 cho eth0 của i8-b."
+  - "Kiểm tra xem lưu lượng từ i8-priv ra 198.51.100.226 đi qua những node nào và địa chỉ nguồn của gói tin thay đổi ra sao ở từng chặng."
+  - "Trên i8-vpcr, kiểm tra ip rule show và ip route show table 200; trên i8-natgw và i8-igw, kiểm tra ip -br addr và nft list ruleset."
+  - "Trên i8-natgw, rule masquerade trong table ip nat đang khớp nhầm oifname \"eth1\" (không tồn tại) thay vì \"eth0\". Nạp lại rule với oifname \"eth0\" ip saddr 10.80.2.0/24 masquerade."

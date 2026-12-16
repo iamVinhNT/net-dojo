@@ -1,36 +1,194 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i5-case
-title: "Sự cố 5"
+title: "Sự cố dịch vụ ứng dụng không gọi được máy chủ dữ liệu"
 module: 7
 competencies:
   - net.7.stateful-default-drop
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i5-a ping được i5-b ở 10.50.1.2"
+  - "Dùng curl, tcpdump và nft list ruleset để khoanh vùng điểm nghẽn kết nối giữa i5-app và i5-db"
+  - "Khôi phục kết nối HTTP từ i5-app tới i5-db trên các cổng dịch vụ"
+  - "Giữ nguyên policy drop và trạng thái chặn đối với cổng 9000 từ i5-client"
 topology:
   nodes:
-    - i5-a
-    - i5-b
+    - i5-client
+    - i5-app
+    - i5-db
   links:
-    - a: "i5-a:eth0"
-      b: "i5-b:eth0"
+    - a: "i5-client:eth0"
+      b: "i5-app:eth0"
+    - a: "i5-app:eth1"
+      b: "i5-db:eth0"
   addresses:
-    "i5-a:eth0":
+    "i5-client:eth0":
+      - "10.50.1.10/24"
+    "i5-app:eth0":
       - "10.50.1.1/24"
+    "i5-app:eth1":
+      - "10.50.2.1/24"
+    "i5-db:eth0":
+      - "10.50.2.20/24"
+setup:
+  steps:
+    - node: i5-app
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i5-app/nginx.pid;
+        error_log /srv/lab/i5-app/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i5-app/tmp;
+          proxy_temp_path /srv/lab/i5-app/tmp;
+          fastcgi_temp_path /srv/lab/i5-app/tmp;
+          uwsgi_temp_path /srv/lab/i5-app/tmp;
+          scgi_temp_path /srv/lab/i5-app/tmp;
+          server {
+            listen 80;
+            location / { return 200 "app-ok\n"; }
+          }
+        }
+    - node: i5-app
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i5-app/tmp
+    - node: i5-app
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i5-app/nginx.conf
+    - node: i5-app
+      argv:
+        - /bin/bash
+        - -c
+        - "setsid /usr/bin/socat TCP-LISTEN:9000,bind=10.50.1.1,fork,reuseaddr EXEC:/bin/cat >/dev/null 2>&1 < /dev/null &"
+    - node: i5-app
+      file: nftables.conf
+      content: |
+        table inet fw {
+          chain input {
+            type filter hook input priority filter; policy drop;
+            ct state invalid drop
+            iif "lo" accept
+            tcp dport 80 accept
+          }
+        }
+    - node: i5-app
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/i5-app/nftables.conf
+    - node: i5-db
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i5-db/nginx.pid;
+        error_log /srv/lab/i5-db/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i5-db/tmp;
+          proxy_temp_path /srv/lab/i5-db/tmp;
+          fastcgi_temp_path /srv/lab/i5-db/tmp;
+          uwsgi_temp_path /srv/lab/i5-db/tmp;
+          scgi_temp_path /srv/lab/i5-db/tmp;
+          server {
+            listen 8080;
+            location / { return 200 "db-ok\n"; }
+          }
+          server {
+            listen 8081;
+            location / { return 200 "db-aux\n"; }
+          }
+        }
+    - node: i5-db
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i5-db/tmp
+    - node: i5-db
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i5-db/nginx.conf
 checks:
-  - id: icmp-a-b
-    description: "i5-a ping được 10.50.1.2"
+  - id: app-http-db
+    description: "i5-app truy cập được dịch vụ HTTP cổng 8080 trên i5-db"
+    failMessage: "i5-app vẫn không truy cập được http://10.50.2.20:8080/"
+    type: http
+    from: i5-app
+    url: "http://10.50.2.20:8080/"
+    status: 200
+    bodyContains: "db-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: app-http-db-aux
+    description: "i5-app truy cập được dịch vụ HTTP cổng 8081 trên i5-db"
+    failMessage: "i5-app vẫn không truy cập được http://10.50.2.20:8081/"
+    type: http
+    from: i5-app
+    url: "http://10.50.2.20:8081/"
+    status: 200
+    bodyContains: "db-aux"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: app-fw-rules
+    description: "Tường lửa trên i5-app cho phép lưu lượng hợp lệ hoạt động đúng"
+    failMessage: "Cấu hình tường lửa trên i5-app chưa cho phép kết nối hợp lệ từ i5-app hoạt động"
+    type: exec-output
+    node: i5-app
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - fw
+      - input
+    regex: "ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: client-http-app
+    description: "i5-client vẫn truy cập được dịch vụ HTTP cổng 80 trên i5-app"
+    failMessage: "i5-client không còn truy cập được http://10.50.1.1/"
+    atStart: pass
+    type: http
+    from: i5-client
+    url: "http://10.50.1.1/"
+    status: 200
+    bodyContains: "app-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: app-fw-policy
+    description: "Tường lửa trên i5-app vẫn giữ chính sách mặc định"
+    failMessage: "Chính sách mặc định của tường lửa trên i5-app đã bị thay đổi"
+    atStart: pass
+    type: exec-output
+    node: i5-app
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - fw
+      - input
+    contains: "policy drop;"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: port-9000-blocked
+    description: "Cổng 9000 trên i5-app vẫn bị chặn đối với i5-client"
+    failMessage: "Cổng 9000 trên i5-app đang bị mở cho i5-client (không được xoá policy drop)"
+    atStart: pass
     type: reachable
-    from: i5-a
-    to: "10.50.1.2"
-    proto: icmp
-    expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+    from: i5-client
+    to: "10.50.1.1"
+    proto: tcp
+    port: 9000
+    expect: timeout
+    timeoutMs: 2000
+    retryMs: 1000
 hints:
-  - "Xem địa chỉ của i5-b bằng ip -br addr."
-  - "i5-b chưa có địa chỉ trong 10.50.1.0/24."
-  - "Gán 10.50.1.2/24 cho eth0 của i5-b."
+  - "Kiểm tra trên i5-app bằng curl và bắt gói tin trên eth1 bằng tcpdump khi gửi yêu cầu tới 10.50.2.20:8080 để xem gói tin đi tới đâu."
+  - "Chạy nft -a list ruleset và conntrack -L trên i5-app để xem các rule lọc chiều vào và trạng thái kết nối."
+  - "Thêm rule ct state established,related accept vào chain inet fw input trên i5-app (ví dụ: nft add rule inet fw input ct state established,related accept hoặc chèn ngay sau ct state invalid drop)."
