@@ -1,31 +1,23 @@
 # Sự cố: app không kết nối được tới db dù đã có default gateway
 
-Máy `app` (`10.30.1.10`) cần kết nối tới `db` (`10.30.2.20/24`) nằm sau `router` (`10.30.1.1/24` và `10.30.2.1/24`). Tuy nhiên, mọi gói tin từ `app` tới `db` đều thất bại với lỗi `Destination Host Unreachable`, dù `app` vẫn ping được `router` (`10.30.1.1`).
+Máy `app` (`10.30.1.10`) cần kết nối tới `db` (`10.30.2.20/24`) nằm sau `router`. Tuy nhiên, mọi gói tin từ `app` tới `db` đều thất bại với lỗi `Destination Host Unreachable`, dù `app` vẫn ping được `router` (`10.30.1.1`).
 
 ## Vì sao sai subnet mask gây hỏng định tuyến?
 
 Subnet mask quyết định phạm vi địa chỉ nào được coi là **on-link** (nối trực tiếp trên cùng mạng lớp 2) và phạm vi nào phải gửi qua **gateway**:
 
-- Khi giao diện `eth0` của `app` mang prefix quá rộng (ví dụ `/16` thay vì `/24`), kernel tự tạo tuyến on-link `10.30.0.0/16 dev eth0`.
-- Theo quy tắc **longest prefix match** (khớp tiền tố dài nhất), `10.30.0.0/16` cụ thể hơn `default` (`0.0.0.0/0`), nên khi `app` gửi gói tới `10.30.2.20`, kernel **bỏ qua default gateway** `10.30.1.1`.
-- Thay vào đó, `app` phát gói `ARP Request` hỏi trực tiếp MAC của `10.30.2.20` trên `eth0`. Vì `db` nằm ở phía bên kia `router` (khác miền broadcast), không ai trả lời ARP và mục láng giềng rơi vào trạng thái `FAILED` / `INCOMPLETE`.
+- **Mask quá rộng**: khiến kernel tạo tuyến on-link bao trùm cả các địa chỉ thực ra nằm bên kia router. Theo quy tắc **longest prefix match** (khớp tiền tố dài nhất), tuyến on-link này ưu tiên hơn `default` (`0.0.0.0/0`), nên máy gửi **bỏ qua gateway** và phát `ARP Request` hỏi trực tiếp MAC của đích — dẫn tới trạng thái `FAILED` / `INCOMPLETE` vì đích nằm khác miền broadcast.
+- **Mask quá hẹp**: khiến một máy thực ra cùng mạng bị coi là nằm ngoài subnet, đẩy lưu lượng vòng qua gateway một cách không cần thiết (hoặc mất kết nối nếu không có router).
 
 ## Chẩn đoán sự cố
 
-1. Trên `app`, thử ping `db` và xem đường đi mà kernel chọn:
+1. Trên `app`, kiểm tra đường đi mà kernel chọn tới `db`:
 
 ```sh
 ip route get 10.30.2.20
 ```
 
-Nếu thấy kết quả **không có `via 10.30.1.1`**:
-
-```text
-10.30.2.20 dev eth0 src 10.30.1.10 uid 0
-    cache
-```
-
-Điều này chứng tỏ `app` đang coi `10.30.2.20` là on-link trên `eth0`.
+Nếu gói tin đi đúng qua `router`, đầu ra sẽ có `via 10.30.1.1 dev eth0`. Nếu không có `via ...`, kernel đang coi đích là on-link trên `eth0`.
 
 2. Kiểm tra bảng ARP trên `app` sau khi thử `ping -c 1 10.30.2.20`:
 
@@ -33,32 +25,21 @@ Nếu thấy kết quả **không có `via 10.30.1.1`**:
 ip neigh show dev eth0
 ```
 
-```text
-10.30.2.20 FAILED
-```
-
-3. Kiểm tra địa chỉ và subnet mask trên `app` và so sánh với `router`:
+3. Kiểm tra địa chỉ và prefix length trên từng máy (`app`, `router`, `db`) để tìm sự không khớp:
 
 ```sh
-ip -4 addr show dev eth0
+ip -4 addr show
 ```
-
-Bạn sẽ thấy `app` đang dùng `/16` (`10.30.1.10/16`) trong khi `router:eth0` dùng `/24` (`10.30.1.1/24`).
 
 ## Nhiệm vụ
 
-Sửa đúng subnet mask của `app:eth0` thành `/24` (`10.30.1.10/24`) và xóa địa chỉ `/16` sai.
+Chẩn đoán bằng các lệnh trên để tìm giao diện cấu hình sai subnet mask và sửa lại cho đúng prefix length của mạng đó.
 
-> Lưu ý: thêm địa chỉ `/24` **trước** khi xóa `/16` giúp giao diện không bị mất IP tạm thời làm rớt `default route` (nếu lỡ xóa trước, chỉ cần chạy lại `ip route add default via 10.30.1.1 dev eth0`). Không dùng cách vá tạm như thêm host route `/32`.
-
-```sh
-ip addr add 10.30.1.10/24 dev eth0
-ip addr del 10.30.1.10/16 dev eth0
-```
+> Lưu ý: không dùng cách vá tạm như thêm host route `/32`. Nếu thao tác xóa địa chỉ cũ làm rớt `default route`, nhớ khôi phục `default via 10.30.1.1 dev eth0` (hoặc thêm địa chỉ mới trước khi xóa địa chỉ cũ).
 
 ## Kiểm tra kết quả
 
-1. Xác nhận `eth0` trên `app` chỉ còn `10.30.1.10/24`:
+1. Xác nhận giao diện có đúng địa chỉ và prefix length:
 
 ```sh
 ip -4 -o addr show dev eth0
@@ -68,11 +49,6 @@ ip -4 -o addr show dev eth0
 
 ```sh
 ip route get 10.30.2.20
-```
-
-```text
-10.30.2.20 via 10.30.1.1 dev eth0 src 10.30.1.10 uid 0
-    cache
 ```
 
 3. Ping tới `db`:

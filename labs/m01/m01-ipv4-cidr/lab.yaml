@@ -11,7 +11,7 @@ env: sandbox
 objectives:
   - "Tính được địa chỉ mạng, dải host hợp lệ và địa chỉ broadcast từ ký hiệu CIDR /26"
   - "Gán đúng địa chỉ IPv4 và prefix length cho các host trên hai subnet khác nhau dùng chung switch lớp 2"
-  - "Kiểm tra khả năng kết nối nội bộ subnet và hiểu vì sao hai subnet khác nhau không tự thông nhau khi chưa có router"
+  - "Quan sát và hiểu vì sao hai subnet khác nhau không tự thông nhau khi chưa có router"
 topology:
   nodes:
     - pc1
@@ -32,8 +32,8 @@ topology:
       - "10.10.10.70/26"
 checks:
   - id: pc2-addr
-    description: "pc2 có địa chỉ 10.10.10.20/26 trên eth0"
-    failMessage: "pc2 chưa có đúng địa chỉ 10.10.10.20/26 trên giao diện eth0."
+    description: "pc2 có địa chỉ host hợp lệ (khác .10) thuộc subnet 10.10.10.0/26 trên eth0"
+    failMessage: "pc2 chưa có địa chỉ host hợp lệ thuộc subnet 10.10.10.0/26 (khác 10.10.10.10) trên eth0."
     type: exec-output
     node: pc2
     argv:
@@ -44,12 +44,12 @@ checks:
       - show
       - dev
       - eth0
-    regex: "^\\d+:\\s+eth0\\s+inet 10\\.10\\.10\\.20/26\\b"
+    regex: "^\\d+:\\s+eth0\\s+inet 10\\.10\\.10\\.([1-9]|1[1-9]|[2-5][0-9]|6[0-2])/26\\b[^\\n]*$"
     timeoutMs: 1000
     retryMs: 0
   - id: pc4-addr
-    description: "pc4 có địa chỉ 10.10.10.80/26 trên eth0"
-    failMessage: "pc4 chưa có đúng địa chỉ 10.10.10.80/26 trên giao diện eth0."
+    description: "pc4 có địa chỉ host hợp lệ (khác .70) thuộc subnet 10.10.10.64/26 trên eth0"
+    failMessage: "pc4 chưa có địa chỉ host hợp lệ thuộc subnet 10.10.10.64/26 (khác 10.10.10.70) trên eth0."
     type: exec-output
     node: pc4
     argv:
@@ -60,30 +60,30 @@ checks:
       - show
       - dev
       - eth0
-    regex: "^\\d+:\\s+eth0\\s+inet 10\\.10\\.10\\.80/26\\b"
+    regex: "^\\d+:\\s+eth0\\s+inet 10\\.10\\.10\\.(6[5-9]|7[1-9]|[89][0-9]|1[01][0-9]|12[0-6])/26\\b[^\\n]*$"
     timeoutMs: 1000
     retryMs: 0
   - id: ping-subnet-a
-    description: "pc1 ping được pc2 (10.10.10.20) trong cùng subnet 10.10.10.0/26"
-    failMessage: "pc1 chưa ping được tới pc2 (10.10.10.20)."
+    description: "pc2 ping được pc1 (10.10.10.10) trong cùng subnet 10.10.10.0/26"
+    failMessage: "pc2 chưa ping được tới pc1 (10.10.10.10)."
     type: reachable
-    from: pc1
-    to: "10.10.10.20"
+    from: pc2
+    to: "10.10.10.10"
     proto: icmp
     expect: reachable
     timeoutMs: 1000
     retryMs: 1000
   - id: ping-subnet-b
-    description: "pc3 ping được pc4 (10.10.10.80) trong cùng subnet 10.10.10.64/26"
-    failMessage: "pc3 chưa ping được tới pc4 (10.10.10.80)."
+    description: "pc4 ping được pc3 (10.10.10.70) trong cùng subnet 10.10.10.64/26"
+    failMessage: "pc4 chưa ping được tới pc3 (10.10.10.70)."
     type: reachable
-    from: pc3
-    to: "10.10.10.80"
+    from: pc4
+    to: "10.10.10.70"
     proto: icmp
     expect: reachable
     timeoutMs: 1000
     retryMs: 1000
 hints:
   - "Kiểm tra địa chỉ hiện có trên pc1 và pc3 bằng lệnh ip -4 addr show dev eth0 để thấy prefix /26."
-  - "Với /26 (64 địa chỉ mỗi khối), subnet đầu là 10.10.10.0/26 (host .1-.62) và subnet thứ hai là 10.10.10.64/26 (host .65-.126)."
-  - "Trên pc2 chạy ip addr add 10.10.10.20/26 dev eth0; trên pc4 chạy ip addr add 10.10.10.80/26 dev eth0."
+  - "Với /26 (subnet mask 255.255.255.192, block size 256 - 192 = 64), subnet của pc1 bắt đầu từ .0 (host .1-.62) và subnet của pc3 bắt đầu từ .64 (host .65-.126)."
+  - "Gán một IP trong 10.10.10.1-.62 (trừ .10) với /26 cho pc2 và một IP trong 10.10.10.65-.126 (trừ .70) với /26 cho pc4 bằng ip addr add <IP>/26 dev eth0."

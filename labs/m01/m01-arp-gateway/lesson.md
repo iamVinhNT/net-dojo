@@ -6,14 +6,14 @@
 
 ### On-link và Default Gateway
 
-Khi `client` gửi gói tin tới một địa chỉ IP đích, kernel tra bảng định tuyến (`ip route`):
+Ở lớp 2 (Ethernet), dữ liệu được đóng gói thành **Ethernet frame** (khung dữ liệu truyền trên mạng cục bộ) và gửi dựa trên **địa chỉ MAC** (địa chỉ vật lý 48-bit gắn với mỗi giao diện mạng) của máy nhận tiếp theo (next hop). Khi `client` gửi gói tin tới một địa chỉ IP đích, kernel tra bảng định tuyến (`ip route`):
 
-- **On-link (cùng subnet)**: Nếu đích nằm trong `10.20.1.0/24`, `client` biết máy đích nối trực tiếp trên `eth0` và gửi frame Ethernet thẳng tới máy đó.
-- **Via gateway (khác subnet)**: Nếu đích nằm ngoài `10.20.1.0/24` (như `198.51.100.10`), kernel cần một tuyến khớp — thường là **default route** (`default via 10.20.1.1 dev eth0`). Khi đó gói IP vẫn giữ nguyên IP đích `198.51.100.10`, nhưng frame lớp 2 được gửi tới địa chỉ MAC của **gateway** (`10.20.1.1`) để `router` chuyển tiếp đi tiếp.
+- **On-link (cùng subnet)**: Nếu đích nằm trong `10.20.1.0/24`, `client` biết máy đích nối trực tiếp trên `eth0` và gửi Ethernet frame thẳng tới máy đó.
+- **Via gateway (khác subnet)**: Nếu đích nằm ngoài `10.20.1.0/24` (như `198.51.100.10`), kernel cần một tuyến khớp — thường là **default route** (`default via 10.20.1.1 dev eth0`). Khi đó gói IP vẫn giữ nguyên IP đích `198.51.100.10`, nhưng Ethernet frame được gửi tới địa chỉ MAC của **gateway** (`10.20.1.1`) để `router` chuyển tiếp đi tiếp.
 
 ### ARP (Address Resolution Protocol)
 
-Ở lớp 2 (Ethernet), gói tin chỉ đi được khi biết **địa chỉ MAC** của máy nhận tiếp theo (next hop). Giao thức **ARP** (RFC 826) ánh xạ IPv4 sang MAC trong cùng miền broadcast:
+Giao thức **ARP** (RFC 826) ánh xạ địa chỉ IPv4 sang địa chỉ MAC trong cùng miền broadcast:
 
 1. `client` gửi gói `ARP Request` (broadcast): *"Ai có IP `10.20.1.1`, hãy trả lời cho `10.20.1.10`"* .
 2. `router` trả lời `ARP Reply` (unicast) kèm địa chỉ MAC của `router:eth0`.
@@ -80,14 +80,14 @@ Kết quả mong đợi có `via 10.20.1.1 dev eth0`:
 ping -c 2 198.51.100.10
 ```
 
-3. Xem lại bảng ARP trên `client` để thấy MAC của gateway `10.20.1.1`:
+3. Xem lại bảng ARP trên `client` để thấy MAC của gateway `10.20.1.1` (địa chỉ MAC thực tế trên máy của bạn sẽ khác ví dụ minh họa):
 
 ```sh
 ip neigh show 10.20.1.1 dev eth0
 ```
 
 ```text
-10.20.1.1 lladdr 02:42:... REACHABLE
+10.20.1.1 lladdr aa:bb:cc:dd:ee:ff REACHABLE
 ```
 
 Bấm **Check** để chấm bài.

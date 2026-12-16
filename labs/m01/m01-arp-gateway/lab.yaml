@@ -46,6 +46,20 @@ setup:
         - -w
         - net.ipv4.ip_forward=1
 checks:
+  - id: client-has-default-route
+    description: "client có default route qua gateway 10.20.1.1 trên eth0"
+    failMessage: "client chưa có default route (default via 10.20.1.1 dev eth0)."
+    type: exec-output
+    node: client
+    argv:
+      - ip
+      - "-4"
+      - route
+      - show
+      - default
+    regex: "^default via 10\\.20\\.1\\.1 dev eth0\\b"
+    timeoutMs: 1000
+    retryMs: 0
   - id: client-default-route
     description: "client định tuyến tới server 198.51.100.10 qua gateway 10.20.1.1"
     failMessage: "client chưa có tuyến đường qua gateway 10.20.1.1 trên eth0 tới 198.51.100.10."
