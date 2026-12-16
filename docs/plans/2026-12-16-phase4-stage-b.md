@@ -161,7 +161,7 @@ Verify: - [ ] `npm run labs:validate` - [ ] `NET_DOJO_HARNESS_MODULE=mock flock 
 Depends on: 6, 7, và lab module tương ứng (Task 9–15)
 Write scope (sole owner): `labs/mock/net-mock-1/` (`mock.yaml`, `i1-*` đến `i4-*`)    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host
-Status: todo
+Status: ACCEPT (worker `sb-i14`; review r1 BLOCK, r2 PASS: `livrables/reviews/2026-12-17-mock-i14-r{1,2}.md`)
 
 ### Task 17: Bộ đề v1, sự cố i5–i8 và chạy thử cả bài
 Type: implement    Size: M
