@@ -17,6 +17,7 @@ import {
   type ContainerState,
 } from '../docker/index.js';
 import type { RunOptions, RunResult } from '../tools/exec.js';
+import { installEgressFilter } from './egress-filter.js';
 
 const TEST_SANDBOX_NAME_REGEX = /^net-dojo-test-[a-z0-9][a-z0-9-]{0,40}$/;
 
@@ -349,6 +350,7 @@ export async function startSandbox(
   const runArgs = buildSandboxRunArgs(containerName, networkName, imageTag);
   try {
     await executeDocker(runArgs, { timeoutMs: 30_000 });
+    await installEgressFilter(containerName, networkName);
     await buildTopology(containerName, topology, lab);
   } catch (err) {
     await removeContainer(containerName).catch(() => {});

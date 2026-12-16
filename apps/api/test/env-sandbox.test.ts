@@ -91,6 +91,15 @@ describe('env/sandbox', () => {
   function installFakeDocker(handler?: (args: string[], input?: string) => { stdout?: string; stderr?: string; exitCode?: number }) {
     const runner: DockerRunner = async (cmd, args, opts) => {
       calls.push({ cmd, args, input: opts?.input });
+      if (args[2] === 'container' && args[3] === 'inspect' && args.includes('{{json .NetworkSettings.Networks}}')) {
+        return {
+          stdout: JSON.stringify({
+            'net-dojo-net': { MacAddress: '02:42:0a:c8:00:02', IPAddress: '10.200.0.2' },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
       const res = handler?.(args, opts?.input);
       const exitCode = res?.exitCode ?? 0;
       if (exitCode !== 0) {

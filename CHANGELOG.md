@@ -6,6 +6,7 @@
 
 ### Security
 - Bỏ `learner.sysAdmin` và cờ `node-shell --sysadmin`: không shell, setup hay check nào của người học giữ `SYS_ADMIN`; lab `netns-veth` dùng node `host`, `ns-a`, `ns-b` do app tạo; D13 superseded ([chi tiết](change-log/2026-12-16-1520-remove-learner-sysadmin.md)).
+- Bộ lọc egress nftables trong netns gốc của sandbox (`netdev egress` trên `eth0`): người học không còn ra được bridge của host qua macvlan/ipvlan tạo trên `eth0`; IPv4 chỉ qua khi đúng IP và `skuid 0`, ARP dùng mark ngẫu nhiên mỗi lần Start; D14 ([chi tiết](change-log/2026-12-16-1700-sandbox-egress-filter.md)).
 - Route `/api/terminal/*`, kể cả GET, kiểm Origin và Sec-Fetch-Site; danh sách phiên không còn trả token; regex `exec-output` chỉ chạy trên 64 KiB đầu và regex lab có lookahead được neo; credential ttyd không còn trong argv của tiến trình API chạy trên host ([chi tiết](change-log/2026-12-16-1701-stage-a-hardening-h4.md)).
 
 ### Fixed
