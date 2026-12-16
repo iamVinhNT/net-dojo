@@ -318,7 +318,6 @@ export const Lab = z
     minutes: z.number().int().positive(),
     order: z.number().int().positive().optional(),
     env: EnvName,
-    learner: z.strictObject({ sysAdmin: z.boolean().default(false) }).default({ sysAdmin: false }),
     objectives: z.array(z.string().min(1)).min(1),
     topology: Topology.optional(),
     setup: z.strictObject({ steps: z.array(Step).default([]) }).default({ steps: [] }),
@@ -329,9 +328,6 @@ export const Lab = z
   .superRefine((lab, ctx) => {
     if ((lab.env === 'sandbox') !== (lab.topology !== undefined)) {
       ctx.addIssue({ code: 'custom', path: ['topology'], message: 'A sandbox lab needs a topology; other envs take none' });
-    }
-    if (lab.learner.sysAdmin && lab.module !== 2) {
-      ctx.addIssue({ code: 'custom', path: ['learner', 'sysAdmin'], message: 'learner.sysAdmin is only allowed in module 2 (D1)' });
     }
     for (const [i, c] of lab.competencies.entries()) {
       if (!c.startsWith(`net.${lab.module}.`)) ctx.addIssue({ code: 'custom', path: ['competencies', i], message: `Competency ${c} is not in module ${lab.module}` });

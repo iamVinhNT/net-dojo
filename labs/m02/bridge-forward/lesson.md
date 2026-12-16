@@ -6,7 +6,7 @@ Trong bài này bạn cấu hình một Linux bridge ở tầng 2 (Data Link) đ
 
 ### Network namespace và cặp `veth`
 
-Mỗi node trong topology (`host1`, `host2`, `brnode`, `router`, `server`) là một **network namespace** riêng biệt bên trong sandbox: mỗi node có bảng giao diện (`ip link`), địa chỉ IP (`ip addr`) và bảng định tuyến (`ip route`) độc lập. Trong các lab 2 và 3, shell của bạn không có quyền `CAP_SYS_ADMIN` nên không tự tạo thêm namespace mới; phần tự tạo namespace bằng `ip netns add` sẽ học ở lab 1.
+Mỗi node trong topology (`host1`, `host2`, `brnode`, `router`, `server`) là một **network namespace** riêng biệt bên trong sandbox: mỗi node có bảng giao diện (`ip link`), địa chỉ IP (`ip addr`) và bảng định tuyến (`ip route`) độc lập. Trong các lab 2 và 3, shell của bạn không có quyền `CAP_SYS_ADMIN` nên không tự tạo thêm namespace mới; phần giải thích vì sao shell người học không tạo được namespace và cách nối các namespace có sẵn bằng `veth` đã học ở lab 1.
 
 Các node nối với nhau qua cặp **veth** (virtual Ethernet): một đầu nằm ở namespace này, đầu kia nằm ở namespace khác, hoạt động như một sợi cáp mạng ảo.
 

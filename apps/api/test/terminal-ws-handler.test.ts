@@ -77,7 +77,6 @@ function makeLab(): LoadedLab {
     level: 1,
     minutes: 10,
     env: 'sandbox',
-    learner: { sysAdmin: false },
     objectives: ['Test'],
     topology: {
       nodes: ['client'],

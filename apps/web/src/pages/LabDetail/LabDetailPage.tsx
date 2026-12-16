@@ -9,7 +9,6 @@ import {
   Lightbulb,
   Loader2,
   Play,
-  ShieldAlert,
   Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -432,19 +431,6 @@ export const LabDetailPage: React.FC = () => {
             title="Action could not complete"
             error={actionError}
           />
-        )}
-
-        {lab.sysAdmin && (
-          <div
-            data-testid="lab-sysadmin-note"
-            className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
-          >
-            <ShieldAlert className={cn('mt-0.5 size-4 shrink-0', tone('warningPanelIcon'))} aria-hidden="true" />
-            <p className="leading-relaxed">
-              This lab runs with <code className="font-mono">SYS_ADMIN</code> inside its nodes so you can create network
-              namespaces and interfaces.
-            </p>
-          </div>
         )}
 
         <section aria-labelledby="objectives-heading" className="space-y-2">

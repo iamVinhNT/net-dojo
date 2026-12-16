@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Security
+- Bỏ `learner.sysAdmin` và cờ `node-shell --sysadmin`: không shell, setup hay check nào của người học giữ `SYS_ADMIN`; lab `netns-veth` dùng node `host`, `ns-a`, `ns-b` do app tạo; D13 superseded ([chi tiết](change-log/2026-12-16-1520-remove-learner-sysadmin.md)).
+
 ### Changed
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 

@@ -39,7 +39,6 @@ function makeSampleLab(overrides: Partial<Lab> = {}): Lab {
     level: 1,
     minutes: 10,
     env: 'sandbox',
-    learner: { sysAdmin: false },
     objectives: ['Test'],
     topology: {
       nodes: ['client', 'server'],
@@ -207,7 +206,7 @@ describe('env/sandbox', () => {
       expect(fileStepCall?.input).toBe('hi\n');
     });
 
-    it('passes --sysadmin to node-shell for setup and runSteps only when sysAdmin is true', async () => {
+    it('never passes --sysadmin to node-shell for setup or runSteps', async () => {
       installFakeDocker((args) => {
         if (args[2] === 'container' && args[3] === 'inspect') {
           return { exitCode: 1, stderr: 'No such container' };
@@ -218,41 +217,21 @@ describe('env/sandbox', () => {
         return { exitCode: 0 };
       });
 
-      const sysLab = makeSampleLab({
+      const mod2Lab = makeSampleLab({
         module: 2,
-        learner: { sysAdmin: true },
         setup: {
           steps: [
             { node: 'client', file: 'note.txt', content: 'ok\n' },
-            { node: 'client', argv: ['/usr/sbin/ip', 'netns', 'add', 'red'] },
+            { node: 'client', argv: ['/usr/sbin/ip', 'link', 'set', 'lo', 'up'] },
           ],
         },
       });
-      await startSandbox(sysLab, { imageTag: 'net-dojo-sandbox:test' });
+      await startSandbox(mod2Lab, { imageTag: 'net-dojo-sandbox:test' });
 
       const execCalls = calls.filter((c) => c.args[2] === 'exec');
-      const teeCall = execCalls.find((c) => c.args.includes('/usr/bin/tee'));
-      expect(teeCall?.args.slice(-4)).toEqual([
-        '/usr/local/bin/node-shell',
-        '--sysadmin',
-        'client',
-        '/usr/bin/tee',
-        '/srv/lab/client/note.txt',
-      ].slice(-4));
-      const ipCall = execCalls.find((c) => c.args.includes('netns'));
-      expect(ipCall?.args.slice(4)).toEqual([
-        '/usr/local/bin/node-shell',
-        '--sysadmin',
-        'client',
-        '/usr/sbin/ip',
-        'netns',
-        'add',
-        'red',
-      ]);
-
-      calls = [];
-      await runSteps('net-dojo-sandbox', [{ node: 'client', argv: ['/usr/bin/true'] }], { sysAdmin: true });
-      expect(calls[0]?.args.slice(4)).toEqual(['/usr/local/bin/node-shell', '--sysadmin', 'client', '/usr/bin/true']);
+      for (const call of execCalls) {
+        expect(call.args).not.toContain('--sysadmin');
+      }
 
       calls = [];
       await runSteps('net-dojo-sandbox', [{ node: 'client', argv: ['/usr/bin/true'] }]);

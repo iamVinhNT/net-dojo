@@ -142,7 +142,6 @@ describe.skipIf(skipDocker)('host-diff integration (AC4)', () => {
       level: 1,
       minutes: 5,
       env: 'sandbox',
-      learner: { sysAdmin: false },
       objectives: ['Check host state'],
       topology: {
         nodes: ['n1', 'n2'],

@@ -45,7 +45,6 @@ function makeDetail(
     lesson:
       '## Thực hành\n\nDùng `ip link add` để nối `client` và `server`.\n\n' +
       Array.from({ length: 20 }, (_, i) => `Step ${i + 1}: configure interface and verify route.`).join('\n\n'),
-    sysAdmin: true,
     nodes,
     checks: [
       { id: 'c-link', description: 'Interface eth0 is up', weight: 1 },
@@ -260,7 +259,6 @@ test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset reopens 
   await page.getByTestId('lab-card-m2-ns-veth').click();
 
   await expect(page).toHaveURL(/\/labs\/m2-ns-veth$/);
-  await expect(page.getByTestId('lab-sysadmin-note')).toBeVisible();
   await expect(page.getByTestId('terminal-not-started')).toBeVisible();
 
   // Start lab -> opens client session 000000000001 and sends first frame {columns, rows}

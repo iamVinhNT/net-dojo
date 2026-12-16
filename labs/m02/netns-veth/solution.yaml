@@ -1,19 +1,7 @@
 steps:
   - node: host
     argv:
-      - ip
-      - netns
-      - add
-      - ns-a
-  - node: host
-    argv:
-      - ip
-      - netns
-      - add
-      - ns-b
-  - node: host
-    argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - add
       - veth-ha
@@ -24,7 +12,7 @@ steps:
       - veth-ah
   - node: host
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - veth-ah
@@ -32,7 +20,7 @@ steps:
       - ns-a
   - node: host
     argv:
-      - ip
+      - /usr/sbin/ip
       - addr
       - add
       - "10.20.1.1/24"
@@ -40,42 +28,36 @@ steps:
       - veth-ha
   - node: host
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - veth-ha
       - up
-  - node: host
+  - node: ns-a
     argv:
-      - ip
-      - -n
-      - ns-a
+      - /usr/sbin/ip
       - addr
       - add
       - "10.20.1.2/24"
       - dev
       - veth-ah
-  - node: host
+  - node: ns-a
     argv:
-      - ip
-      - -n
-      - ns-a
+      - /usr/sbin/ip
       - link
       - set
       - veth-ah
       - up
-  - node: host
+  - node: ns-a
     argv:
-      - ip
-      - -n
-      - ns-a
+      - /usr/sbin/ip
       - link
       - set
       - lo
       - up
-  - node: host
+  - node: ns-a
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - add
       - veth-ab
@@ -84,67 +66,49 @@ steps:
       - peer
       - name
       - veth-ba
-  - node: host
+  - node: ns-a
     argv:
-      - ip
-      - link
-      - set
-      - veth-ab
-      - netns
-      - ns-a
-  - node: host
-    argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - veth-ba
       - netns
       - ns-b
-  - node: host
+  - node: ns-a
     argv:
-      - ip
-      - -n
-      - ns-a
+      - /usr/sbin/ip
       - addr
       - add
       - "10.20.2.1/24"
       - dev
       - veth-ab
-  - node: host
+  - node: ns-a
     argv:
-      - ip
-      - -n
-      - ns-a
+      - /usr/sbin/ip
       - link
       - set
       - veth-ab
       - up
-  - node: host
+  - node: ns-b
     argv:
-      - ip
-      - -n
-      - ns-b
+      - /usr/sbin/ip
       - addr
       - add
       - "10.20.2.2/24"
       - dev
       - veth-ba
-  - node: host
+  - node: ns-b
     argv:
-      - ip
-      - -n
-      - ns-b
+      - /usr/sbin/ip
       - link
       - set
       - veth-ba
       - up
-  - node: host
+  - node: ns-b
     argv:
-      - ip
-      - -n
-      - ns-b
+      - /usr/sbin/ip
       - link
       - set
       - lo
       - up
-explanation: "Tạo hai network namespace ns-a và ns-b, nối host <-> ns-a <-> ns-b bằng các cặp veth, gán địa chỉ IP thuộc dải 10.20.1.0/24 và 10.20.2.0/24 rồi bật UP mọi interface kể cả lo trong từng namespace."
+explanation: "Tạo các cặp veth từ terminal của host và ns-a, chuyển đầu kia sang ns-a và ns-b bằng ip link set ... netns, gán địa chỉ IP thuộc dải 10.20.1.0/24 và 10.20.2.0/24 rồi bật UP mọi interface kể cả lo trên từng node."

@@ -11,7 +11,7 @@ Khi gói tin đi qua nhiều network namespace nối nhau bằng cặp `veth`, k
 3. **Định tuyến (`ip route`)**: Mỗi node phải có route tới đích — kể cả router trên đường về tới IP nguồn (`client`). Một đường truyền có thể đi tới đích nhưng vẫn mất gói nếu router cuối không có route quay lại.
 4. **Chuyển tiếp (`net.ipv4.ip_forward`)**: Mọi router trung gian phải bật `ip_forward=1`.
 
-Lưu ý: mỗi node trong thanh chọn node là một network namespace cô lập. Trong lab 2 và 3, shell của bạn không có `CAP_SYS_ADMIN` nên không tạo thêm namespace; phần tạo namespace bằng `ip netns add` sẽ thực hành ở lab 1.
+Lưu ý: mỗi node trong thanh chọn node là một network namespace cô lập. Trong lab 2 và 3, shell của bạn không có `CAP_SYS_ADMIN` nên không tạo thêm namespace; lý do shell người học không tạo được namespace và cách nối các namespace có sẵn bằng `veth` đã thực hành ở lab 1.
 
 ## Cách quan sát
 

@@ -1,5 +1,5 @@
 #!/bin/bash -p
-# node-shell [--sysadmin] <node> [argv...]
+# node-shell <node> [argv...]
 # The only way into a node of the sandbox: learner terminals, exec-output checks, lab services,
 # node sysctls and lab files (docs/ARCHITECTURE.md "Sandbox mạng", D11). Runs with the full
 # capabilities of the container; stage 2 drops them before the learner's command starts.
@@ -9,11 +9,6 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 unset LD_PRELOAD LD_LIBRARY_PATH BASH_ENV ENV
 
-sysadmin=0
-if [ "${1:-}" = "--sysadmin" ]; then
-  sysadmin=1
-  shift
-fi
 node="${1:-}"
 [ "$#" -gt 0 ] && shift
 
@@ -37,13 +32,6 @@ fi
 
 # Step 2: private mount namespace, then the node's network namespace. Stage 2 continues inside both
 # and closes fd 4 with every other fd above 2.
-# For --sysadmin labs (module 2 only), keep mount propagation unchanged so /run/netns (made shared
-# by `ip netns add` at topology setup) propagates learner-created namespaces to the container while
-# /, /srv/lab and /etc remain private.
-prop=private
-if [ "$sysadmin" = "1" ]; then
-  prop=unchanged
-fi
-exec /usr/bin/unshare --mount --propagation "$prop" \
+exec /usr/bin/unshare --mount --propagation private \
   /usr/bin/nsenter --net=/proc/self/fd/4 \
-  /usr/local/lib/net-dojo/node-shell-stage2 "$sysadmin" "$node" "$@"
+  /usr/local/lib/net-dojo/node-shell-stage2 "$node" "$@"

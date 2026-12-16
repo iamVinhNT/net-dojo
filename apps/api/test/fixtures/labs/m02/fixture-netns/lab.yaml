@@ -1,5 +1,5 @@
 id: fixture-netns
-title: "Tạo network namespace và kết nối qua veth"
+title: "Tạo cặp veth nối hai network namespace"
 module: 2
 competencies:
   - net.2.netns-veth
@@ -8,14 +8,13 @@ level: 1
 minutes: 10
 order: 1
 env: sandbox
-learner:
-  sysAdmin: true
 objectives:
-  - "Tạo network namespace mới tên red trên node host"
-  - "Tạo cặp veth nối host với namespace red và cấu hình địa chỉ IP"
+  - "Tạo cặp veth nối host với namespace red và chuyển đầu kia vào red"
+  - "Cấu hình địa chỉ IP và bật UP các giao diện"
 topology:
   nodes:
     - host
+    - red
   links: []
   addresses: {}
   routes: {}
@@ -30,17 +29,15 @@ checks:
     proto: icmp
     expect: reachable
   - id: netns-red-addr
-    description: "Namespace red tồn tại và có giao diện với địa chỉ 10.20.0.2/24"
+    description: "Namespace red có giao diện với địa chỉ 10.20.0.2/24"
     type: exec-output
-    node: host
+    node: red
     argv:
       - /usr/sbin/ip
-      - -n
-      - red
       - -br
       - addr
     contains: "10.20.0.2/24"
 hints:
-  - "Tạo namespace mới bằng lệnh ip netns add red."
   - "Tạo cặp veth: ip link add veth-host type veth peer name veth-red, rồi chuyển veth-red vào red bằng ip link set veth-red netns red."
-  - "Gán IP 10.20.0.1/24 cho veth-host, 10.20.0.2/24 cho veth-red (ip -n red addr add ...), rồi bật UP cả hai đầu và lo trong red."
+  - "Gán IP 10.20.0.1/24 cho veth-host trên host và 10.20.0.2/24 cho veth-red trên red."
+  - "Bật UP cả hai đầu veth và lo trong red."

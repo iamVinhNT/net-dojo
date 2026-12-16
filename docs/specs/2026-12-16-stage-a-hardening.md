@@ -1,6 +1,6 @@
 # Spec: Gia cố cuối giai đoạn A (bỏ sysAdmin, tiến độ, harness, test, bảo mật nhỏ)
 
-Doc: NETDOJO-SPC-001    Version: v2    Updated: 2026-12-16 14:55 +0700
+Doc: NETDOJO-SPC-001    Version: v3    Updated: 2026-12-16 16:20 +0700
 Status: approved    Type: spec    Owner: lead (Claude)    Approved by: người dùng, 2026-12-16
 
 ## Problem
@@ -95,6 +95,9 @@ Bảo mật nhỏ:
 Topology (UI review vòng 2, N1):
 - AC18: Khi panel hẹp làm các node xếp chồng, mỗi cạnh có đường đi riêng: cạnh nối hai node không kề nhau không chạy sau box của node khác, và không có hai nhãn interface đè lên nhau. Nhãn interface nằm sát box của chính node đó. Box hint và heading solution khi nhận focus hiện viền focus (`focus-visible:outline-solid`). — verify: unit test layout với topology dạng bridge 4 node (`bridge-forward`) ở bề rộng 574 px; kiểm bằng trình duyệt thật ở 1280 px và 390 px trên `bridge-forward` và `debug-flow-layers`; `reviewer` UI PASS.
 
+Lọc egress của sandbox (review sandbox-isolation H1, F1):
+- AC19: Từ shell người học, không có cách nào đi ra khỏi sandbox: mọi frame ra khỏi `eth0` của container mà không mang đúng MAC và IP của chính container đều bị bỏ. Ví dụ đường cụ thể đã thấy: đẩy veth vào netns gốc rồi tạo macvlan hoặc ipvlan trên `eth0` để ping IP host trên bridge. API đặt bộ lọc trong netns gốc của container mỗi lần dựng sandbox, ngay sau khi container chạy. Người học không vào được netns đó để sửa bộ lọc. API vẫn nối tới ttyd như trước. — verify: probe tích hợp mới chạy trong shell `node-shell`. Đường macvlan và đường ipvlan (`link-netnsid 0` trên `eth0`) không ping được gateway của network sandbox. Trước khi có bộ lọc, cùng probe đó thì ping được. Kèm theo, terminal và Check của harness vẫn pass.
+
 Không đổi:
 - AC17: Danh sách cap D12, mọi lab khác, PRD AC1–AC35 đã đạt và các route API khác giữ nguyên. `verify full` qua, gồm harness 10 lab, host-diff và e2e. — verify: `~/.agents/bin/verify-receipt run full -- bash scripts/verify.sh full`.
 
@@ -108,4 +111,5 @@ None. Q-H1 đã được quyết, xem Decisions.
 - 2026-12-16 — Làm cả bốn nhóm follow-up trước khi đóng giai đoạn A — người dùng chọn.
 - 2026-12-16 — Q-H1: ba worker Antigravity qua Orca như wave 4. Phần 1: AC1–AC4 và AC16. Phần 2: AC5 và AC10–AC13. Phần 3: AC6–AC9, AC14, AC15 và AC18. Lead review — người dùng chọn.
 - 2026-12-16 — UI review vòng 2 BLOCK N1 (topology `bridge-forward`) gộp vào spec này thành AC18, không mở vòng 3 — người dùng chọn.
+- 2026-12-16 — Review sandbox-isolation H1 tìm F1 (có từ trước H1). Người học chỉ có `NET_ADMIN` vẫn tạo được macvlan trên `eth0` của container qua `link-netnsid` và tới được IP host trên bridge. Thêm AC19 (lọc egress trong netns gốc của container) — người dùng chọn, thay vì `--network none` hay để sau.
 - 2026-12-16 — `netns-veth` dùng node do app tạo thay cho `ip netns add` của người học — lead, dựa trên spike (veth chuyển được vào namespace có sẵn khi không có `SYS_ADMIN`).
