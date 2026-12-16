@@ -87,6 +87,6 @@ Bạn sẽ thấy một mục `tcp` có cặp gốc `src=10.30.1.10 dst=198.51.1
 - nftables wiki — Performing Network Address Translation (NAT): https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)
 - nftables wiki — Netfilter hooks: https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks
 - `iptables-extensions(8)` man page (mục `MASQUERADE`): https://man7.org/linux/man-pages/man8/iptables-extensions.8.html
-- conntrack-tools manual (`conntrack(8)`, `--dport` là alias của `--orig-port-dst`): https://conntrack-tools.netfilter.org/conntrack.html
+- conntrack-tools manual (`conntrack(8)`, `--dport` là alias của `--orig-port-dst`): https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html
 - RFC 1918 — Address Allocation for Private Internets: https://datatracker.ietf.org/doc/html/rfc1918
 - RFC 3022 — Traditional IP Network Address Translator (Traditional NAT): https://datatracker.ietf.org/doc/html/rfc3022

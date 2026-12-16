@@ -222,7 +222,7 @@ Cách chạy (người dùng chọn 2026-12-16): mỗi module một worker Antig
 Review Task 13 (module 0, lab `debug-flow-layers`): correctness PASS vòng 1; `lab-content-reviewer` vòng 1 BLOCK (số tầng OSI tự mâu thuẫn trong bài), vòng 2 PASS. Merge 2026-12-16; lead sửa follow-up R2-F1 (một câu) khi merge. Báo cáo: `livrables/reviews/2026-12-16-labs-m00-r1.md`, `-r2.md`. Để sau: F4 (proxy `socat` trên server qua check mà không sửa nginx), F7.
 Review Task 14 (module 1: `m01-ipv4-cidr`, `m01-arp-gateway`, `m01-subnet-debug`): correctness PASS, `lab-content-reviewer` PASS vòng 1. Người dùng chọn sửa follow-up trước khi merge; worker sửa (người học tự tính địa chỉ, regex neo cuối, check default route, bài sự cố không nêu nguyên nhân), lead kiểm diff, không mở vòng review. Merge 2026-12-16. Báo cáo: `livrables/reviews/2026-12-16-labs-m01-r1.md`.
 Review Task 15 phần 1 (module 2: `bridge-forward`, `linux-net-debug`): correctness PASS, `lab-content-reviewer` PASS vòng 1 (12 follow-up); chưa merge, chờ lab namespace sau Task 12b.
-Review Task 16 (module 3): vòng 1 BLOCK (correctness và nội dung: lab sự cố qua check khi xóa sạch firewall; bài dùng khái niệm nftables chưa giải thích); đang sửa.
+Review Task 16 (module 3: `snat-masquerade`, `dnat-port-forward`, `nat-conntrack-incident`): vòng 1 BLOCK (correctness và nội dung: lab sự cố qua check khi xóa sạch firewall; bài dùng khái niệm nftables chưa giải thích), vòng 2 PASS cả hai. Merge 2026-12-16; lead đổi nguồn conntrack (R2-1) khi merge. Báo cáo: `livrables/reviews/2026-12-16-labs-m03-r1.md`, `-r2.md`. Để sau: R2-2 (nghĩa `ct state invalid`, `related`), R2-3 (rule accept-all đầu chain forward vẫn qua check filter), R2-4.
 Status: todo
 
 ### Checkpoint cuối giai đoạn A

@@ -69,5 +69,5 @@ Kết quả mong đợi:
 
 - nftables wiki — Performing Network Address Translation (NAT): https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)
 - nftables wiki — Simple ruleset for a home router: https://wiki.nftables.org/wiki-nftables/index.php/Simple_ruleset_for_a_home_router
-- conntrack-tools manual (`conntrack(8)`, `--dport` là alias của `--orig-port-dst`): https://conntrack-tools.netfilter.org/conntrack.html
+- conntrack-tools manual (`conntrack(8)`, `--dport` là alias của `--orig-port-dst`): https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html
 - `tcpdump(8)` man page: https://www.tcpdump.org/manpages/tcpdump.1.html
