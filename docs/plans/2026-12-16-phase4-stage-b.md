@@ -73,7 +73,7 @@ Verify: - [ ] `bash scripts/check-context.sh`
 Depends on: none
 Write scope (sole owner): `DESIGN.md`    Off limits: mã
 Shared interface/resource: none
-Status: todo
+Status: ACCEPT (brief shape 4 câu chọn mặc định, người dùng duyệt 2026-12-16; ghi vào `DESIGN.md` Layout và Components)
 
 ### Checkpoint: sau wave 1
 - [ ] `verify.sh full` qua; báo cáo S4 được người dùng đọc và chọn gói (nếu có); hợp đồng thi và `DESIGN.md` được duyệt
