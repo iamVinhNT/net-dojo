@@ -1,0 +1,187 @@
+id: igw-nat-gw
+title: "Đấu nối internet gateway và NAT gateway cho subnet"
+module: 10
+competencies:
+  - net.10.igw-nat-gw
+kind: guided
+level: 3
+minutes: 20
+order: 2
+env: sandbox
+objectives:
+  - "Phân biệt cơ chế dịch 1:1 (SNAT/DNAT theo IP công cộng gán cho từng máy) của Internet Gateway và dịch nhiều-thành-một của NAT Gateway"
+  - "Cấu hình cặp rule SNAT/DNAT 1:1 trên igw cho pubhost (198.51.100.11) và natgw (198.51.100.12)"
+  - "Định tuyến lưu lượng ra ngoài của subnet private qua natgw để truy cập Internet giả lập bằng IP 198.51.100.12"
+topology:
+  nodes:
+    - internet
+    - igw
+    - natgw
+    - vpcr
+    - pubhost
+    - privhost
+    - dbhost
+  links:
+    - a: "internet:eth0"
+      b: "igw:eth0"
+    - bridge: pubnet
+      members:
+        - "igw:eth1"
+        - "vpcr:eth0"
+        - "natgw:eth0"
+        - "pubhost:eth0"
+    - bridge: privnet
+      members:
+        - "vpcr:eth1"
+        - "privhost:eth0"
+        - "dbhost:eth0"
+  addresses:
+    "internet:eth0":
+      - "198.51.100.10/24"
+    "igw:eth0":
+      - "198.51.100.1/24"
+      - "198.51.100.11/24"
+      - "198.51.100.12/24"
+    "igw:eth1":
+      - "10.101.1.1/24"
+    "vpcr:eth0":
+      - "10.101.1.2/24"
+    "natgw:eth0":
+      - "10.101.1.3/24"
+    "pubhost:eth0":
+      - "10.101.1.10/24"
+    "vpcr:eth1":
+      - "10.101.2.1/24"
+    "privhost:eth0":
+      - "10.101.2.10/24"
+    "dbhost:eth0":
+      - "10.101.2.20/24"
+  routes:
+    pubhost:
+      - to: default
+        via: "10.101.1.1"
+        dev: eth0
+    privhost:
+      - to: default
+        via: "10.101.2.1"
+        dev: eth0
+    dbhost:
+      - to: default
+        via: "10.101.2.1"
+        dev: eth0
+    natgw:
+      - to: default
+        via: "10.101.1.1"
+        dev: eth0
+      - to: "10.101.2.0/24"
+        via: "10.101.1.2"
+        dev: eth0
+setup:
+  steps:
+    - node: vpcr
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: igw
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: natgw
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: internet
+      file: nginx.conf
+      content: |
+        pid /srv/lab/internet/nginx.pid;
+        error_log /srv/lab/internet/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/internet/tmp;
+          proxy_temp_path /srv/lab/internet/tmp;
+          fastcgi_temp_path /srv/lab/internet/tmp;
+          uwsgi_temp_path /srv/lab/internet/tmp;
+          scgi_temp_path /srv/lab/internet/tmp;
+          server {
+            listen 80;
+            location / { return 200 "internet-ok\n"; }
+            location /who { return 200 "$remote_addr\n"; }
+          }
+        }
+    - node: internet
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/internet/tmp
+    - node: internet
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/internet/nginx.conf
+    - node: pubhost
+      file: nginx.conf
+      content: |
+        pid /srv/lab/pubhost/nginx.pid;
+        error_log /srv/lab/pubhost/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/pubhost/tmp;
+          proxy_temp_path /srv/lab/pubhost/tmp;
+          fastcgi_temp_path /srv/lab/pubhost/tmp;
+          uwsgi_temp_path /srv/lab/pubhost/tmp;
+          scgi_temp_path /srv/lab/pubhost/tmp;
+          server {
+            listen 80;
+            location / { return 200 "pubhost-ok\n"; }
+          }
+        }
+    - node: pubhost
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/pubhost/tmp
+    - node: pubhost
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/pubhost/nginx.conf
+checks:
+  - id: http-pub-internet
+    description: "pubhost gọi được HTTP tới internet (198.51.100.10/who) và internet thấy IP công cộng 198.51.100.11 của pubhost"
+    failMessage: "pubhost chưa gọi được http://198.51.100.10/who hoặc igw chưa SNAT 10.101.1.10 sang 198.51.100.11"
+    type: http
+    from: pubhost
+    url: "http://198.51.100.10/who"
+    status: 200
+    bodyContains: "198.51.100.11\n"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: http-internet-to-pub
+    description: "internet gọi được pubhost qua IP công cộng 198.51.100.11 nhờ ánh xạ DNAT 1:1 trên igw"
+    failMessage: "internet chưa truy cập được http://198.51.100.11/ hoặc igw chưa DNAT 198.51.100.11 về 10.101.1.10"
+    type: http
+    from: internet
+    url: "http://198.51.100.11/"
+    status: 200
+    bodyContains: "pubhost-ok\n"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: http-priv-internet
+    description: "privhost gọi được HTTP tới internet (198.51.100.10/who) qua natgw và internet thấy IP 198.51.100.12 của natgw"
+    failMessage: "privhost chưa gọi được http://198.51.100.10/who qua natgw (198.51.100.12)"
+    type: http
+    from: privhost
+    url: "http://198.51.100.10/who"
+    status: 200
+    bodyContains: "198.51.100.12\n"
+    timeoutMs: 2000
+    retryMs: 2000
+hints:
+  - "Thử gọi curl tới http://198.51.100.10/who từ pubhost và privhost, đồng thời gọi http://198.51.100.11/ từ internet; kiểm tra rule trên igw, natgw (nft list ruleset) và bảng định tuyến trên vpcr (ip -4 route)."
+  - "Trên igw, tạo bảng ip nat với chain prerouting (dnat 198.51.100.11 -> 10.101.1.10 và 198.51.100.12 -> 10.101.1.3) và chain postrouting (snat 10.101.1.10 -> 198.51.100.11 và 10.101.1.3 -> 198.51.100.12); trên vpcr đặt default route qua natgw (10.101.1.3)."
+  - "Trên natgw, tạo bảng ip nat với chain postrouting để masquerade dải 10.101.2.0/24 đi ra eth0; khi đó privhost (10.101.2.10) được natgw dịch sang 10.101.1.3 rồi igw dịch tiếp 1:1 sang 198.51.100.12."

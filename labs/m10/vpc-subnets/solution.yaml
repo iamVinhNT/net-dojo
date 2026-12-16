@@ -1,0 +1,12 @@
+steps:
+  - node: vpcr
+    argv:
+      - /usr/sbin/ip
+      - route
+      - replace
+      - default
+      - dev
+      - eth2
+      - table
+      - "100"
+explanation: "Thay tuyến unreachable default trong route table 100 (gắn với subnet public 10.100.1.0/24 qua ip rule) bằng default dev eth2 để lưu lượng từ subnet public đi ra internet. Subnet private (table 200) vẫn giữ unreachable default ra ngoài nhưng giữ nguyên route local nội bộ VPC nên privhost vẫn liên lạc được với pubhost."
