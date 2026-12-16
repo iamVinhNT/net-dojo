@@ -20,7 +20,6 @@ import {
   type NodeRunner,
 } from '../evaluator/index.js';
 import { getLoadedLabs, type LoadedLab } from '../loader/index.js';
-import { closeSandboxSessions } from '../../terminal/session-manager.js';
 import {
   EnvNotReadyError,
   InvalidHintLevelError,
@@ -63,7 +62,7 @@ export class LabRuntime {
   private readonly createRunner: CreateRunnerFn;
   private readonly now: () => Date;
   private readonly logger: ProgressLogger;
-  private readonly onBeforeSandboxRecreate: () => Promise<void> | void;
+  private onBeforeSandboxRecreate: () => Promise<void> | void;
   private readonly attempts = new AttemptStore();
 
   constructor(options: LabRuntimeOptions = {}) {
@@ -81,7 +80,11 @@ export class LabRuntime {
     };
     this.evaluate = options.evaluateChecks ?? evaluateChecks;
     this.createRunner = options.createNodeRunner ?? createDockerNodeRunner;
-    this.onBeforeSandboxRecreate = options.onBeforeSandboxRecreate ?? (() => closeSandboxSessions());
+    this.onBeforeSandboxRecreate = options.onBeforeSandboxRecreate ?? (() => {});
+  }
+
+  setOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
+    this.onBeforeSandboxRecreate = fn;
   }
 
   getContainerName(): string {
@@ -172,7 +175,6 @@ export class LabRuntime {
       }
 
       try {
-        // Task 8 (terminal): open terminal sessions die when the sandbox container is rebuilt.
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
       } catch (err) {

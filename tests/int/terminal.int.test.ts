@@ -127,6 +127,16 @@ class TerminalWsClient {
     throw new Error(`Timed out waiting for "${substr}" in output:\n${stripAnsi(this.output)}`);
   }
 
+  async waitForOutputMatch(regex: RegExp, timeoutMs = 10_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const clean = stripAnsi(this.output);
+      if (regex.test(clean)) return clean;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`Timed out waiting for ${regex} in output:\n${stripAnsi(this.output)}`);
+  }
+
   waitForClose(timeoutMs = 10_000): Promise<{ code: number; reason: string }> {
     return Promise.race([
       this.closedPromise,
@@ -305,8 +315,8 @@ describe.skipIf(skipDocker)('terminal integration (A1-A4, A6)', () => {
 
     // A6: no CAP_SYS_ADMIN (bit 21) in CapEff
     client.sendInput('grep CapEff /proc/self/status\n');
-    const capOut = await client.waitForOutput('CapEff:');
-    const capMatch = capOut.match(/CapEff:\s+([0-9a-fA-F]+)/);
+    const capOut = await client.waitForOutputMatch(/CapEff:\s+[0-9a-fA-F]{16}/);
+    const capMatch = capOut.match(/CapEff:\s+([0-9a-fA-F]{16})/);
     expect(capMatch).not.toBeNull();
     const capEff = BigInt(`0x${capMatch![1]}`);
     expect(capEff & (1n << 21n)).toBe(0n);

@@ -272,11 +272,14 @@ describe('Terminal Session Manager', () => {
       });
       await runtime.startLab(lab.id);
 
+      const killedPorts: number[] = [];
       _setDockerOpsForTesting({
         containerState: async () => 'running',
         containerIp: async () => '172.18.0.5',
         execDetached: async () => {},
-        killTtyd: async () => {},
+        killTtyd: async (_c, _ip, port) => {
+          killedPorts.push(port);
+        },
       });
 
       const session = await startSession('sandbox', 'client', {
@@ -288,9 +291,62 @@ describe('Terminal Session Manager', () => {
 
       await closeSandboxSessions();
       expect(listSessions()).toHaveLength(0);
+      expect(killedPorts).toEqual([session.port]);
       expect(sock.destroyed).toBe(true);
       expect(sock.endedWith?.[0]).toBe(0x88);
       expect(sock.endedWith?.readUInt16BE(2)).toBe(1001);
+    });
+
+    it('F1: keeps a port reserved when killTtyd fails so a new session does not reuse it', async () => {
+      const lab = makeFixtureLab();
+      const runtime = new LabRuntime({
+        getLabs: () => [lab],
+        progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+        sandbox: { containerName: 'net-dojo-sandbox', startSandbox: async () => {} },
+      });
+      await runtime.startLab(lab.id);
+
+      _setDockerOpsForTesting({
+        containerState: async () => 'running',
+        containerIp: async () => '172.18.0.5',
+        execDetached: async () => {},
+        killTtyd: async () => {
+          throw new Error('docker exec failed');
+        },
+      });
+      _setSessionOptionsForTesting({
+        runtime,
+        waitForTtyd: async () => true,
+      });
+
+      const s1 = await startSession('sandbox', 'client');
+      await stopSession(s1.id);
+
+      // Even after stopSession, the failed kill keeps s1.port reserved
+      const ports: number[] = [];
+      for (let i = 0; i < 99; i++) {
+        const s = await startSession('sandbox', 'client');
+        ports.push(s.port);
+        await stopSession(s.id);
+      }
+      expect(ports).not.toContain(s1.port);
+    });
+
+    it('F4: LabRuntime.startLab and resetLab invoke onBeforeSandboxRecreate', async () => {
+      const lab = makeFixtureLab();
+      let calls = 0;
+      const runtime = new LabRuntime({
+        getLabs: () => [lab],
+        progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+        sandbox: { containerName: 'net-dojo-sandbox', startSandbox: async () => {} },
+        onBeforeSandboxRecreate: () => {
+          calls++;
+        },
+      });
+      await runtime.startLab(lab.id);
+      expect(calls).toBe(1);
+      await runtime.resetLab(lab.id);
+      expect(calls).toBe(2);
     });
   });
 });

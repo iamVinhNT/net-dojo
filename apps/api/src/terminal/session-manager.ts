@@ -125,6 +125,7 @@ let isShuttingDown = false;
 let nextPortCursor = BASE_TTYD_PORT;
 
 const sessions = new Map<string, TerminalSession>();
+const reservedPorts = new Set<number>();
 
 export function _setDockerOpsForTesting(ops: Partial<DockerTerminalOps> | null): void {
   activeDockerOps = ops ? { ...defaultDockerOps, ...ops } : defaultDockerOps;
@@ -143,6 +144,7 @@ export function _resetSessionManagerForTesting(): void {
     closeAllSockets(session, 1001, 'Session reset');
   }
   sessions.clear();
+  reservedPorts.clear();
   activeDockerOps = defaultDockerOps;
 }
 
@@ -179,7 +181,7 @@ export function buildTtydExecArgs(opts: {
 }
 
 function allocatePort(): number {
-  const used = new Set<number>();
+  const used = new Set<number>(reservedPorts);
   for (const s of sessions.values()) {
     used.add(s.port);
   }
@@ -298,7 +300,11 @@ async function teardownSession(
   clearSessionTimers(session);
   closeAllSockets(session, opts.closeCode, opts.closeReason);
   if (opts.killProcess) {
-    await activeDockerOps.killTtyd(session.containerName, session.ip, session.port).catch(() => {});
+    try {
+      await activeDockerOps.killTtyd(session.containerName, session.ip, session.port);
+    } catch {
+      reservedPorts.add(session.port);
+    }
   }
 }
 
@@ -515,7 +521,7 @@ export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {
   await Promise.all(
     toClose.map((session) =>
       teardownSession(session, {
-        killProcess: opts.killProcesses ?? false,
+        killProcess: opts.killProcesses ?? true,
         closeCode: 1001,
         closeReason: 'Sandbox environment reset',
       }),

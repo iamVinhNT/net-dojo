@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type http from 'node:http';
-import type * as net from 'node:net';
+import http from 'node:http';
+import * as net from 'node:net';
 import { EventEmitter } from 'node:events';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { TERMINAL_ERROR_CODES } from '@net-dojo/shared';
-import { GUARD_ERROR_CODES } from '../src/server/index.js';
+import { buildServer, GUARD_ERROR_CODES } from '../src/server/index.js';
 import { LabRuntime, clearSandboxLock } from '../src/labs/runtime/index.js';
 import type { LoadedLab } from '../src/labs/loader/index.js';
 import { ProgressStore } from '../src/progress/index.js';
@@ -227,5 +227,75 @@ describe('Terminal Upgrade Handler', () => {
     const fifthRes = parseRawHttpResponse(fifthSock.writtenData);
     expect(fifthRes.statusCode).toBe(403);
     expect(fifthRes.json?.error?.code).toBe(TERMINAL_ERROR_CODES.TERMINAL_BUSY);
+  });
+
+  it('B1: forged WebSocket upgrade with immediate resetAndDestroy does not crash server', async () => {
+    const server = buildServer({ port: 0, logger: false });
+    await server.listen({ host: '127.0.0.1', port: 0 });
+    const addr = server.server.address() as net.AddressInfo;
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const key = Buffer.alloc(16, 0x41).toString('base64');
+        const sock = net.createConnection({ host: '127.0.0.1', port: addr.port }, () => {
+          sock.write(
+            `GET /api/terminal/sessions/aabbccddeeff/ws?token=x HTTP/1.1\r\n` +
+              `Host: 127.0.0.1:${addr.port}\r\n` +
+              `Origin: http://evil.example\r\n` +
+              `Upgrade: websocket\r\n` +
+              `Connection: Upgrade\r\n` +
+              `Sec-WebSocket-Key: ${key}\r\n` +
+              `Sec-WebSocket-Version: 13\r\n\r\n`,
+          );
+          sock.resetAndDestroy();
+          setTimeout(resolve, 50);
+        });
+        sock.on('error', reject);
+      });
+
+      const healthRes = await fetch(`http://127.0.0.1:${addr.port}/api/health`);
+      expect(healthRes.status).toBe(200);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('F8: refuses unsupported Sec-WebSocket-Version with 400 BAD_REQUEST', async () => {
+    const lab = makeLab();
+    const runtime = new LabRuntime({
+      getLabs: () => [lab],
+      progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      sandbox: { containerName: 'net-dojo-sandbox', startSandbox: async () => {} },
+    });
+    await runtime.startLab(lab.id);
+
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.18.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => {},
+    });
+
+    const session = await startSession('sandbox', 'client', {
+      runtime,
+      waitForTtyd: async () => true,
+    });
+
+    const badVerSock = new FakeDuplexSocket();
+    await handleUpgradeRequest(
+      {
+        url: `/api/terminal/sessions/${session.id}/ws?token=${session.token}`,
+        headers: {
+          host: '127.0.0.1:4100',
+          origin: 'http://127.0.0.1:5273',
+          'sec-websocket-key': Buffer.alloc(16, 0x41).toString('base64'),
+          'sec-websocket-version': '8',
+        },
+      } as unknown as http.IncomingMessage,
+      badVerSock as unknown as net.Socket,
+      Buffer.alloc(0),
+      port,
+    );
+    expect(parseRawHttpResponse(badVerSock.writtenData).statusCode).toBe(400);
   });
 });

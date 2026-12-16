@@ -169,11 +169,14 @@ describe('Terminal Routes (apps/api/src/routes/terminal.ts)', () => {
     setLabRuntime(runtime);
     await runtime.startLab(lab.id);
 
+    const killCalls: Array<{ containerName: string; ip: string; port: number }> = [];
     _setDockerOpsForTesting({
       containerState: async () => 'running',
       containerIp: async () => '172.18.0.5',
       execDetached: async () => {},
-      killTtyd: async () => {},
+      killTtyd: async (containerName, ip, port) => {
+        killCalls.push({ containerName, ip, port });
+      },
     });
     _setSessionOptionsForTesting({
       waitForTtyd: async () => true,
@@ -225,6 +228,12 @@ describe('Terminal Routes (apps/api/src/routes/terminal.ts)', () => {
     });
     expect(delRes.statusCode).toBe(200);
     expect(JSON.parse(delRes.body)).toEqual({ ok: true });
+    expect(killCalls).toHaveLength(1);
+    expect(killCalls[0]).toMatchObject({
+      containerName: 'net-dojo-sandbox',
+      ip: '172.18.0.5',
+    });
+    expect(killCalls[0]!.port).toBeGreaterThanOrEqual(7681);
 
     const listAfter = await injectLocal(server, {
       method: 'GET',

@@ -1,4 +1,5 @@
 # Read-only interactive bashrc for Net Dojo node shells.
 # Loaded via --rcfile so Debian's /etc/bash.bashrc cannot reset PS1.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 [ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
 PS1="[${NET_DOJO_NODE:-node}] \\w# "

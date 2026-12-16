@@ -181,7 +181,9 @@ export async function handleUpgradeRequest(
     return;
   }
 
-  if (socket.destroyed) {
+  if (socket.destroyed || session.closed) {
+    removeSessionSocket(session, socket);
+    safeDestroy(socket);
     return;
   }
 
@@ -197,7 +199,7 @@ export async function handleUpgradeRequest(
     return;
   }
 
-  // 6b. Validate Sec-WebSocket-Key header (24 base64 characters)
+  // 6b. Validate Sec-WebSocket-Key and Sec-WebSocket-Version headers
   const secWebSocketKey = req.headers['sec-websocket-key'];
   if (
     typeof secWebSocketKey !== 'string' ||
@@ -209,6 +211,18 @@ export async function handleUpgradeRequest(
       400,
       'BAD_REQUEST',
       'Bad request: invalid Sec-WebSocket-Key header',
+    );
+    return;
+  }
+
+  const secWebSocketVersion = req.headers['sec-websocket-version'];
+  if (secWebSocketVersion !== undefined && secWebSocketVersion !== '13') {
+    removeSessionSocket(session, socket);
+    writeUpgradeErrorResponse(
+      socket,
+      400,
+      'BAD_REQUEST',
+      'Bad request: unsupported Sec-WebSocket-Version',
     );
     return;
   }
@@ -229,7 +243,9 @@ export async function handleUpgradeRequest(
     return;
   }
 
-  if (socket.destroyed) {
+  if (socket.destroyed || session.closed) {
+    removeSessionSocket(session, socket);
+    safeDestroy(socket);
     return;
   }
 
@@ -297,7 +313,6 @@ function connectAndPipeToContainer(
     { host: targetIp, port: session.port },
     () => {
       clearTimeout(connectTimer);
-      const secWebSocketVersion = req.headers['sec-websocket-version'] || '13';
       const basicAuth = Buffer.from(session.credential).toString('base64');
 
       const upgradeReq =
@@ -306,7 +321,7 @@ function connectAndPipeToContainer(
         `Upgrade: websocket\r\n` +
         `Connection: Upgrade\r\n` +
         `Sec-WebSocket-Key: ${secWebSocketKey}\r\n` +
-        `Sec-WebSocket-Version: ${secWebSocketVersion}\r\n` +
+        `Sec-WebSocket-Version: 13\r\n` +
         `Sec-WebSocket-Protocol: tty\r\n` +
         `Authorization: Basic ${basicAuth}\r\n\r\n`;
 
@@ -536,16 +551,16 @@ export function attachTerminalUpgradeHandler(
   };
 
   server.on('upgrade', (req, socket, head) => {
+    const netSocket = socket as net.Socket;
+    netSocket.on('error', () => {
+      safeDestroy(netSocket);
+    });
     const address = server.address();
     const port =
       options?.port ??
       (typeof address === 'object' && address !== null ? address.port : 4100);
-    handleUpgradeRequest(req, socket as net.Socket, head, port, upgradeOptions).catch(() => {
-      try {
-        (socket as net.Socket).destroy();
-      } catch {
-        // ignore
-      }
+    handleUpgradeRequest(req, netSocket, head, port, upgradeOptions).catch(() => {
+      safeDestroy(netSocket);
     });
   });
 }
