@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   KeyRound,
@@ -155,7 +154,7 @@ export const LabDetailPage: React.FC = () => {
       setProgressSaveWarning(saveWarning);
       await invalidateAfterStateChange();
       if (saveWarning) {
-        toast.warning('Checks ran, but progress could not be saved.');
+        toast.warning('Checks ran, but your progress could not be saved.');
       } else if (res.allPassed) {
         toast.success('All checks passed.');
       }
@@ -412,19 +411,6 @@ export const LabDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {progressSaveWarning && (
-          <div
-            role="status"
-            data-testid="lab-progress-save-warning"
-            className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
-          >
-            <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', tone('statusWarningIcon'))} aria-hidden="true" />
-            <p className="leading-relaxed">
-              Checks ran, but your progress could not be saved to disk. Check the API log or retry.
-            </p>
-          </div>
-        )}
-
         {Boolean(actionError) && (
           <PageState
             variant="error"
@@ -456,6 +442,7 @@ export const LabDetailPage: React.FC = () => {
             checks={lab.checks}
             results={lab.attempt.lastResult}
             headingRef={resultsHeadingRef}
+            progressSaveWarning={progressSaveWarning}
           />
         )}
 
