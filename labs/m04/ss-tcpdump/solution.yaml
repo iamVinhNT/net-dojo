@@ -1,0 +1,14 @@
+steps:
+  - node: client
+    argv:
+      - /usr/bin/tcpdump
+      - -ni
+      - eth0
+      - -w
+      - /srv/lab/client/handshake.pcap
+      - -c
+      - "4"
+      - tcp
+      - port
+      - "9000"
+explanation: "Chạy tcpdump trên client bắt 4 gói tin TCP cổng 9000 qua eth0 và ghi vào /srv/lab/client/handshake.pcap (đuôi .pcap hợp lệ với profile AppArmor). Khi đọc lại bằng tcpdump -nnr, tệp chứa đủ gói SYN [S] và SYN-ACK [S.] của quá trình bắt tay 3 bước."

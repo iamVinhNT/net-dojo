@@ -1,0 +1,12 @@
+steps:
+  - node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "nohup bash -c 'sleep 600 | nc 10.40.1.20 9000' </dev/null >/dev/null 2>&1 &"
+  - node: server
+    argv:
+      - /bin/bash
+      - -c
+      - "nohup /usr/bin/socat UDP-LISTEN:9001,fork EXEC:/bin/cat </dev/null >/dev/null 2>&1 &"
+explanation: "Trên client, lệnh sleep 600 | nc giữ một phiên TCP ở trạng thái ESTABLISHED tới 10.40.1.20:9000 sau khi hoàn tất bắt tay 3 bước. Trên server, socat UDP-LISTEN:9001 mở socket UDP phi kết nối hiển thị ở trạng thái UNCONN trong ss -uan."
