@@ -4,10 +4,10 @@
 
 **DNS** (Domain Name System) ánh xạ tên miền dễ đọc (như `www.lab.test`) sang địa chỉ IP hoặc thông tin định tuyến dịch vụ (như máy chủ thư `MX`). Trên Linux, thư viện phân giải tên miền mặc định (glibc stub resolver) đọc danh sách máy chủ DNS từ tệp **`/etc/resolv.conf`**:
 
-- `nameserver <IP>`: địa chỉ IP của máy chủ DNS mà hệ thống gửi truy vấn tới (có thể khai báo nhiều dòng theo thứ tự ưu tiên).
-- `search <domain>`: danh sách hậu tố miền tự động nối thêm khi bạn tra cứu tên ngắn chưa có dấu chấm.
+- `nameserver <IP>`: địa chỉ IP của máy chủ DNS mà hệ thống gửi truy vấn tới. Glibc chỉ đọc tối đa **3 dòng `nameserver`** (`MAXNS`); từ dòng thứ 4 trở đi sẽ bị bỏ qua.
+- `search <domain...>`: danh sách hậu tố miền tự động nối thêm khi bạn tra cứu tên ngắn. Tham số `options ndots:<N>` (mặc định `ndots:1`) quyết định khi nào dùng `search`: nếu tên cần tra cứu có số dấu chấm **ít hơn** `ndots`, hệ thống thử ghép lần lượt các hậu tố trong `search` trước khi thử tên gốc. Lưu ý: lệnh **`dig` mặc định bỏ qua `search`** trừ khi bạn truyền thêm cờ `+search`.
 
-*(Lưu ý trong sandbox Net Dojo: hệ thống tệp gốc là chỉ đọc, nên mỗi node có tệp `/srv/lab/<node>/resolv.conf` riêng được gắn tự động lên `/etc/resolv.conf` khi mở shell.)*
+*(Lưu ý trong sandbox Net Dojo: hệ thống tệp `/etc` là chỉ đọc nên các lệnh tạo tệp tạm như `sed -i /etc/resolv.conf` sẽ báo lỗi. Mỗi node có tệp `/srv/lab/<node>/resolv.conf` riêng được gắn tự động lên `/etc/resolv.conf`; bạn hãy sửa trực tiếp `/srv/lab/client/resolv.conf` hoặc ghi đè tại chỗ bằng chuyển hướng `>`.)*
 
 ### Các loại bản ghi DNS phổ biến
 
@@ -25,7 +25,11 @@
 
 Công cụ `dig` (Domain Information Groper) gửi truy vấn trực tiếp tới DNS và in đầy đủ cấu trúc gói tin trả lời:
 
-- **HEADER**: `status: NOERROR` (thành công), `NXDOMAIN` (tên miền không tồn tại), `SERVFAIL` (lỗi máy chủ), `REFUSED` (từ chối). Mục `flags` cho biết tính chất câu trả lời (`qr`: gói trả lời, `aa`: máy chủ authoritative, `rd`: yêu cầu đệ quy, `ra`: máy chủ hỗ trợ đệ quy).
+- **HEADER**: `status: NOERROR` (thành công), `NXDOMAIN` (tên miền không tồn tại), `SERVFAIL` (lỗi máy chủ), `REFUSED` (từ chối). Mục `flags` cho biết tính chất câu trả lời:
+  - `qr` (*Query/Response*): đây là gói trả lời.
+  - `aa` (*Authoritative Answer*): trả lời trực tiếp từ máy chủ có thẩm quyền.
+  - `rd` (*Recursion Desired*): client yêu cầu phân giải đệ quy (`dig` bật sẵn cờ này theo mặc định).
+  - `ra` (*Recursion Available*): máy chủ có hỗ trợ đệ quy. Khi bạn hỏi trực tiếp một máy chủ chỉ làm authoritative (không bật đệ quy) mà không tắt `rd`, `dig` sẽ in dòng `;; WARNING: recursion requested but not available`; dùng `+norec` để tắt cờ `rd`.
 - **ANSWER SECTION**: danh sách bản ghi trả về gồm `<tên> <TTL> IN <loại> <giá trị>`. **TTL** (Time To Live, tính bằng giây) là thời gian tối đa resolver được phép lưu kết quả trong bộ nhớ đệm.
 - **Query time & SERVER**: thời gian phản hồi và địa chỉ IP máy chủ thực sự đã trả lời.
 
@@ -52,47 +56,39 @@ dig @10.50.1.2 lab.test TXT
 
 Trên node **`client`**:
 
-1. Sửa `/etc/resolv.conf` để sử dụng máy chủ DNS `10.50.1.2` (`nameserver 10.50.1.2`).
-2. Dùng `dig` kiểm tra các bản ghi `A` (`www.lab.test`), `AAAA` (`v6.lab.test`), `CNAME` (`app.lab.test`), `NS` và `TXT` (`lab.test`) mà không cần truyền `@10.50.1.2`.
-3. Truy vấn bản ghi `MX` của `lab.test` và lưu phần trả lời ngắn gọn vào `/srv/lab/client/mx.txt` (cờ `+short` chỉ in phần dữ liệu trả về, bỏ phần header/thống kê; dấu `>` chuyển hướng stdout ghi vào tệp):
+1. Sửa tệp `/srv/lab/client/resolv.conf` để sử dụng máy chủ DNS `10.50.1.2` (dấu `>` chuyển hướng stdout ghi đè vào tệp):
 
 ```sh
-dig +short lab.test MX > /srv/lab/client/mx.txt
+printf 'nameserver 10.50.1.2\n' > /srv/lab/client/resolv.conf
 ```
 
-4. Truy vấn ngược `PTR` cho địa chỉ `10.50.1.20` bằng cờ `-x` (tự động đảo IP thành dạng `20.1.50.10.in-addr.arpa`) và lưu vào `/srv/lab/client/ptr.txt`:
-
-```sh
-dig +short -x 10.50.1.20 > /srv/lab/client/ptr.txt
-```
+2. Dùng `dig` kiểm tra các bản ghi `A` (`www.lab.test`), `AAAA` (`v6.lab.test`), `CNAME` (`app.lab.test`), `MX` (`lab.test`), `TXT` (`lab.test`) và tra cứu ngược `PTR` cho `10.50.1.20` (cờ `-x` tự động đảo IP thành `20.1.50.10.in-addr.arpa`) mà không cần truyền `@10.50.1.2`.
 
 ## 4. Cách tự kiểm tra
 
-1. Xem lại nội dung `/etc/resolv.conf` và hai tệp kết quả vừa tạo:
+1. Xem lại nội dung `/etc/resolv.conf`:
 
 ```sh
 cat /etc/resolv.conf
-cat /srv/lab/client/mx.txt
-cat /srv/lab/client/ptr.txt
 ```
 
 Kết quả mong đợi:
 
 ```text
 nameserver 10.50.1.2
-10 mail.lab.test.
-www.lab.test.
 ```
 
-2. Thử truy vấn đầy đủ không cần `@` để quan sát `flags`, `TTL` và `SERVER: 10.50.1.2#53`:
+2. Thử truy vấn đầy đủ không cần `@` và dùng `+short` (chỉ in phần giá trị trả về, bỏ header và thống kê) để kiểm tra nhanh `MX` và `PTR`:
 
 ```sh
 dig app.lab.test
+dig +short lab.test MX
+dig +short -x 10.50.1.20
 ```
 
 ## Nguồn
 
 - `resolv.conf(5)` man page: https://man7.org/linux/man-pages/man5/resolv.conf.5.html
-- `dig(1)` man page (BIND 9): https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility
+- `dig(1)` man page (Debian bookworm, BIND 9.18): https://manpages.debian.org/bookworm/bind9-dnsutils/dig.1.en.html
 - RFC 1035 — Domain Names - Implementation and Specification: https://datatracker.ietf.org/doc/html/rfc1035
 - RFC 3596 — DNS Extensions to Support IP Version 6 (`AAAA`): https://datatracker.ietf.org/doc/html/rfc3596

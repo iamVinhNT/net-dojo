@@ -55,7 +55,7 @@ checks:
       - +comments
       - "@10.50.12.2"
       - api.corp.internal
-    regex: "flags: qr aa\\b"
+    regex: "flags: qr aa;"
     timeoutMs: 2000
     retryMs: 2000
   - id: cache-a-record
@@ -96,17 +96,17 @@ checks:
     retryMs: 2000
   - id: cache-ttl-countdown
     description: "Resolver cache lưu bộ nhớ đệm và trả về TTL đếm ngược nhỏ hơn 45 giây ở lần hỏi thứ hai"
-    failMessage: "TTL ở lần truy vấn thứ hai không giảm xuống dưới 45 (kiểm tra auth-ttl=45 trên auth và cache-size trên cache)"
+    failMessage: "TTL ở lần truy vấn thứ hai không nằm trong khoảng 1–44 từ bộ nhớ đệm (kiểm tra auth-ttl=45 trên auth và cache-size trên cache)"
     type: exec-output
     node: client
     argv:
       - /bin/bash
       - -c
-      - "dig +time=1 +tries=1 +noall +answer @10.50.2.3 api.corp.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +answer @10.50.2.3 api.corp.internal"
-    regex: "api\\.corp\\.internal\\.\\s+(?:[0-9]|[1-3][0-9]|4[0-4])\\s+IN\\s+A\\s+10\\.50\\.12\\.50"
+      - "dig +time=1 +tries=1 +noall +answer @10.50.2.3 api.corp.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +comments +answer @10.50.2.3 api.corp.internal | awk '/^;; flags:/{ok=/^;; flags: qr rd ra;/} ok && /IN[ \\t]+A/'"
+    regex: "^api\\.corp\\.internal\\.\\s+(?:[1-9]|[1-3][0-9]|4[0-4])\\s+IN\\s+A\\s+10\\.50\\.12\\.50$"
     timeoutMs: 5000
     retryMs: 3000
 hints:
-  - "Trên node auth, tạo /srv/lab/auth/dnsmasq.conf với auth-server=ns1.corp.internal,10.50.12.2, auth-zone=corp.internal,10.50.12.0/24, auth-ttl=45 và các bản ghi host-record, cname, mx-host; sau đó chạy dnsmasq -C /srv/lab/auth/dnsmasq.conf."
+  - "Dựng dịch vụ DNS trên hai node: auth đóng vai trò authoritative cho corp.internal, còn cache chuyển tiếp truy vấn sang auth và bật bộ nhớ đệm."
   - "Nhớ thêm user=root, no-resolv, no-hosts, pid-file=/srv/lab/auth/dnsmasq.pid, listen-address=10.50.12.2 và bind-interfaces vào cấu hình dnsmasq để chạy đúng trong sandbox."
   - "Trên node cache, tạo /srv/lab/cache/dnsmasq.conf với listen-address=10.50.2.3, server=/corp.internal/10.50.12.2, cache-size=200 (kèm user=root, no-resolv, no-hosts, bind-interfaces, pid-file) rồi chạy dnsmasq -C /srv/lab/cache/dnsmasq.conf."

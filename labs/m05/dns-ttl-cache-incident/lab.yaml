@@ -125,30 +125,18 @@ checks:
     timeoutMs: 2000
     retryMs: 2000
   - id: resolver-respects-auth-ttl
-    description: "Resolver trả về IP mới với TTL đếm ngược theo auth-ttl (nhỏ hơn 30 giây ở lần hỏi thứ hai)"
-    failMessage: "TTL trả về từ resolver không nằm trong khoảng đếm ngược của auth-ttl=30 (có thể do cấu hình ép TTL hoặc cache đã bị tắt)"
+    description: "Resolver trả về IP mới từ bộ nhớ đệm với TTL đếm ngược nằm trong khoảng TTL của auth (1–29 giây)"
+    failMessage: "TTL mà resolver trả về không khớp với TTL của máy chủ auth hoặc câu trả lời không đến từ cache."
     type: exec-output
     node: client
     argv:
       - /bin/bash
       - -c
-      - "dig +time=1 +tries=1 +noall +answer @10.50.3.3 web.svc.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +answer @10.50.3.3 web.svc.internal"
-    regex: "web\\.svc\\.internal\\.\\s+(?:[0-9]|[12][0-9])\\s+IN\\s+A\\s+10\\.50\\.13\\.22"
+      - "dig +time=1 +tries=1 +noall +answer @10.50.3.3 web.svc.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +comments +answer @10.50.3.3 web.svc.internal | awk '/^;; flags:/{ok=/^;; flags: qr rd ra;/} ok && /IN[ \\t]+A/'"
+    regex: "^web\\.svc\\.internal\\.\\s+(?:[1-9]|1[0-9]|2[0-9])\\s+IN\\s+A\\s+10\\.50\\.13\\.22$"
     timeoutMs: 5000
     retryMs: 3000
-  - id: resolver-cache-kept
-    description: "Resolver vẫn bật bộ nhớ đệm (cache-size > 0) trong /srv/lab/resolver/dnsmasq.conf"
-    failMessage: "Không được tắt cache trên resolver (cache-size phải lớn hơn 0)"
-    atStart: pass
-    type: exec-output
-    node: resolver
-    argv:
-      - /bin/cat
-      - /srv/lab/resolver/dnsmasq.conf
-    regex: "cache-size\\s*=\\s*[1-9]"
-    timeoutMs: 2000
-    retryMs: 1000
 hints:
-  - "Trên client, chạy dig @10.50.3.3 web.svc.internal và chú ý cột TTL: giá trị TTL gần 3600 giây dù máy chủ authoritative chỉ đặt auth-ttl=30."
+  - "Trên client và resolver, hãy dùng dig đối chiếu cột TTL và địa chỉ IP trả về giữa resolver (10.50.3.3) và máy chủ auth (10.50.13.2)."
   - "Kiểm tra /srv/lab/resolver/dnsmasq.conf và /srv/lab/resolver/dns.log trên resolver để xem vì sao resolver lưu bản ghi quá lâu."
-  - "Chỉ gửi kill -HUP sẽ xoá cache tạm thời nhưng không đọc lại cấu hình mới. Hãy sửa /srv/lab/resolver/dnsmasq.conf bỏ phần ép TTL rồi khởi động lại tiến trình dnsmasq trên resolver (giữ nguyên cache-size=150)."
+  - "Chỉ gửi kill -HUP sẽ xoá cache tạm thời nhưng không đọc lại cấu hình mới. Hãy sửa /srv/lab/resolver/dnsmasq.conf bỏ phần ghi đè TTL rồi khởi động lại tiến trình dnsmasq trên resolver."

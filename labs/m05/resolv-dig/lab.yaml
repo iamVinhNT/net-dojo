@@ -9,7 +9,7 @@ minutes: 15
 order: 1
 env: sandbox
 objectives:
-  - "Hiểu cấu trúc tệp /etc/resolv.conf và cơ chế gắn resolv.conf riêng cho từng node trong lab"
+  - "Hiểu cấu trúc tệp /etc/resolv.conf, giới hạn nameserver và cơ chế gắn resolv.conf riêng cho từng node"
   - "Dùng dig để truy vấn các bản ghi A, AAAA, CNAME, MX, TXT, NS và PTR (tra cứu ngược)"
   - "Đọc phần HEADER (flags, status), ANSWER SECTION và TTL trong kết quả của dig"
 topology:
@@ -91,29 +91,29 @@ checks:
       - "www.lab.test"
     timeoutMs: 2000
     retryMs: 2000
-  - id: dig-mx-saved
-    description: "Client đã truy vấn bản ghi MX của lab.test và lưu kết quả vào /srv/lab/client/mx.txt"
-    failMessage: "Chưa thấy kết quả bản ghi MX (10 mail.lab.test.) trong /srv/lab/client/mx.txt"
-    type: exec-output
-    node: client
-    argv:
-      - /bin/cat
-      - /srv/lab/client/mx.txt
-    contains: "10 mail.lab.test."
+  - id: resolv-mx-record
+    description: "Client phân giải được bản ghi MX của lab.test qua /etc/resolv.conf"
+    failMessage: "Client chưa phân giải được bản ghi MX của lab.test"
+    type: dns-answer
+    from: client
+    name: lab.test
+    rtype: MX
+    expect:
+      - "10 mail.lab.test"
     timeoutMs: 2000
-    retryMs: 1000
-  - id: dig-ptr-saved
-    description: "Client đã truy vấn ngược PTR cho 10.50.1.20 và lưu vào /srv/lab/client/ptr.txt"
-    failMessage: "Chưa thấy kết quả bản ghi PTR (www.lab.test.) trong /srv/lab/client/ptr.txt"
-    type: exec-output
-    node: client
-    argv:
-      - /bin/cat
-      - /srv/lab/client/ptr.txt
-    contains: "www.lab.test."
+    retryMs: 2000
+  - id: resolv-ptr-record
+    description: "Client tra cứu ngược được bản ghi PTR cho 10.50.1.20 qua /etc/resolv.conf"
+    failMessage: "Client chưa tra cứu ngược được bản ghi PTR (20.1.50.10.in-addr.arpa) qua /etc/resolv.conf"
+    type: dns-answer
+    from: client
+    name: "20.1.50.10.in-addr.arpa"
+    rtype: PTR
+    expect:
+      - "www.lab.test"
     timeoutMs: 2000
-    retryMs: 1000
+    retryMs: 2000
 hints:
-  - "Trên client, xem nội dung /etc/resolv.conf hiện tại. Khi mở shell trên node, tệp /srv/lab/client/resolv.conf được gắn đè vào /etc/resolv.conf nên bạn có thể sửa trực tiếp /etc/resolv.conf."
-  - "Ghi dòng 'nameserver 10.50.1.2' vào /etc/resolv.conf (thay cho 127.0.0.1), sau đó chạy thử 'dig www.lab.test A' không cần chỉ định @10.50.1.2."
-  - "Dùng 'dig +short lab.test MX > /srv/lab/client/mx.txt' và 'dig +short -x 10.50.1.20 > /srv/lab/client/ptr.txt' để lưu kết quả truy vấn MX và PTR."
+  - "Trên client, xem nội dung /etc/resolv.conf hiện tại để biết hệ thống đang gửi truy vấn DNS tới đâu."
+  - "Thư mục /etc là chỉ đọc nên không thể dùng sed -i trực tiếp trên /etc/resolv.conf; hãy sửa tệp /srv/lab/client/resolv.conf (hoặc ghi đè tại chỗ vào /etc/resolv.conf) với dòng nameserver."
+  - "Ghi 'nameserver 10.50.1.2' vào /srv/lab/client/resolv.conf (ví dụ: printf 'nameserver 10.50.1.2\\n' > /srv/lab/client/resolv.conf), sau đó kiểm tra bằng dig www.lab.test, dig lab.test MX và dig -x 10.50.1.20."

@@ -27,8 +27,12 @@ Trên Internet, một **recursive resolver đầy đủ** (như Unbound hoặc B
   - `host-record=<name>,<ip>`, `cname=<alias>,<target>`, `mx-host=<domain>,<target>,<pref>`.
 - Chế độ chuyển tiếp có cache:
   - `server=/<domain>/<upstream-ip>`: chuyển tiếp mọi truy vấn thuộc `<domain>` tới `<upstream-ip>`.
-  - `cache-size=<N>`: số mục tối đa lưu trong bộ nhớ đệm (`0` sẽ tắt cache).
+  - `cache-size=<N>`: số mục tối đa lưu trong bộ nhớ đệm (mặc định là `150` khi bỏ trống; đặt `0` sẽ tắt cache).
   - `no-resolv`, `no-hosts`: không đọc `/etc/resolv.conf` hay `/etc/hosts` của hệ thống, tránh vòng lặp hoặc dữ liệu ngoài ý muốn.
+- Kiểm soát TTL bộ nhớ đệm (chú ý từ man `dnsmasq(8)`):
+  - `min-cache-ttl=<seconds>`: ép giữ bản ghi trong cache tối thiểu `<seconds>` giây kể cả khi upstream trả TTL thấp hơn (giới hạn tối đa `3600` giây). Cần dùng thận trọng vì có thể làm resolver giữ IP cũ lâu hơn dự định của máy chủ authoritative.
+  - `max-cache-ttl=<seconds>`: giới hạn trần thời gian lưu cache cho bản ghi nhận từ upstream.
+  - `local-ttl=<seconds>`: đặt TTL cho các bản ghi cục bộ từ `/etc/hosts` hoặc `host-record` ngoài `auth-zone` (mặc định là `0`).
 
 ## 2. Cách quan sát
 
@@ -40,8 +44,9 @@ dig @10.50.2.3 api.corp.internal
 
 Sau khi dựng xong, bạn có thể so sánh cờ trả lời giữa hai máy chủ:
 
-- Hỏi trực tiếp `auth` (từ `cache` hoặc ngay trên `auth`): `dig +norec @10.50.12.2 api.corp.internal` → `flags: qr aa` (có `aa`, không `ra`).
-- Hỏi qua `cache` (từ `client`): `dig @10.50.2.3 api.corp.internal` → `flags: qr rd ra` (không có `aa`, TTL giảm dần sau mỗi giây).
+- Hỏi trực tiếp `auth`: `dig +norec @10.50.12.2 api.corp.internal` → `flags: qr aa;` (chỉ có `aa`, không có `ra`).
+- Hỏi qua `cache` lần đầu (cache miss, chuyển tiếp từ `auth`): `dig @10.50.2.3 api.corp.internal` → `flags: qr aa rd ra;` với TTL `45`.
+- Hỏi qua `cache` từ lần thứ hai trở đi (cache hit, trả từ bộ nhớ đệm): `dig @10.50.2.3 api.corp.internal` → `flags: qr rd ra;` (không còn `aa`) với TTL giảm dần (`44`, `43`, ...).
 
 ## 3. Nhiệm vụ
 
@@ -76,5 +81,5 @@ Bạn sẽ thấy TTL lần đầu là `45`, lần sau giảm xuống `44` (ho�
 ## Nguồn
 
 - `dnsmasq(8)` man page (các tùy chọn `auth-zone`, `auth-server`, `auth-ttl`, `server`, `cache-size`): https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html
-- `dig(1)` man page (cờ `+norec`, `qr`, `aa`, `rd`, `ra`): https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility
+- `dig(1)` man page (Debian bookworm, BIND 9.18): https://manpages.debian.org/bookworm/bind9-dnsutils/dig.1.en.html
 - RFC 1034 — Domain Names - Concepts and Facilities (Authoritative vs. Caching Resolver): https://datatracker.ietf.org/doc/html/rfc1034

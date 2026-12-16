@@ -33,8 +33,8 @@ cat /srv/lab/resolver/dnsmasq.conf
 Tìm và khắc phục nguyên nhân trên **`resolver`** sao cho:
 
 1. `client` phân giải `web.svc.internal` qua `10.50.3.3` nhận được đúng địa chỉ mới `10.50.13.22`.
-2. `resolver` tôn trọng đúng TTL `30` giây từ máy chủ authoritative (không ghi đè TTL quá dài).
-3. Cơ chế cache trên `resolver` vẫn được giữ bật (`cache-size > 0`, không đặt `cache-size=0`).
+2. `client` nhận được IP mới chậm nhất là sau khoảng thời gian TTL mà `auth` công bố.
+3. Cơ chế cache trên `resolver` vẫn được giữ bật (không đặt `cache-size=0`).
 
 *(Lưu ý: không sửa cấu hình trên `auth`.)*
 
@@ -53,5 +53,5 @@ Kết quả mong đợi: bản ghi trả về là `10.50.13.22` với TTL lần 
 ## Nguồn
 
 - `dnsmasq(8)` man page (các tùy chọn `cache-size`, `min-cache-ttl` và xử lý tín hiệu `SIGHUP`): https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html
-- `dig(1)` man page: https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility
+- `dig(1)` man page (Debian bookworm, BIND 9.18): https://manpages.debian.org/bookworm/bind9-dnsutils/dig.1.en.html
 - RFC 2181 — Clarifications to the DNS Specification (mục TTL và caching): https://datatracker.ietf.org/doc/html/rfc2181
