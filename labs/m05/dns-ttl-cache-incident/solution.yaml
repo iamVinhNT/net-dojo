@@ -1,0 +1,21 @@
+steps:
+  - node: resolver
+    file: dnsmasq.conf
+    content: |
+      port=53
+      listen-address=10.50.3.3
+      bind-interfaces
+      no-resolv
+      no-hosts
+      user=root
+      pid-file=/srv/lab/resolver/dnsmasq.pid
+      log-queries
+      log-facility=/srv/lab/resolver/dns.log
+      server=/svc.internal/10.50.13.2
+      cache-size=150
+  - node: resolver
+    argv:
+      - /bin/bash
+      - -c
+      - "pid=$(cat /srv/lab/resolver/dnsmasq.pid); kill \"$pid\"; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.05; done; /usr/sbin/dnsmasq -C /srv/lab/resolver/dnsmasq.conf"
+explanation: "Resolver bị cấu hình min-cache-ttl=3600 nên đã ép thời gian lưu đệm lên 3600 giây thay vì tôn trọng auth-ttl=30 của máy chủ authoritative, khiến bản ghi cũ 10.50.13.21 bị giữ lại suốt một giờ. Xoá dòng min-cache-ttl=3600 trong /srv/lab/resolver/dnsmasq.conf rồi khởi động lại dnsmasq (chú ý SIGHUP chỉ xả cache mà không nạp lại file cấu hình) giúp client nhận ngay IP mới 10.50.13.22 và giữ nguyên cache theo đúng TTL 30 giây."

@@ -1,0 +1,6 @@
+steps:
+  - node: client
+    file: resolv.conf
+    content: |
+      nameserver 10.50.1.2
+explanation: "Cấu hình /srv/lab/client/resolv.conf (được gắn vào /etc/resolv.conf của client) trỏ tới nameserver 10.50.1.2 giúp mọi truy vấn DNS mặc định gửi tới máy chủ DNS của lab để phân giải các bản ghi A, AAAA, CNAME, MX và PTR."

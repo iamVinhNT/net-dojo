@@ -1,0 +1,119 @@
+id: resolv-dig
+title: "Cấu hình resolv.conf và truy vấn bản ghi DNS bằng dig"
+module: 5
+competencies:
+  - net.5.resolv-dig
+kind: guided
+level: 2
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Hiểu cấu trúc tệp /etc/resolv.conf, giới hạn nameserver và cơ chế gắn resolv.conf riêng cho từng node"
+  - "Dùng dig để truy vấn các bản ghi A, AAAA, CNAME, MX, TXT, NS và PTR (tra cứu ngược)"
+  - "Đọc phần HEADER (flags, status), ANSWER SECTION và TTL trong kết quả của dig"
+topology:
+  nodes:
+    - client
+    - ns
+  links:
+    - a: "client:eth0"
+      b: "ns:eth0"
+  addresses:
+    "client:eth0":
+      - "10.50.1.10/24"
+    "ns:eth0":
+      - "10.50.1.2/24"
+setup:
+  steps:
+    - node: ns
+      file: dnsmasq.conf
+      content: |
+        port=53
+        listen-address=10.50.1.2
+        bind-interfaces
+        no-resolv
+        no-hosts
+        user=root
+        pid-file=/srv/lab/ns/dnsmasq.pid
+        log-facility=/srv/lab/ns/dns.log
+        auth-server=ns1.lab.test,10.50.1.2
+        auth-zone=lab.test,10.50.1.0/24,2001:db8:50::/64
+        auth-ttl=60
+        host-record=ns1.lab.test,10.50.1.2
+        host-record=www.lab.test,10.50.1.20
+        host-record=v6.lab.test,2001:db8:50::20
+        host-record=mail.lab.test,10.50.1.25
+        cname=app.lab.test,www.lab.test
+        mx-host=lab.test,mail.lab.test,10
+        txt-record=lab.test,"v=spf1 -all"
+    - node: ns
+      argv:
+        - /usr/sbin/dnsmasq
+        - -C
+        - /srv/lab/ns/dnsmasq.conf
+    - node: client
+      file: resolv.conf
+      content: |
+        # Chưa cấu hình DNS của lab
+        nameserver 127.0.0.1
+checks:
+  - id: resolv-a-record
+    description: "Client phân giải được bản ghi A của www.lab.test qua /etc/resolv.conf"
+    failMessage: "Client chưa phân giải được www.lab.test (hãy kiểm tra nameserver trong /etc/resolv.conf)"
+    type: dns-answer
+    from: client
+    name: www.lab.test
+    rtype: A
+    expect:
+      - "10.50.1.20"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: resolv-aaaa-record
+    description: "Client phân giải được bản ghi AAAA của v6.lab.test qua /etc/resolv.conf"
+    failMessage: "Client chưa phân giải được bản ghi AAAA của v6.lab.test"
+    type: dns-answer
+    from: client
+    name: v6.lab.test
+    rtype: AAAA
+    expect:
+      - "2001:db8:50::20"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: resolv-cname-record
+    description: "Client phân giải được bản ghi CNAME của app.lab.test qua /etc/resolv.conf"
+    failMessage: "Client chưa phân giải được bản ghi CNAME của app.lab.test"
+    type: dns-answer
+    from: client
+    name: app.lab.test
+    rtype: CNAME
+    expect:
+      - "www.lab.test"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: resolv-mx-record
+    description: "Client phân giải được bản ghi MX của lab.test qua /etc/resolv.conf"
+    failMessage: "Client chưa phân giải được bản ghi MX của lab.test"
+    type: dns-answer
+    from: client
+    name: lab.test
+    rtype: MX
+    expect:
+      - "10 mail.lab.test"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: resolv-ptr-record
+    description: "Client tra cứu ngược được bản ghi PTR cho 10.50.1.20 qua /etc/resolv.conf"
+    failMessage: "Client chưa tra cứu ngược được bản ghi PTR (20.1.50.10.in-addr.arpa) qua /etc/resolv.conf"
+    type: dns-answer
+    from: client
+    name: "20.1.50.10.in-addr.arpa"
+    rtype: PTR
+    expect:
+      - "www.lab.test"
+    timeoutMs: 2000
+    retryMs: 2000
+hints:
+  - "Trên client, xem nội dung /etc/resolv.conf hiện tại để biết hệ thống đang gửi truy vấn DNS tới đâu."
+  - "Thư mục /etc là chỉ đọc nên không thể dùng sed -i trực tiếp trên /etc/resolv.conf; hãy sửa tệp /srv/lab/client/resolv.conf (hoặc ghi đè tại chỗ vào /etc/resolv.conf) với dòng nameserver."
+  - "Ghi 'nameserver 10.50.1.2' vào /srv/lab/client/resolv.conf (ví dụ: printf 'nameserver 10.50.1.2\\n' > /srv/lab/client/resolv.conf), sau đó kiểm tra bằng dig www.lab.test, dig lab.test MX và dig -x 10.50.1.20."

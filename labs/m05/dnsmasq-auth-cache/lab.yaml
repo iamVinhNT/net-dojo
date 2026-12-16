@@ -1,0 +1,112 @@
+id: dnsmasq-auth-cache
+title: "Cấu hình dnsmasq authoritative và resolver chuyển tiếp có cache"
+module: 5
+competencies:
+  - net.5.dnsmasq-authoritative
+kind: guided
+level: 3
+minutes: 20
+order: 2
+env: sandbox
+objectives:
+  - "Phân biệt vai trò máy chủ authoritative, resolver chuyển tiếp có cache và phân giải đệ quy"
+  - "Cấu hình dnsmasq làm máy chủ authoritative cho vùng corp.internal bằng auth-zone và auth-server"
+  - "Cấu hình dnsmasq làm resolver chuyển tiếp có cache (server= và cache-size=) và kiểm chứng TTL giảm dần"
+topology:
+  nodes:
+    - client
+    - cache
+    - auth
+  links:
+    - a: "client:eth0"
+      b: "cache:eth0"
+    - a: "cache:eth1"
+      b: "auth:eth0"
+  addresses:
+    "client:eth0":
+      - "10.50.2.10/24"
+    "cache:eth0":
+      - "10.50.2.3/24"
+    "cache:eth1":
+      - "10.50.12.3/24"
+    "auth:eth0":
+      - "10.50.12.2/24"
+setup:
+  steps:
+    - node: cache
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+    - node: client
+      file: resolv.conf
+      content: |
+        nameserver 10.50.2.3
+checks:
+  - id: auth-aa-flag
+    description: "Máy chủ auth trả lời với cờ authoritative (aa) cho api.corp.internal"
+    failMessage: "Máy chủ auth tại 10.50.12.2 chưa trả lời có cờ aa (authoritative) cho api.corp.internal"
+    type: exec-output
+    node: auth
+    argv:
+      - /usr/bin/dig
+      - +norec
+      - +noall
+      - +comments
+      - "@10.50.12.2"
+      - api.corp.internal
+    regex: "flags: qr aa;"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: cache-a-record
+    description: "Client phân giải được bản ghi A của api.corp.internal qua resolver cache (10.50.2.3)"
+    failMessage: "Client chưa nhận được bản ghi A 10.50.12.50 từ resolver 10.50.2.3"
+    type: dns-answer
+    from: client
+    server: "10.50.2.3"
+    name: api.corp.internal
+    rtype: A
+    expect:
+      - "10.50.12.50"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: cache-cname-record
+    description: "Client phân giải được bản ghi CNAME của portal.corp.internal qua resolver cache"
+    failMessage: "Client chưa nhận được bản ghi CNAME api.corp.internal cho portal.corp.internal"
+    type: dns-answer
+    from: client
+    server: "10.50.2.3"
+    name: portal.corp.internal
+    rtype: CNAME
+    expect:
+      - "api.corp.internal"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: cache-mx-record
+    description: "Client phân giải được bản ghi MX của corp.internal qua resolver cache"
+    failMessage: "Client chưa nhận được bản ghi MX 10 mail.corp.internal cho corp.internal"
+    type: dns-answer
+    from: client
+    server: "10.50.2.3"
+    name: corp.internal
+    rtype: MX
+    expect:
+      - "10 mail.corp.internal"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: cache-ttl-countdown
+    description: "Resolver cache lưu bộ nhớ đệm và trả về TTL đếm ngược nhỏ hơn 45 giây ở lần hỏi thứ hai"
+    failMessage: "TTL ở lần truy vấn thứ hai không nằm trong khoảng 1–44 từ bộ nhớ đệm (kiểm tra auth-ttl=45 trên auth và cache-size trên cache)"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "dig +time=1 +tries=1 +noall +answer @10.50.2.3 api.corp.internal >/dev/null; sleep 1; dig +time=1 +tries=1 +noall +comments +answer @10.50.2.3 api.corp.internal | awk '/^;; flags:/{ok=/^;; flags: qr rd ra;/} ok && /IN[ \\t]+A/'"
+    regex: "^api\\.corp\\.internal\\.\\s+(?:[1-9]|[1-3][0-9]|4[0-4])\\s+IN\\s+A\\s+10\\.50\\.12\\.50$"
+    timeoutMs: 5000
+    retryMs: 3000
+hints:
+  - "Dựng dịch vụ DNS trên hai node: auth đóng vai trò authoritative cho corp.internal, còn cache chuyển tiếp truy vấn sang auth và bật bộ nhớ đệm."
+  - "Nhớ thêm user=root, no-resolv, no-hosts, pid-file=/srv/lab/auth/dnsmasq.pid, listen-address=10.50.12.2 và bind-interfaces vào cấu hình dnsmasq để chạy đúng trong sandbox."
+  - "Trên node cache, tạo /srv/lab/cache/dnsmasq.conf với listen-address=10.50.2.3, server=/corp.internal/10.50.12.2, cache-size=200 (kèm user=root, no-resolv, no-hosts, bind-interfaces, pid-file) rồi chạy dnsmasq -C /srv/lab/cache/dnsmasq.conf."
