@@ -23,7 +23,7 @@ import {
 } from './guards.js';
 import { validateWithSchema } from './validation.js';
 import { initLabCatalog, isLabCacheInitialized } from '../labs/loader/index.js';
-import { getLabRuntime } from '../labs/runtime/index.js';
+import { setDefaultOnBeforeSandboxRecreate } from '../labs/runtime/service.js';
 import { attachTerminalUpgradeHandler, closeSandboxSessions, shutdownTerminal } from '../terminal/index.js';
 
 export interface ServerOptions {
@@ -415,7 +415,7 @@ export function buildServer(options?: ServerOptions): FastifyInstance {
     }
   }
 
-  getLabRuntime().setOnBeforeSandboxRecreate(() => closeSandboxSessions());
+  setDefaultOnBeforeSandboxRecreate(() => closeSandboxSessions());
   attachTerminalUpgradeHandler(server.server, { allowDevOrigins });
   server.addHook('onClose', async () => {
     await shutdownTerminal();

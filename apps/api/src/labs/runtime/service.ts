@@ -80,7 +80,8 @@ export class LabRuntime {
     };
     this.evaluate = options.evaluateChecks ?? evaluateChecks;
     this.createRunner = options.createNodeRunner ?? createDockerNodeRunner;
-    this.onBeforeSandboxRecreate = options.onBeforeSandboxRecreate ?? (() => {});
+    this.onBeforeSandboxRecreate =
+      options.onBeforeSandboxRecreate ?? (() => defaultOnBeforeSandboxRecreate());
   }
 
   setOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
@@ -215,6 +216,11 @@ export class LabRuntime {
 }
 
 let defaultRuntime: LabRuntime | undefined;
+let defaultOnBeforeSandboxRecreate: () => Promise<void> | void = () => {};
+
+export function setDefaultOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
+  defaultOnBeforeSandboxRecreate = fn;
+}
 
 export function getLabRuntime(): LabRuntime {
   if (!defaultRuntime) {

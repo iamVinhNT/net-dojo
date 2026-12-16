@@ -104,8 +104,11 @@ async function defaultKillTtyd(containerName: string, ip: string, port: number):
       { timeoutMs: 10_000 },
     );
   } catch (err) {
-    // Exit code 1 from pkill means no matching process; container gone is also harmless.
-    if (err instanceof ProcessError && (err.exitCode === 1 || /No such container/i.test(err.stderr))) {
+    // Exit code 1 from pkill means no matching process; container stopped/gone is also harmless.
+    if (
+      err instanceof ProcessError &&
+      (err.exitCode === 1 || /No such container|is not running/i.test(err.stderr))
+    ) {
       return;
     }
     throw err;
@@ -527,6 +530,7 @@ export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {
       }),
     ),
   );
+  reservedPorts.clear();
 }
 
 export async function shutdownTerminal(): Promise<void> {

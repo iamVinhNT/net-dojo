@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import type * as net from 'node:net';
 import { MAX_TERMINAL_SESSIONS } from '@net-dojo/shared';
 import { LabBusyError, LabRuntime, clearSandboxLock, withSandboxLock } from '../src/labs/runtime/index.js';
+import { ProcessError, resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
 import type { LoadedLab } from '../src/labs/loader/index.js';
 import { ProgressStore } from '../src/progress/index.js';
 import os from 'node:os';
@@ -79,6 +80,7 @@ describe('Terminal Session Manager', () => {
   });
 
   afterEach(() => {
+    resetDockerRunner();
     clearSandboxLock();
     _resetSessionManagerForTesting();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -347,6 +349,73 @@ describe('Terminal Session Manager', () => {
       expect(calls).toBe(1);
       await runtime.resetLab(lab.id);
       expect(calls).toBe(2);
+    });
+
+    it('clears reservedPorts on closeSandboxSessions and treats "is not running" as harmless', async () => {
+      const lab = makeFixtureLab();
+      const runtime = new LabRuntime({
+        getLabs: () => [lab],
+        progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+        sandbox: { containerName: 'net-dojo-sandbox', startSandbox: async () => {} },
+      });
+      await runtime.startLab(lab.id);
+
+      // 1. Force a port reservation via a non-harmless killTtyd error, then verify closeSandboxSessions clears it.
+      _setDockerOpsForTesting({
+        containerState: async () => 'running',
+        containerIp: async () => '172.18.0.5',
+        execDetached: async () => {},
+        killTtyd: async () => {
+          throw new Error('transient error');
+        },
+      });
+      _setSessionOptionsForTesting({ runtime, waitForTtyd: async () => true });
+
+      const s1 = await startSession('sandbox', 'client');
+      await stopSession(s1.id);
+      await closeSandboxSessions();
+
+      // Now 100 ports should be available again (s1.port was freed by closeSandboxSessions)
+      _setDockerOpsForTesting({
+        containerState: async () => 'running',
+        containerIp: async () => '172.18.0.5',
+        execDetached: async () => {},
+        killTtyd: async () => {},
+      });
+      const portsAfterClear: number[] = [];
+      for (let i = 0; i < 100; i++) {
+        const s = await startSession('sandbox', 'client');
+        portsAfterClear.push(s.port);
+        await stopSession(s.id);
+      }
+      expect(portsAfterClear).toContain(s1.port);
+
+      // 2. defaultKillTtyd treats "is not running" from docker exec as harmless (does not reserve port)
+      _setDockerOpsForTesting({
+        containerState: async () => 'running',
+        containerIp: async () => '172.18.0.5',
+        execDetached: async () => {},
+        // leave default killTtyd intact by not overriding it
+      });
+      setDockerRunner(async () => {
+        throw new ProcessError(
+          'docker exec failed',
+          125,
+          '',
+          'Error response from daemon: container net-dojo-sandbox is not running',
+        );
+      });
+
+      const s2 = await startSession('sandbox', 'client');
+      await stopSession(s2.id);
+
+      const portsAfterStopped: number[] = [];
+      for (let i = 0; i < 100; i++) {
+        const s = await startSession('sandbox', 'client');
+        portsAfterStopped.push(s.port);
+        await stopSession(s.id);
+      }
+      expect(portsAfterStopped).toContain(s2.port);
     });
   });
 });
