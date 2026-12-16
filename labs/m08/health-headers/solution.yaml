@@ -1,0 +1,30 @@
+steps:
+  - node: proxy
+    file: haproxy.cfg
+    content: |
+      global
+        pidfile /srv/lab/proxy/haproxy.pid
+        stats socket /srv/lab/proxy/admin.sock mode 660 level admin
+
+      defaults
+        mode http
+        timeout connect 5s
+        timeout client 30s
+        timeout server 30s
+
+      frontend http_in
+        bind 192.0.2.2:80
+        default_backend app
+
+      backend app
+        balance roundrobin
+        option forwardfor
+        option httpchk GET /health
+        server be1 10.80.2.11:8080 check inter 500ms fall 2 rise 2
+        server be2 10.80.2.12:8080 check inter 500ms fall 2 rise 2
+  - node: proxy
+    argv:
+      - /bin/bash
+      - -c
+      - "/usr/sbin/haproxy -D -f /srv/lab/proxy/haproxy.cfg -sf $(cat /srv/lab/proxy/haproxy.pid)"
+explanation: "Bổ sung option forwardfor để HAProxy ghi IP nguồn của client (192.0.2.10) vào header X-Forwarded-For, đồng thời bật option httpchk GET /health kèm từ khóa check cho cả hai server. Khi nạp lại HAProxy, be2 trả HTTP 503 ở /health nên chuyển sang DOWN, còn toàn bộ yêu cầu từ client được chuyển tới be1 kèm xff=[192.0.2.10]."

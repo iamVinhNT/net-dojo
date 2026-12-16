@@ -1,0 +1,47 @@
+steps:
+  - node: proxy
+    file: nginx.conf
+    content: |
+      pid /srv/lab/proxy/nginx.pid;
+      error_log /srv/lab/proxy/error.log;
+      events {}
+      http {
+        access_log off;
+        client_body_temp_path /srv/lab/proxy/tmp;
+        proxy_temp_path /srv/lab/proxy/tmp;
+        fastcgi_temp_path /srv/lab/proxy/tmp;
+        uwsgi_temp_path /srv/lab/proxy/tmp;
+        scgi_temp_path /srv/lab/proxy/tmp;
+
+        upstream api_fast {
+          server 10.80.3.10:8080;
+          keepalive 16;
+        }
+
+        upstream api_report {
+          server 10.80.3.10:8081;
+        }
+
+        server {
+          listen 80;
+
+          location / {
+            proxy_pass http://api_fast;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+          }
+
+          location /report {
+            proxy_pass http://api_report;
+            proxy_read_timeout 10s;
+          }
+        }
+      }
+  - node: proxy
+    argv:
+      - /usr/sbin/nginx
+      - -c
+      - /srv/lab/proxy/nginx.conf
+      - -s
+      - reload
+explanation: "Backend xử lý /report trên cổng 8081 mất khoảng 3 giây mới trả dữ liệu, trong khi khối location /report trên nginx proxy đặt proxy_read_timeout 1s nên nginx ngắt kết nối và trả 504 Gateway Timeout. Tăng proxy_read_timeout lên 10s và nạp lại cấu hình nginx giúp yêu cầu /report hoàn tất bình thường."
