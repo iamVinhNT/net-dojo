@@ -51,7 +51,6 @@ function withLab(mut: (l: ReturnType<typeof validLab>) => void) {
 describe('Lab schema', () => {
   it('parses a valid lab and fills defaults', () => {
     const lab = Lab.parse(validLab());
-    expect(lab.learner.sysAdmin).toBe(false);
     expect(lab.checks[0]).toMatchObject({ timeoutMs: 3000, retryMs: 10000, weight: 1 });
     expect(CHECK_TYPES).toHaveLength(5);
   });
@@ -69,7 +68,6 @@ describe('Lab schema', () => {
     ['a check on an unknown node', (l: any) => (l.checks[4].node = 'ghost'), 'checks.4'],
     ['duplicate check ids', (l: any) => (l.checks[1].id = 'c1'), 'checks'],
     ['two hints', (l: any) => l.hints.pop(), 'hints'],
-    ['sysAdmin outside module 2', (l: any) => (l.learner = { sysAdmin: true }), 'learner.sysAdmin'],
     ['a competency of another module', (l: any) => (l.competencies = ['net.2.veth']), 'competencies.0'],
     ['icmp with a port', (l: any) => Object.assign(l.checks[0], { proto: 'icmp' }), 'checks.0.port'],
     ['an http url with credentials', (l: any) => (l.checks[3].url = 'http://u:p@web.lab.test/'), 'checks.3.url'],
@@ -91,6 +89,18 @@ describe('Lab schema', () => {
     const found = issues(withLab(mut as (l: ReturnType<typeof validLab>) => void));
     expect(found.length, 'expected an issue').toBeGreaterThan(0);
     expect(found.some((f) => f.startsWith(path)), found.join('\n')).toBe(true);
+  });
+
+  it.each([
+    { module: 1, learner: { sysAdmin: true } },
+    { module: 2, competencies: ['net.2.veth'], learner: { sysAdmin: true } },
+    { module: 2, competencies: ['net.2.veth'], learner: { sysAdmin: false } },
+  ])('rejects the removed learner field with a clear error', (overrides) => {
+    const r = Lab.safeParse({ ...validLab(), ...overrides });
+    expect(r.success).toBe(false);
+    if (!r.success) {
+      expect(r.error.issues.some((i) => i.message.includes('learner'))).toBe(true);
+    }
   });
 });
 

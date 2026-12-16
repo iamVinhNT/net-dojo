@@ -37,7 +37,6 @@ function mockHealthyApi() {
           passed: false,
           objectives: ['Debug'],
           lesson: 'Lesson text',
-          sysAdmin: false,
           nodes: ['client'],
           checks: [{ id: 'c1', description: 'Check 1', weight: 1 }],
           attempt: { started: false, hintLevel: 0, solutionShown: false, passed: false },

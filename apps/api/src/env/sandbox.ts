@@ -154,13 +154,7 @@ export async function execInContainer(
   return executeDocker(dockerArgs, options);
 }
 
-export interface ExecInNodeOptions extends RunOptions {
-  sysAdmin?: boolean;
-}
-
-export interface RunStepsOptions {
-  sysAdmin?: boolean;
-}
+export type ExecInNodeOptions = RunOptions;
 
 export async function execInNode(
   containerName: string,
@@ -169,10 +163,7 @@ export async function execInNode(
   options?: ExecInNodeOptions,
 ): Promise<RunResult> {
   NodeName.parse(node);
-  const shellArgs = options?.sysAdmin
-    ? [NODE_SHELL_BIN, '--sysadmin', node, ...argv]
-    : [NODE_SHELL_BIN, node, ...argv];
-  return execInContainer(containerName, shellArgs, options);
+  return execInContainer(containerName, [NODE_SHELL_BIN, node, ...argv], options);
 }
 
 function validateSandboxLab(lab: Lab): Topology {
@@ -304,27 +295,25 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
     }),
   );
 
-  await runSteps(containerName, lab.setup.steps, { sysAdmin: lab.learner.sysAdmin });
+  await runSteps(containerName, lab.setup.steps);
 }
 
-/** Runs setup or solution steps sequentially through node-shell (capabilities dropped unless sysAdmin). */
+/** Runs setup or solution steps sequentially through node-shell. */
 export async function runSteps(
   containerName: string,
   steps: readonly Step[],
-  options?: RunStepsOptions,
 ): Promise<void> {
   assertOwnedName(containerName);
-  const sysAdmin = options?.sysAdmin;
   for (const step of steps) {
     if ('file' in step) {
       await execInNode(
         containerName,
         step.node,
         [TEE_BIN, `/srv/lab/${step.node}/${step.file}`],
-        { input: step.content, timeoutMs: 15_000, sysAdmin },
+        { input: step.content, timeoutMs: 15_000 },
       );
     } else {
-      await execInNode(containerName, step.node, step.argv, { timeoutMs: 30_000, sysAdmin });
+      await execInNode(containerName, step.node, step.argv, { timeoutMs: 30_000 });
     }
   }
 }

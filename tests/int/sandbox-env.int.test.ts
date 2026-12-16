@@ -29,7 +29,6 @@ function makeLab(id: string, topology: Lab['topology'], setup: Lab['setup'] = { 
     level: 1,
     minutes: 5,
     env: 'sandbox',
-    learner: { sysAdmin: false },
     objectives: ['Verify topology'],
     topology,
     setup,

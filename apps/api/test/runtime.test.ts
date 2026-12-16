@@ -29,7 +29,6 @@ function makeLab(overrides: Partial<LoadedLab> = {}): LoadedLab {
     level: 1,
     minutes: 10,
     env: 'sandbox',
-    learner: { sysAdmin: false },
     objectives: ['Fix forwarding'],
     topology: {
       nodes: ['client', 'router'],
@@ -292,11 +291,11 @@ describe('LabRuntime', () => {
     expect(resetRes.attempt.lastResult).toBeUndefined();
   });
 
-  it('passes sysAdmin flag to createNodeRunner only when lab.learner.sysAdmin is true', async () => {
+  it('calls createNodeRunner without sysAdmin options', async () => {
     const createRunnerSpy = vi.fn(() => async () => ({ code: 0, stdout: '', stderr: '' }));
     labs = [
-      makeLab({ id: 'normal-lab', learner: { sysAdmin: false } }),
-      makeLab({ id: 'sysadmin-lab', module: 2, learner: { sysAdmin: true } }),
+      makeLab({ id: 'normal-lab' }),
+      makeLab({ id: 'mod2-lab', module: 2 }),
     ];
     const rt = new LabRuntime({
       getLabs: () => labs,
@@ -309,10 +308,10 @@ describe('LabRuntime', () => {
 
     await rt.startLab('normal-lab');
     await rt.checkLab('normal-lab');
-    expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox', { sysAdmin: false });
+    expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox');
 
-    await rt.startLab('sysadmin-lab');
-    await rt.checkLab('sysadmin-lab');
-    expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox', { sysAdmin: true });
+    await rt.startLab('mod2-lab');
+    await rt.checkLab('mod2-lab');
+    expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox');
   });
 });

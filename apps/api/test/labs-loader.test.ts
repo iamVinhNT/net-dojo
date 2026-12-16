@@ -46,7 +46,7 @@ describe('labs loader & validator', () => {
     const netns = res.labs.find((l) => l.id === 'fixture-netns');
     expect(gateway?.lesson).toContain('gateway');
     expect(gateway?.solution.steps).toHaveLength(1);
-    expect(netns?.learner.sysAdmin).toBe(true);
+    expect(netns?.topology?.nodes).toEqual(['host', 'red']);
   });
 
   it('treats a missing or empty labs directory as valid (0 labs)', () => {
@@ -218,6 +218,16 @@ describe('labs loader & validator', () => {
 
     const resEmpty = validateLabs(rootEmpty);
     expect(resEmpty.problems.some((p) => p.file.endsWith('lesson.md'))).toBe(true);
+  });
+
+  it('rejects a lab file that still declares learner.sysAdmin', () => {
+    const root = makeTempLabsTree();
+    const labDir = copyFixtureLab(root);
+    const orig = fs.readFileSync(path.join(labDir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(path.join(labDir, 'lab.yaml'), `${orig}\nlearner:\n  sysAdmin: true\n`);
+
+    const res = validateLabs(root);
+    expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.message.includes('learner'))).toBe(true);
   });
 
   it('uses repo-relative paths for files inside the repository', () => {

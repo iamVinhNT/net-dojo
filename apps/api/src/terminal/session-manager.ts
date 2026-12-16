@@ -159,7 +159,6 @@ export function buildTtydExecArgs(opts: {
   port: number;
   credential: string;
   node: string;
-  sysAdmin: boolean;
 }): string[] {
   NodeName.parse(opts.node);
   if (!net.isIPv4(opts.ip)) {
@@ -178,7 +177,6 @@ export function buildTtydExecArgs(opts: {
     opts.credential,
     '-W',
     NODE_SHELL_BIN,
-    ...(opts.sysAdmin ? ['--sysadmin'] : []),
     opts.node,
   ];
 }
@@ -371,7 +369,6 @@ export async function startSession(
       port,
       credential,
       node,
-      sysAdmin: activeLab.learner.sysAdmin,
     });
 
     await activeDockerOps.execDetached(containerName, argv);

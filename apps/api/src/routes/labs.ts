@@ -99,7 +99,6 @@ export const getLabDetailRoute: RouteDefinition<LabIdParams, unknown, unknown, u
       ...toLabSummary(lab),
       objectives: lab.objectives,
       lesson: lab.lesson,
-      sysAdmin: lab.learner.sysAdmin,
       nodes: lab.topology?.nodes ?? [],
       checks: lab.checks.map((c) => ({
         id: c.id,

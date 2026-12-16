@@ -95,51 +95,19 @@ describe.skipIf(skipDocker).each([
       expect(capEff & (1n << 21n)).toBe(0n);
     });
 
-    it('keeps CAP_SYS_ADMIN only with --sysadmin (learner.sysAdmin labs)', async () => {
-      const plain = await box.shell('n1', 'ip netns add mine');
-      expect(plain.code).not.toBe(0);
-      const sys = await box.shell('n1', 'ip netns add mine && ip netns del mine', ['--sysadmin']);
-      expect(sys.code, sys.stderr).toBe(0);
-    });
-  });
+    it('drops CAP_SYS_ADMIN (bit 21) from CapBnd in node-shell and allows veth creation into an existing netns', async () => {
+      const status = await box.shell('n1', 'grep CapBnd /proc/self/status');
+      expect(status.code, status.stderr).toBe(0);
+      const capBnd = BigInt(`0x${status.stdout.trim().split(/\s+/)[1]}`);
+      expect(capBnd & (1n << 21n)).toBe(0n);
 
-  describe('sysadmin namespace persistence and mount isolation', () => {
-    it('persists a namespace created in one --sysadmin shell to subsequent node-shell calls', async () => {
-      const create = await box.shell(
-        'n1',
-        'ip netns add red && ip link add veth-a type veth peer name veth-b && ip link set veth-b netns red',
-        ['--sysadmin'],
-      );
-      expect(create.code, create.stderr).toBe(0);
+      const sysFlag = await box.exec(['/usr/local/bin/node-shell', '--sysadmin', 'n1', 'true']);
+      expect(sysFlag.code).not.toBe(0);
 
-      // Visible from a second --sysadmin shell after the first exited (and veth inside survived).
-      const inspectSys = await box.shell('n1', 'ip netns list | grep -Eq "^red([[:space:]]|$)" && ip -n red link show veth-b', ['--sysadmin']);
-      expect(inspectSys.code, inspectSys.stderr).toBe(0);
-      expect(inspectSys.stdout).toContain('veth-b');
-
-      // Also visible in /run/netns from the container and non-sysadmin list, without allowing entry.
-      const listPlain = await box.shell('n1', 'ip netns list');
-      expect(listPlain.code, listPlain.stderr).toBe(0);
-      expect(listPlain.stdout).toContain('red');
-      const enterPlain = await box.shell('n1', 'ip -n red link show');
-      expect(enterPlain.code).not.toBe(0);
-
-      const del = await box.shell('n1', 'ip netns del red', ['--sysadmin']);
-      expect(del.code, del.stderr).toBe(0);
-    });
-
-    it('does not propagate mounts made outside /run/netns in a --sysadmin shell', async () => {
-      const mntRes = await box.shell(
-        'n1',
-        'mount -t tmpfs none /mnt && touch /mnt/leaked && mkdir -p /srv/lab/n1/sub && mount -t tmpfs none /srv/lab/n1/sub && touch /srv/lab/n1/sub/leaked',
-        ['--sysadmin'],
-      );
-      expect(mntRes.code, mntRes.stderr).toBe(0);
-
-      const otherShell = await box.shell('n1', 'test ! -e /mnt/leaked && test ! -e /srv/lab/n1/sub/leaked');
-      expect(otherShell.code, 'mount outside /run/netns propagated to another node-shell').toBe(0);
-      const containerRoot = await box.exec(['/bin/sh', '-c', 'test ! -e /mnt/leaked && test ! -e /srv/lab/n1/sub/leaked']);
-      expect(containerRoot.code, 'mount outside /run/netns propagated to container root').toBe(0);
+      const veth = await box.shell('n1', 'ip link add veth-a type veth peer name veth-b && ip link set veth-b netns n2');
+      expect(veth.code, veth.stderr).toBe(0);
+      const clean = await box.shell('n1', 'ip link del veth-a');
+      expect(clean.code, clean.stderr).toBe(0);
     });
   });
 
@@ -147,8 +115,10 @@ describe.skipIf(skipDocker).each([
     it.each([
       ['write a host-global sysctl', 'echo 60 > /proc/sys/vm/swappiness'],
       ['mount a tmpfs', 'mount -t tmpfs none /mnt'],
+      ['mount proc onto a tmpdir', 'd=$(mktemp -d) && mount -t proc proc "$d"'],
       ['create a namespace', 'ip netns add x'],
       ['enter another node (/run/netns/<B>)', 'nsenter --net=/run/netns/n2 true'],
+      ['enter PID 1 network namespace', 'nsenter --net=/proc/1/ns/net true'],
       ['unshare -Urm, then write a host sysctl', 'unshare -Urm sh -c "echo 60 > /proc/sys/vm/swappiness"'],
       ['unshare -Urm, then remount /proc/sys rw', 'unshare -Urm sh -c "mount -o remount,rw /proc/sys"'],
       ['unshare -Urmpf, mount proc, write a host sysctl', 'unshare -Urmpf sh -c "mount -t proc proc /proc && echo 60 > /proc/sys/vm/swappiness"'],
