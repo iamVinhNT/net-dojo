@@ -1,36 +1,158 @@
-# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
 id: i1-case
-title: "Sự cố 1"
+title: "Sự cố không truy cập được dịch vụ web qua cổng ngoài"
 module: 3
 competencies:
-  - net.3.nat-conntrack-debug
+  - net.3.dnat-port-forward
 kind: incident
-level: 2
+level: 3
 minutes: 7
 env: sandbox
 objectives:
-  - "i1-a ping được i1-b ở 10.10.1.2"
+  - "Kiểm tra luồng kết nối từ i1-client qua i1-gw tới i1-app bằng curl, ss và conntrack"
+  - "Đối chiếu cấu hình dịch vụ trên i1-app với quy tắc xử lý lưu lượng trên i1-gw"
+  - "Khôi phục truy cập HTTP tới http://198.51.100.1/ mà vẫn giữ nguyên chính sách lọc hiện có"
 topology:
   nodes:
-    - i1-a
-    - i1-b
+    - i1-client
+    - i1-gw
+    - i1-app
   links:
-    - a: "i1-a:eth0"
-      b: "i1-b:eth0"
+    - a: "i1-client:eth0"
+      b: "i1-gw:eth0"
+    - a: "i1-gw:eth1"
+      b: "i1-app:eth0"
   addresses:
-    "i1-a:eth0":
+    "i1-client:eth0":
+      - "198.51.100.2/27"
+    "i1-gw:eth0":
+      - "198.51.100.1/27"
+    "i1-gw:eth1":
       - "10.10.1.1/24"
+    "i1-app:eth0":
+      - "10.10.1.10/24"
+  routes:
+    i1-client:
+      - to: default
+        via: "198.51.100.1"
+        dev: eth0
+    i1-app:
+      - to: default
+        via: "10.10.1.1"
+        dev: eth0
+setup:
+  steps:
+    - node: i1-gw
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: i1-gw
+      file: nftables.conf
+      content: |
+        table ip nat {
+          chain prerouting {
+            type nat hook prerouting priority dstnat; policy accept;
+            iifname "eth0" tcp dport 80 dnat to 10.10.1.10:80
+          }
+        }
+        table inet filter {
+          chain forward {
+            type filter hook forward priority filter; policy drop;
+            ct state invalid drop
+            ct state established,related accept
+            iifname "eth0" oifname "eth1" tcp dport 8080 accept
+          }
+        }
+    - node: i1-gw
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/i1-gw/nftables.conf
+    - node: i1-app
+      file: nginx.conf
+      content: |
+        pid /srv/lab/i1-app/nginx.pid;
+        error_log /srv/lab/i1-app/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/i1-app/tmp;
+          proxy_temp_path /srv/lab/i1-app/tmp;
+          fastcgi_temp_path /srv/lab/i1-app/tmp;
+          uwsgi_temp_path /srv/lab/i1-app/tmp;
+          scgi_temp_path /srv/lab/i1-app/tmp;
+          server {
+            listen 8080;
+            location / { return 200 "i1-app-ok\n"; }
+          }
+        }
+    - node: i1-app
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/i1-app/tmp
+    - node: i1-app
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/i1-app/nginx.conf
 checks:
-  - id: icmp-a-b
-    description: "i1-a ping được 10.10.1.2"
-    type: reachable
-    from: i1-a
-    to: "10.10.1.2"
-    proto: icmp
-    expect: reachable
-    timeoutMs: 1000
-    retryMs: 0
+  - id: app-8080-listen
+    description: "Dịch vụ web trên i1-app vẫn lắng nghe ở cổng 8080"
+    failMessage: "Không thấy socket TCP lắng nghe ở cổng 8080 trên i1-app"
+    atStart: pass
+    type: exec-output
+    node: i1-app
+    argv:
+      - /usr/bin/ss
+      - -tln
+      - sport
+      - "= :8080"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.10\\.1\\.10|\\[::\\]):8080\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: http-client-ok
+    description: "i1-client gọi HTTP tới http://198.51.100.1/ nhận mã 200 và i1-app-ok"
+    failMessage: "i1-client chưa nhận được mã 200 với nội dung i1-app-ok từ http://198.51.100.1/"
+    type: http
+    from: i1-client
+    url: "http://198.51.100.1/"
+    status: 200
+    bodyContains: "i1-app-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: conntrack-dnat-8080
+    description: "Bảng conntrack trên i1-gw ghi nhận phiên TCP cổng 80 được chuyển tiếp tới 10.10.1.10:8080"
+    failMessage: "Chưa thấy bản ghi conntrack chuyển tiếp lưu lượng cổng 80 tới 10.10.1.10:8080 trên i1-gw"
+    type: exec-output
+    node: i1-gw
+    argv:
+      - /usr/sbin/conntrack
+      - -L
+      - -p
+      - tcp
+      - --dport
+      - "80"
+    regex: "src=198\\.51\\.100\\.2\\s+dst=198\\.51\\.100\\.1\\s+sport=\\d+\\s+dport=80\\s+(?:packets=\\d+\\s+bytes=\\d+\\s+)?src=10\\.10\\.1\\.10\\s+dst=198\\.51\\.100\\.2\\s+sport=8080\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: filter-forward-preserved
+    description: "Chính sách tường lửa forward trên i1-gw vẫn giữ policy drop và luật ct state established,related accept"
+    failMessage: "Chuỗi inet filter forward trên i1-gw không còn policy drop hoặc thiếu luật ct state established,related accept"
+    atStart: pass
+    type: exec-output
+    node: i1-gw
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - filter
+      - forward
+    regex: "type filter hook forward priority filter; policy drop;[^}]*ct state established,related accept"
+    timeoutMs: 2000
+    retryMs: 1000
 hints:
-  - "Xem địa chỉ của i1-b bằng ip -br addr."
-  - "i1-b chưa có địa chỉ trong 10.10.1.0/24."
-  - "Gán 10.10.1.2/24 cho eth0 của i1-b."
+  - "Thử curl -v http://198.51.100.1/ từ i1-client để xem kết nối bị từ chối hay timeout, rồi kiểm tra cổng lắng nghe trên i1-app bằng ss -tln."
+  - "Trên i1-gw, chạy nft list ruleset và conntrack -L -p tcp --dport 80 để đối chiếu cổng đích sau khi dịch địa chỉ với cổng nginx đang nghe trên i1-app."
+  - "Sửa rule trong table ip nat chain prerouting trên i1-gw từ dnat to 10.10.1.10:80 thành dnat to 10.10.1.10:8080 (flush chain prerouting rồi thêm lại rule đúng)."
