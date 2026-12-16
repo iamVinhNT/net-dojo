@@ -1,17 +1,6 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { chromium, defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
-function resolveCachedChromium(): string | undefined {
-  if (fs.existsSync(chromium.executablePath())) return undefined;
-  const cacheDir = path.join(os.homedir(), '.cache', 'ms-playwright');
-  const candidate = path.join(cacheDir, 'chromium_headless_shell-1255', 'chrome-headless-shell-linux64', 'chrome-headless-shell');
-  return fs.existsSync(candidate) ? candidate : undefined;
-}
-
-const cachedExecutable = resolveCachedChromium();
-
+// Browser: `npx playwright install chromium-headless-shell` (the revision this @playwright/test version pins).
 export default defineConfig({
   testDir: './',
   timeout: 30_000,
@@ -31,7 +20,6 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        ...(cachedExecutable ? { launchOptions: { executablePath: cachedExecutable } } : {}),
       },
     },
   ],

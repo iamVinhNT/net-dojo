@@ -13,11 +13,12 @@ Status: design, PRD and architecture v4 approved; phase 3 skeleton (copied from 
 - Install: `npm ci` (Node.js 24). It also sets `core.hooksPath` to `.githooks`, whose pre-commit hook runs gitleaks on staged changes; gitleaks must be installed.
 - Run: `npm run dev` (API 127.0.0.1:4100, web 127.0.0.1:5273). Build: `npm run build`.
 - Tests: `npm test` (unit, all workspaces), `npx vitest related --run <files>` (unit tests of some files), `npm run test:int` (after `npm run build`; runs the built API).
+- e2e: `npm run test:e2e` (Playwright, fake API, no Docker; builds shared and web first). Browser once per machine: `npx playwright install chromium-headless-shell`.
 - Typecheck and lint: `npm run typecheck`, `npm run lint`.
 - Verify by tier, exactly in this form (other forms do not count as receipts): `~/.agents/bin/verify-receipt run <tier> -- bash scripts/verify.sh <tier>`.
   - `fast`: context check, spec lint, typecheck, lint. Run after edits.
   - `changed`: fast plus unit tests related to files changed since the merge base with `main` (all unit tests when a config file changed).
-  - `full`: fast plus all unit tests, build and integration tests. Required before reporting a unit of work done.
+  - `full`: fast plus all unit tests, build, integration tests and e2e. Required before reporting a unit of work done.
 
 ## Invariants
 

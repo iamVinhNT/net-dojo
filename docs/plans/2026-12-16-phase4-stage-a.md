@@ -135,7 +135,10 @@ Verify: - [ ] `npm run test:int -- terminal` - [ ] review `sandbox-isolation-rev
 Depends on: 4
 Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/terminal.ts`, `tests/int/terminal.int.test.ts`    Off limits: `packages/shared`, `apps/web`
 Shared interface/resource: `terminal-api.ts` (Task 2)
-Status: todo
+Review: vòng 1 (commit `a497e65`) correctness PASS, `sandbox-isolation-reviewer` PASS (58/58 probe `sandbox-image` + `terminal`; prompt sửa bằng `--rcfile` trong rootfs chỉ đọc, đọc ít file hơn trước), security BLOCK: yêu cầu upgrade WebSocket giả rồi reset socket làm sập tiến trình API (`ECONNRESET` không có listener, không cần token; lỗi có sẵn trong Kube Dojo `ce7085b`). Đã giao worker sửa kèm (`ctx_36ff6a01caee`): giữ port khi kill ttyd lỗi, kill ttyd khi container còn sống, kiểm `session.closed` sau tra IP, test `killTtyd` và hook, bỏ vòng import runtime↔terminal, chờ đủ hex `CapEff`, PATH cố định trong `bashrc`, ghim `Sec-WebSocket-Version: 13`.
+Vòng 2 (commit `9019139`): security PASS (probe cũ và 6 kiểu upgrade giả, reset sau 0/1/5 ms: API sống, `/api/health` 200; test hồi quy fail trên `a497e65`), `sandbox-isolation-reviewer` PASS (58/58 probe; kill ttyd chỉ khớp đúng IP và port của phiên, chạy trong `net-dojo-sandbox`). Follow-up giao worker: port bị giữ khi container đã dừng không bao giờ được trả lại. Để sau: socket bị từ chối dùng `end()` thay `destroy()`.
+Follow-up port xong ở `b424d7a` (lead đọc diff; worker báo test mới fail trước khi sửa, 40 test qua). Để sau: `closeSandboxSessions` xóa `reservedPorts` ngay sau khi kill, nên nếu kill lỗi rồi xóa container cũng lỗi thì port của ttyd cũ có thể được cấp lại (phiên mới chỉ lỗi 502, không vào được ttyd cũ).
+Status: ACCEPT (merge `1368f78`, 2026-12-16)
 
 ### Task 9: API Topology
 Type: implement    Size: S
@@ -146,7 +149,9 @@ Verify: - [ ] `npm run test:int -- topology` - [ ] unit test registry
 Depends on: 4
 Write scope (sole owner): `apps/api/src/labs/topology/`, `apps/api/src/routes/topology.ts`    Off limits: `packages/shared`
 Shared interface/resource: none
-Status: todo
+Review: vòng 1 (commit `4f0a06a`) correctness PASS: test tích hợp thấy địa chỉ và route mới sau khi đổi trong node; node biến mất giữa chừng trả 409 `LAB_BUSY`, `ip` trả dữ liệu lạ thì 500 với thông báo cố định; không lấy khóa sandbox. Follow-up giao lại worker (`ctx_0392b2f90b78`): regex multicast IPv6 khớp nhầm `ff::/64`, thêm test từ chối node `sw-*`. Để sau: `IP_BIN` khai báo lặp với `env/sandbox.ts`.
+Follow-up xong ở `92b325e` (lead chạy lại `npx vitest run apps/api/test/topology`: 13/13).
+Status: ACCEPT (merge `cfa066c`, 2026-12-16)
 
 ### Task 10: Thiết kế giao diện (impeccable)
 Type: implement    Size: S
@@ -169,6 +174,8 @@ Verify: - [ ] `npx vitest run apps/web` - [ ] `npm run test:e2e` - [ ] review UI
 Depends on: 2, 10 (11b cần thêm 8, 9 cho phần thật; e2e dùng API giả nên làm song song được)
 Write scope (sole owner): `apps/web/`, `tests/e2e/`    Off limits: `apps/api`, `packages/shared`
 Shared interface/resource: hợp đồng API của Task 2
+Review 11a: vòng 1 (commit `9d27315`) correctness PASS, security PASS (`npm audit` 0, chữ ký đã kiểm, không thêm install script), UI PASS (critique 32/40, audit 17/20, `brand_check.py` sạch, tương phản AA ở 1280 và 375 px). Follow-up giao worker (`ctx_4ecc64f688d5`): bỏ `tw-animate-css`, ghim version như Kube Dojo, xóa component thừa, e2e chặn mọi `/api/**` chưa mock, e2e Cancel và trạng thái lỗi, `vite preview`, `document.title` theo trang, thứ tự nút dialog ở 375 px, chữ, nút 44 px. Người dùng chọn 2026-12-16: cài Chromium headless shell bản 1254 mà Playwright 1.65.0 ghim; lead bỏ đường dẫn ghi cứng bản 1255 khi merge. `DESIGN.md` nhắc `components/terminal/theme.ts` và test tương phản của nó: 11b tạo các file này.
+Follow-up 11a xong ở `733007d` (lead kiểm: `tw-animate-css`, `alert.tsx`, `separator.tsx` đã bỏ; `npx vitest run apps/web` 13/13; worker báo 24 e2e và `verify full` qua). Mục ghim version không làm dù worker báo đủ 14 mục; lead chấp nhận bản mới hơn cùng major (lucide-react 1.92.0, radix-ui 1.8.4, react-router-dom 7.18.7, tailwind-merge 3.7.3, zustand 5.1.0) vì audit và chữ ký sạch. 11a: ACCEPT (merge `76f160c`, 2026-12-16). 11b: todo.
 Status: todo
 
 ### Checkpoint: sau wave 3
