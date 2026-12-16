@@ -136,7 +136,17 @@ checks:
     status: 200
     bodyContains: "xff=[192.0.2.10]"
     timeoutMs: 2000
-    retryMs: 5000
+    retryMs: 1000
+  - id: xff-dynamic-from-proxy
+    description: "Header X-Forwarded-For thay đổi theo IP nguồn thực tế khi gọi từ node khác"
+    failMessage: "Khi gọi từ proxy (192.0.2.2), backend không nhận được xff=[192.0.2.2] (có thể X-Forwarded-For bị gán cứng)"
+    type: http
+    from: proxy
+    url: "http://192.0.2.2/"
+    status: 200
+    bodyContains: "xff=[192.0.2.2]"
+    timeoutMs: 2000
+    retryMs: 1000
   - id: health-check-routes-only-healthy
     description: "Mọi yêu cầu từ client chỉ được chuyển tới backend khỏe mạnh (be1)"
     failMessage: "Lưu lượng vẫn đang bị chia sang be2 dù /health của be2 trả về 503"
@@ -148,7 +158,7 @@ checks:
       - "for i in 1 2 3 4; do curl -sS --max-time 2 http://192.0.2.2/; done"
     regex: "^be1 [^\\n]*\\nbe1 [^\\n]*\\nbe1 [^\\n]*\\nbe1 [^\\n]*$"
     timeoutMs: 10000
-    retryMs: 10000
+    retryMs: 4000
   - id: haproxy-stat-health
     description: "Stats socket của HAProxy ghi nhận be1 ở trạng thái UP và be2 ở trạng thái DOWN"
     failMessage: "Trạng thái trong HAProxy stats chưa phải be1:UP và be2:DOWN"
@@ -160,7 +170,7 @@ checks:
       - "echo 'show stat' | /usr/bin/socat - UNIX-CONNECT:/srv/lab/proxy/admin.sock | /usr/bin/awk -F, '$2==\"be1\"||$2==\"be2\"{print $2\":\"$18}' | /usr/bin/sort"
     equals: "be1:UP\nbe2:DOWN"
     timeoutMs: 2000
-    retryMs: 10000
+    retryMs: 4000
 hints:
   - "Thử gọi trực tiếp /health trên hai backend từ proxy: curl -i http://10.80.2.11:8080/health trả 200, còn curl -i http://10.80.2.12:8080/health trả 503."
   - "Trong phần backend app của /srv/lab/proxy/haproxy.cfg, thêm option forwardfor để chèn X-Forwarded-For, thêm option httpchk GET /health và gắn từ khóa check vào cuối mỗi dòng server (ví dụ: check inter 1s fall 2 rise 2)."

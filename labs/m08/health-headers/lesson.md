@@ -74,5 +74,5 @@ Cả 4 lần đều trả về từ `be1` với `xff=[192.0.2.10]`.
 - HAProxy Configuration Manual — `option forwardfor`: https://docs.haproxy.org/2.6/configuration.html#4.2-option%20forwardfor
 - HAProxy Configuration Manual — `option httpchk` và `check`: https://docs.haproxy.org/2.6/configuration.html#4.2-option%20httpchk
 - HAProxy Runtime API — `show stat`: https://docs.haproxy.org/2.6/management.html#9.3-show%20stat
-- MDN Web Docs — `X-Forwarded-For`: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Forwarded-For
+- MDN Web Docs — `X-Forwarded-For`: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-For
 - RFC 7239 — Forwarded HTTP Extension: https://datatracker.ietf.org/doc/html/rfc7239

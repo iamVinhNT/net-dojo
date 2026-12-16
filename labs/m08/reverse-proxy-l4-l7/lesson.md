@@ -15,7 +15,7 @@ Reverse proxy mang lại ba lợi ích chính:
 Dựa theo mô hình phân tầng đã học, reverse proxy hoạt động ở hai mức phổ biến:
 
 - **Tầng 4 (L4 — Transport layer, `mode tcp` trong HAProxy)**:
-  Proxy chỉ nhìn thấy địa chỉ IP và cổng TCP. Khi client mở kết nối TCP tới proxy, proxy mở một kết nối TCP tương ứng tới một backend rồi chuyển tiếp nguyên vẹn dòng byte qua lại. Proxy **không giải mã hay đọc nội dung HTTP** (phương thức `GET`, đường dẫn `/api`, hay các header), nên cũng không thể thêm hay sửa header HTTP. Ưu điểm của L4 là độ trễ thấp, tốn ít CPU và dùng được cho mọi giao thức chạy trên TCP (cơ sở dữ liệu, SSH, TLS passthrough).
+  Proxy chỉ làm việc ở tầng IP và cổng TCP: nó vẫn **chấm dứt kết nối TCP của client** và mở một kết nối TCP mới tới backend (do đó backend vẫn thấy IP nguồn của proxy trừ khi bật chế độ transparent proxy), rồi chuyển tiếp nguyên vẹn dòng byte qua lại. Vì **không giải mã hay đọc nội dung HTTP** (phương thức `GET`, đường dẫn `/api`, hay các header), proxy L4 không thể thêm hay sửa header HTTP, và nếu client gửi request HTTP hỏng thì chính backend (nginx) sẽ trả trang lỗi `400 Bad Request`. Ưu điểm của L4 là độ trễ thấp, tốn ít CPU và dùng được cho mọi giao thức chạy trên TCP (cơ sở dữ liệu, SSH, TLS passthrough).
 - **Tầng 7 (L7 — Application layer, `mode http` trong HAProxy)**:
   Proxy chấm dứt kết nối TCP của client, phân tích trọn vẹn thông điệp HTTP (request line, header, body), sau đó mới quyết định chọn backend nào và mở (hoặc tái sử dụng) kết nối tới backend đó. Vì hiểu được HTTP, proxy L7 có thể định tuyến theo đường dẫn (`/api` sang nhóm máy chủ API), chèn hoặc sửa header (như `X-Proxy-Layer`, `X-Forwarded-For`), hoặc trả lỗi HTTP chuẩn (`502`, `503`, `504`) khi backend gặp sự cố.
 
@@ -28,14 +28,14 @@ Trong bài này ta dùng **HAProxy** — một phần mềm reverse proxy và lo
 
 ## 2. Cách quan sát
 
-1. Trên `client`, thử gọi trực tiếp một backend nội bộ (`10.80.1.11:8080`) và gọi tới `proxy` (`192.0.2.2:80`) với `-m 2` (giới hạn chờ tối đa 2 giây):
+1. Trên `client`, thử gọi trực tiếp một backend nội bộ (`10.80.1.11:8080`) và gọi tới `proxy` (`192.0.2.2:80`) với `-v` (in chi tiết quá trình kết nối) và `-m 2` (giới hạn chờ tối đa 2 giây):
 
 ```sh
-curl -m 2 http://10.80.1.11:8080/
-curl -m 2 http://192.0.2.2/
+curl -v -m 2 http://10.80.1.11:8080/
+curl -v -m 2 http://192.0.2.2/
 ```
 
-Lệnh đầu báo `Network is unreachable` vì `client` không có route tới mạng nội bộ `10.80.1.0/24`; lệnh thứ hai báo `Connection refused` vì trên `proxy` chưa có dịch vụ nào lắng nghe cổng 80.
+Mặc định không có `-v`, `curl` chỉ in `curl: (7) Failed to connect to ...: Couldn't connect to server` cho cả hai trường hợp. Khi thêm `-v`, lệnh đầu in `* Immediate connect fail for 10.80.1.11: Network is unreachable` vì `client` không có route tới mạng nội bộ `10.80.1.0/24`; lệnh thứ hai in `* connect to 192.0.2.2 port 80 failed: Connection refused` vì trên `proxy` chưa có dịch vụ nào lắng nghe cổng 80.
 
 2. Trên `proxy`, xác nhận proxy có thể gọi tới cả hai backend và xem khung cấu hình có sẵn:
 

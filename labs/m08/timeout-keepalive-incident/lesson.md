@@ -1,4 +1,4 @@
-# Sự cố 504 Gateway Timeout khi xử lý tác vụ chậm qua reverse proxy
+# Sự cố endpoint /report qua reverse proxy
 
 ## 1. Bối cảnh sự cố
 
@@ -6,8 +6,8 @@ Người dùng báo rằng các yêu cầu nhanh tới `http://192.0.2.2/fast` v
 
 ### Phân biệt 502 và 504 ở tầng reverse proxy
 
-- **`502 Bad Gateway`**: proxy không kết nối được tới backend (backend sập, cổng đóng bị `Connection refused`), hoặc backend đóng kết nối đột ngột / trả về phản hồi HTTP sai định dạng.
-- **`504 Gateway Timeout`**: proxy đã thiết lập được kết nối TCP tới backend, nhưng **backend trả lời quá chậm** so với ngưỡng thời gian chờ mà proxy cho phép.
+- **`502 Bad Gateway`**: proxy nhận được phản hồi không hợp lệ từ backend, hoặc không thể chuyển tiếp yêu cầu do kết nối bị từ chối/đóng đột ngột.
+- **`504 Gateway Timeout`** (RFC 9110 §15.6.5: proxy *"did not receive a timely response"* từ upstream): xảy ra khi proxy không nhận được phản hồi kịp thời, bao gồm cả hai trường hợp: **hết thời gian chờ thiết lập kết nối TCP** tới backend (`proxy_connect_timeout`) lẫn **đã kết nối được nhưng chờ đọc phản hồi từ backend quá lâu** (`proxy_read_timeout`).
 
 Trong `nginx`, có ba ngưỡng timeout chính khi giao tiếp với `upstream` (máy chủ phía sau):
 
@@ -19,13 +19,13 @@ Trong `nginx`, có ba ngưỡng timeout chính khi giao tiếp với `upstream` 
 
 Mở kết nối TCP mới (bắt tay 3 bước, và bắt tay TLS nếu có HTTPS) cho từng yêu cầu nhỏ sẽ làm tăng độ trễ và tiêu tốn cổng tạm thời (ephemeral port). HTTP/1.1 hỗ trợ **keep-alive** (tái sử dụng một kết nối TCP cho nhiều yêu cầu nối tiếp nhau).
 
-Trên `nginx` làm reverse proxy, kết nối giữ nguyên giữa client và proxy mặc định bật ở HTTP/1.1, nhưng kết nối từ proxy tới `upstream` mặc định dùng HTTP/1.0 với `Connection: close`. Để bật keep-alive tới `upstream`, cấu hình chuẩn gồm ba dòng:
+Trên **nginx 1.22.1** trong sandbox (cũng như các phiên bản tới 1.29.6), kết nối giữ nguyên giữa client và proxy mặc định bật ở HTTP/1.1, nhưng kết nối từ proxy tới `upstream` mặc định dùng HTTP/1.0 với `Connection: close`. Để bật keep-alive tới `upstream` trên các phiên bản này, cấu hình chuẩn gồm ba dòng:
 
 - `keepalive <số kết nối>;` trong khối `upstream` (giữ pool kết nối rỗi trên mỗi worker).
 - `proxy_http_version 1.1;` trong khối `location`.
 - `proxy_set_header Connection "";` để xóa header `Connection: close` mặc định.
 
-*(Lưu ý: với các tác vụ báo cáo chậm hoặc server tự đóng kết nối `Connection: close`, không ép dùng keep-alive cho đường dẫn đó mà cần đảm bảo ngưỡng timeout phù hợp.)*
+*(Ghi chú: từ **nginx 1.29.7** trở đi, `proxy_http_version 1.1` và `keepalive 32 local` đã trở thành cấu hình mặc định cho kết nối tới upstream.)*
 
 ### Vai trò của CDN (Content Delivery Network)
 
@@ -33,7 +33,7 @@ Trên `nginx` làm reverse proxy, kết nối giữ nguyên giữa client và pr
 
 - **Giảm độ trễ**: nội dung tĩnh (ảnh, CSS, JS, hoặc phản hồi có header `Cache-Control` cho phép cache) được phục vụ ngay từ edge gần client nhất mà không cần đi xuyên qua mạng về máy chủ gốc (**origin**).
 - **Giảm tải cho origin**: CDN hấp thụ phần lớn lưu lượng đọc lặp lại và có thể gộp/lọc bớt yêu cầu bất thường trước khi tới origin.
-- **Giữ kết nối ổn định**: CDN duy trì các kết nối `keep-alive` đường dài về origin, tuy nhiên nếu origin xử lý một API động quá lâu, chính edge của CDN cũng có ngưỡng **origin read timeout** và sẽ trả `504` cho người dùng nếu không tối ưu tác vụ hoặc cấu hình đúng.
+- **Giữ kết nối ổn định**: CDN duy trì các kết nối `keep-alive` đường dài về origin, tuy nhiên nếu origin xử lý một API động quá lâu, chính edge của CDN cũng có ngưỡng **origin read timeout** và sẽ trả `504` (hoặc mã lỗi riêng tùy nhà cung cấp, chẳng hạn `524` trên Cloudflare) cho người dùng.
 
 ## 2. Cách quan sát
 
@@ -76,5 +76,6 @@ Kết quả mong đợi: `/fast` trả `200 OK` với `fast-ok`, và `/report` t
 
 - nginx docs — `ngx_http_proxy_module` (`proxy_read_timeout`, `proxy_connect_timeout`, `proxy_http_version`): https://nginx.org/en/docs/http/ngx_http_proxy_module.html
 - nginx docs — `ngx_http_upstream_module` (`keepalive`): https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive
-- RFC 9110 — HTTP Semantics (`502 Bad Gateway`, `504 Gateway Timeout`, Persistent Connections): https://datatracker.ietf.org/doc/html/rfc9110#section-15.6.3
+- RFC 9110 — HTTP Semantics (`502 Bad Gateway`, `504 Gateway Timeout`): https://datatracker.ietf.org/doc/html/rfc9110#section-15.6.5
+- RFC 9112 — HTTP/1.1 (`Connection Management` / Persistent Connections): https://datatracker.ietf.org/doc/html/rfc9112#section-9
 - MDN Web Docs — Content Delivery Network (CDN): https://developer.mozilla.org/en-US/docs/Glossary/CDN

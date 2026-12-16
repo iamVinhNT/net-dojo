@@ -123,15 +123,15 @@ checks:
     retryMs: 3000
   - id: l7-round-robin
     description: "Cổng 80 (L7) cân bằng tải round-robin luân phiên giữa be1 và be2"
-    failMessage: "Hai lần gọi liên tiếp tới http://192.0.2.2/ chưa chia đều cho cả be1 và be2"
+    failMessage: "Bốn lần gọi liên tiếp tới http://192.0.2.2/ chưa luân phiên đều giữa be1 và be2"
     type: exec-output
     node: client
     argv:
       - /bin/bash
       - -c
-      - "r1=$(curl -sS --max-time 2 http://192.0.2.2/ | grep -o 'backend=be[12]'); r2=$(curl -sS --max-time 2 http://192.0.2.2/ | grep -o 'backend=be[12]'); printf '%s,%s\\n' \"$r1\" \"$r2\""
-    regex: "^(backend=be1,backend=be2|backend=be2,backend=be1)$"
-    timeoutMs: 5000
+      - "out=''; for i in 1 2 3 4; do r=$(curl -sS --max-time 2 http://192.0.2.2/ | grep -o 'backend=be[12]'); out=\"${out:+$out,}$r\"; done; printf '%s\\n' \"$out\""
+    regex: "^(backend=be1,backend=be2,backend=be1,backend=be2|backend=be2,backend=be1,backend=be2,backend=be1)$"
+    timeoutMs: 10000
     retryMs: 3000
   - id: l7-header-inserted
     description: "Proxy L7 chèn header X-Proxy-Layer: L7 vào phản hồi HTTP"
@@ -149,29 +149,28 @@ checks:
     retryMs: 3000
   - id: l4-tcp-round-robin
     description: "Cổng 8080 (L4 mode tcp) cân bằng tải round-robin mà không chèn header HTTP"
-    failMessage: "Cổng 8080 chưa cân bằng tải giữa be1 và be2 ở mode tcp hoặc đang chèn nhầm header HTTP"
+    failMessage: "Cổng 8080 chưa cân bằng tải luân phiên giữa be1 và be2 hoặc đang chèn nhầm header HTTP"
     type: exec-output
     node: client
     argv:
       - /bin/bash
       - -c
-      - "r1=$(curl -sSi --max-time 2 http://192.0.2.2:8080/); r2=$(curl -sSi --max-time 2 http://192.0.2.2:8080/); if printf '%s\\n%s' \"$r1\" \"$r2\" | grep -qi '^x-proxy-layer:'; then echo HAS_HEADER; else printf '%s\\n%s\\n' \"$r1\" \"$r2\" | grep -o 'backend=be[12]' | paste -sd,; fi"
-    regex: "^(backend=be1,backend=be2|backend=be2,backend=be1)$"
-    timeoutMs: 5000
+      - "out=''; has_hdr=0; for i in 1 2 3 4; do resp=$(curl -sSi --max-time 2 http://192.0.2.2:8080/); if printf '%s' \"$resp\" | grep -qi '^x-proxy-layer:'; then has_hdr=1; fi; b=$(printf '%s' \"$resp\" | grep -o 'backend=be[12]'); out=\"${out:+$out,}$b\"; done; if [ \"$has_hdr\" -eq 1 ]; then echo HAS_HEADER; else printf '%s\\n' \"$out\"; fi"
+    regex: "^(backend=be1,backend=be2,backend=be1,backend=be2|backend=be2,backend=be1,backend=be2,backend=be1)$"
+    timeoutMs: 10000
     retryMs: 3000
-  - id: l4-mode-tcp-in-config
-    description: "Cấu hình HAProxy khai báo mode tcp cho listener L4"
-    failMessage: "Chưa thấy khai báo mode tcp trong /srv/lab/proxy/haproxy.cfg"
+  - id: l4-tcp-passthrough-400
+    description: "Cổng 8080 chuyển tiếp TCP thuần túy (lỗi HTTP trả trang 400 từ nginx, không phải HAProxy)"
+    failMessage: "Cổng 8080 không trả về trang 400 của nginx khi nhận request HTTP hỏng (có thể đang chạy mode http thay vì mode tcp)"
     type: exec-output
-    node: proxy
+    node: client
     argv:
-      - /bin/grep
-      - -E
-      - "^[[:space:]]*mode[[:space:]]+tcp"
-      - /srv/lab/proxy/haproxy.cfg
-    contains: "tcp"
-    timeoutMs: 2000
-    retryMs: 1000
+      - /bin/bash
+      - -c
+      - "printf 'X\\r\\n\\r\\n' | nc -w2 192.0.2.2 8080"
+    contains: "nginx"
+    timeoutMs: 4000
+    retryMs: 3000
 hints:
   - "Kiểm tra kết nối từ proxy tới hai backend trước: curl http://10.80.1.11:8080/ và curl http://10.80.1.12:8080/. Client nằm ở mạng 192.0.2.0/24 nên chỉ gọi được 192.0.2.2."
   - "Trong /srv/lab/proxy/haproxy.cfg, khai báo hai cặp frontend/backend: một cặp dùng mode http lắng nghe 192.0.2.2:80 kèm http-response set-header X-Proxy-Layer L7, và một cặp dùng mode tcp lắng nghe 192.0.2.2:8080."

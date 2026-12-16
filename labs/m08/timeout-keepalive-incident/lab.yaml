@@ -1,5 +1,5 @@
 id: timeout-keepalive-incident
-title: "Sự cố 504 Gateway Timeout khi xử lý tác vụ chậm qua reverse proxy"
+title: "Sự cố endpoint /report qua reverse proxy"
 module: 8
 competencies:
   - net.8.timeouts-keepalive
@@ -63,7 +63,7 @@ setup:
         - -c
         - /srv/lab/backend/nginx.conf
     - node: backend
-      file: slow.sh
+      file: report.sh
       content: |
         sleep 3
         printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nreport-ok\n'
@@ -71,7 +71,7 @@ setup:
       argv:
         - /bin/bash
         - -c
-        - "setsid /usr/bin/socat TCP-LISTEN:8081,bind=10.80.3.10,fork,reuseaddr EXEC:'/bin/bash /srv/lab/backend/slow.sh' >/dev/null 2>&1 < /dev/null &"
+        - "setsid /usr/bin/socat TCP-LISTEN:8081,bind=10.80.3.10,fork,reuseaddr EXEC:'/bin/bash /srv/lab/backend/report.sh' >/dev/null 2>&1 < /dev/null &"
     - node: proxy
       file: nginx.conf
       content: |
@@ -133,27 +133,40 @@ checks:
     timeoutMs: 2000
     retryMs: 2000
   - id: report-endpoint-ok
-    description: "Endpoint /report qua reverse proxy trả về HTTP 200 report-ok"
-    failMessage: "Endpoint http://192.0.2.2/report chưa trả về HTTP 200 report-ok"
-    type: http
-    from: client
-    url: "http://192.0.2.2/report"
-    status: 200
-    bodyContains: "report-ok"
-    timeoutMs: 8000
+    description: "Endpoint /report qua reverse proxy trả về HTTP 200 report-ok từ backend"
+    failMessage: "Endpoint http://192.0.2.2/report chưa trả về HTTP 200 report-ok với thời gian phản hồi thực tế từ backend"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/curl
+      - -sS
+      - --max-time
+      - "8"
+      - -w
+      - " code=%{http_code} t=%{time_total}"
+      - http://192.0.2.2/report
+    regex: "^report-ok\\s+code=200 t=[3-7]\\."
+    timeoutMs: 10000
     retryMs: 10000
   - id: backend-still-slow
-    description: "Dịch vụ backend vẫn giữ nguyên độ trễ xử lý gốc (không sửa file trên backend)"
-    failMessage: "Không sửa hoặc xóa /srv/lab/backend/slow.sh; sự cố phải được khắc phục ở cấu hình proxy"
+    description: "Dịch vụ trên backend vẫn phản hồi trực tiếp bình thường tại cổng 8081"
+    failMessage: "Không sửa dịch vụ trên backend (10.80.3.10:8081); sự cố phải được khắc phục ở cấu hình proxy"
     atStart: pass
     type: exec-output
-    node: backend
+    node: proxy
     argv:
-      - /bin/cat
-      - /srv/lab/backend/slow.sh
-    contains: "sleep 3"
-    timeoutMs: 2000
-    retryMs: 1000
+      - /usr/bin/curl
+      - -sS
+      - --max-time
+      - "6"
+      - -o
+      - /dev/null
+      - -w
+      - "%{time_total}"
+      - http://10.80.3.10:8081/report
+    regex: "^[3-5]\\."
+    timeoutMs: 8000
+    retryMs: 2000
 hints:
   - "Trên client, chạy curl -i -w '\\ntime=%{time_total}s\\n' http://192.0.2.2/report và xem /srv/lab/proxy/error.log trên node proxy để xác định lỗi xảy ra ở bước nào."
   - "Từ node proxy, gọi trực tiếp backend bằng curl -i -w '\\ntime=%{time_total}s\\n' http://10.80.3.10:8081/report để đo thời gian backend thực sự cần để trả lời."
