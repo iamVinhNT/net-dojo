@@ -1,0 +1,72 @@
+steps:
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - table
+      - ip
+      - nat
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - ip
+      - nat
+      - postrouting
+      - "{ type nat hook postrouting priority srcnat; policy accept; }"
+  - node: igw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - postrouting
+      - ip
+      - saddr
+      - 10.101.1.0/24
+      - oifname
+      - eth0
+      - masquerade
+  - node: vpcr
+    argv:
+      - /usr/sbin/ip
+      - route
+      - add
+      - default
+      - via
+      - "10.101.1.3"
+      - dev
+      - eth0
+  - node: natgw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - table
+      - ip
+      - nat
+  - node: natgw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - ip
+      - nat
+      - postrouting
+      - "{ type nat hook postrouting priority srcnat; policy accept; }"
+  - node: natgw
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - ip
+      - nat
+      - postrouting
+      - ip
+      - saddr
+      - 10.101.2.0/24
+      - oifname
+      - eth0
+      - masquerade
+explanation: "Trên igw, masquerade dịch địa chỉ nguồn của subnet public (10.101.1.0/24) sang 198.51.100.1 khi ra internet. Trên vpcr, default route trỏ tới natgw (10.101.1.3) để mọi lưu lượng ra ngoài của subnet private đều đi qua NAT Gateway. Cuối cùng, natgw masquerade dải 10.101.2.0/24 sang IP public-subnet của nó (10.101.1.3) trước khi gói tin đi tiếp qua igw."

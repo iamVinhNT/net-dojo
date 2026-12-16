@@ -1,0 +1,22 @@
+steps:
+  - node: pubhost
+    argv:
+      - /usr/sbin/ip
+      - route
+      - add
+      - default
+      - via
+      - "10.100.1.1"
+      - dev
+      - eth0
+  - node: privhost
+    argv:
+      - /usr/sbin/ip
+      - route
+      - add
+      - "10.100.0.0/16"
+      - via
+      - "10.100.2.1"
+      - dev
+      - eth0
+explanation: "Thêm tuyến mặc định (default via 10.100.1.1) cho pubhost để nó đi được cả trong VPC lẫn ra internet, và thêm tuyến phạm vi VPC (10.100.0.0/16 via 10.100.2.1) cho privhost để giao tiếp nội bộ với subnet public mà không mở đường trực tiếp ra ngoài VPC."

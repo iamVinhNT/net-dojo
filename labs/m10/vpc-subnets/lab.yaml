@@ -1,0 +1,124 @@
+id: vpc-subnets
+title: "Thiết kế VPC với subnet public/private và route table"
+module: 10
+competencies:
+  - net.10.vpc-subnets
+kind: guided
+level: 2
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Hiểu cách ánh xạ VPC, subnet public/private và route table sang bridge và network namespace trong Linux"
+  - "Cấu hình route table cho host thuộc subnet public để đi ra Internet qua VPC router"
+  - "Cấu hình route table cho host thuộc subnet private chỉ định tuyến trong phạm vi VPC (10.100.0.0/16)"
+topology:
+  nodes:
+    - pubhost
+    - privhost
+    - dbhost
+    - vpcr
+    - internet
+  links:
+    - bridge: pubnet
+      members:
+        - "vpcr:eth0"
+        - "pubhost:eth0"
+    - bridge: privnet
+      members:
+        - "vpcr:eth1"
+        - "privhost:eth0"
+        - "dbhost:eth0"
+    - a: "vpcr:eth2"
+      b: "internet:eth0"
+  addresses:
+    "vpcr:eth0":
+      - "10.100.1.1/24"
+    "pubhost:eth0":
+      - "10.100.1.10/24"
+    "vpcr:eth1":
+      - "10.100.2.1/24"
+    "privhost:eth0":
+      - "10.100.2.10/24"
+    "dbhost:eth0":
+      - "10.100.2.20/24"
+    "vpcr:eth2":
+      - "203.0.113.1/24"
+    "internet:eth0":
+      - "203.0.113.10/24"
+  routes:
+    dbhost:
+      - to: "10.100.0.0/16"
+        via: "10.100.2.1"
+        dev: eth0
+    internet:
+      - to: "10.100.1.0/24"
+        via: "203.0.113.1"
+        dev: eth0
+setup:
+  steps:
+    - node: vpcr
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+checks:
+  - id: route-pub-internet
+    description: "pubhost có default route đi qua vpcr (10.100.1.1)"
+    failMessage: "pubhost chưa có tuyến mặc định qua 10.100.1.1 (eth0)"
+    type: route-via
+    from: pubhost
+    to: "203.0.113.10"
+    via: "10.100.1.1"
+    dev: eth0
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: reach-pub-internet
+    description: "pubhost ping được ra internet (203.0.113.10)"
+    failMessage: "pubhost chưa gửi/nhận được ICMP tới 203.0.113.10"
+    type: reachable
+    from: pubhost
+    to: "203.0.113.10"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: route-priv-vpc
+    description: "privhost định tuyến tới subnet public (10.100.1.10) qua vpcr (10.100.2.1)"
+    failMessage: "privhost chưa có tuyến nội bộ VPC qua 10.100.2.1 (eth0)"
+    type: route-via
+    from: privhost
+    to: "10.100.1.10"
+    via: "10.100.2.1"
+    dev: eth0
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: reach-priv-pub
+    description: "privhost ping được pubhost (10.100.1.10) trong nội bộ VPC"
+    failMessage: "privhost chưa kết nối được tới pubhost (10.100.1.10)"
+    type: reachable
+    from: privhost
+    to: "10.100.1.10"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: priv-no-default-route
+    description: "privhost không có default route trực tiếp ra ngoài VPC"
+    failMessage: "privhost không được gắn default route; chỉ thêm route cho dải VPC 10.100.0.0/16"
+    atStart: pass
+    type: exec-output
+    node: privhost
+    argv:
+      - /usr/sbin/ip
+      - "-4"
+      - route
+      - show
+      - default
+    equals: ""
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Kiểm tra bảng định tuyến hiện tại trên pubhost và privhost bằng lệnh ip -4 route: cả hai mới chỉ có route kết nối trực tiếp (/24) của chính subnet mình."
+  - "Subnet public cần tuyến mặc định (default) đi qua gateway 10.100.1.1 của vpcr; subnet private chỉ cần tuyến nội bộ cho dải VPC 10.100.0.0/16 đi qua 10.100.2.1."
+  - "Trên pubhost chạy: ip route add default via 10.100.1.1 dev eth0. Trên privhost chạy: ip route add 10.100.0.0/16 via 10.100.2.1 dev eth0."

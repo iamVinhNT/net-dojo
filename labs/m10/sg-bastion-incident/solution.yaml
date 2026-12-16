@@ -1,0 +1,60 @@
+steps:
+  - node: privhost
+    argv:
+      - /usr/sbin/nft
+      - flush
+      - chain
+      - inet
+      - sg
+      - input
+  - node: privhost
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - sg
+      - input
+      - ct
+      - state
+      - invalid
+      - drop
+  - node: privhost
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - sg
+      - input
+      - ct
+      - state
+      - established,related
+      - accept
+  - node: privhost
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - sg
+      - input
+      - iif
+      - lo
+      - accept
+  - node: privhost
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - sg
+      - input
+      - ip
+      - saddr
+      - 10.102.1.10
+      - tcp
+      - dport
+      - "22"
+      - accept
+explanation: "Security group trên privhost (table inet sg chain input) trước đó cho phép nhầm IP nguồn 10.102.1.99 thay vì IP của bastion (10.102.1.10). Xoá rule sai và thêm lại các rule chuẩn với ip saddr 10.102.1.10 tcp dport 22 accept (giữ nguyên policy drop) giúp admin SSH qua bastion vào privhost được mà vẫn chặn kết nối trực tiếp từ dbhost và bên ngoài."

@@ -1,0 +1,290 @@
+id: sg-bastion-incident
+title: "Sự cố không truy cập được máy chủ private qua bastion host"
+module: 10
+competencies:
+  - net.10.sg-bastion
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Sử dụng ssh, nc, ss và nft list ruleset để khoanh vùng điểm nghẽn kết nối qua bastion"
+  - "Kiểm tra cấu hình bảo mật theo tầng (security group) trên từng node mà không phá bỏ chính sách mặc định chặn"
+  - "Khôi phục quyền truy cập SSH từ bastion vào privhost trong khi vẫn chặn kết nối trực tiếp từ các nguồn khác"
+topology:
+  nodes:
+    - admin
+    - igw
+    - vpcr
+    - bastion
+    - privhost
+    - dbhost
+  links:
+    - bridge: inetnet
+      members:
+        - "admin:eth0"
+        - "igw:eth0"
+    - bridge: pubnet
+      members:
+        - "igw:eth1"
+        - "vpcr:eth0"
+        - "bastion:eth0"
+    - bridge: privnet
+      members:
+        - "vpcr:eth1"
+        - "privhost:eth0"
+        - "dbhost:eth0"
+  addresses:
+    "admin:eth0":
+      - "198.51.100.20/24"
+    "igw:eth0":
+      - "198.51.100.1/24"
+    "igw:eth1":
+      - "10.102.1.1/24"
+    "vpcr:eth0":
+      - "10.102.1.2/24"
+    "bastion:eth0":
+      - "10.102.1.10/24"
+    "vpcr:eth1":
+      - "10.102.2.1/24"
+    "privhost:eth0":
+      - "10.102.2.10/24"
+    "dbhost:eth0":
+      - "10.102.2.20/24"
+  routes:
+    admin:
+      - to: default
+        via: "198.51.100.1"
+        dev: eth0
+    bastion:
+      - to: default
+        via: "10.102.1.1"
+        dev: eth0
+      - to: "10.102.2.0/24"
+        via: "10.102.1.2"
+        dev: eth0
+    privhost:
+      - to: "10.102.0.0/16"
+        via: "10.102.2.1"
+        dev: eth0
+    dbhost:
+      - to: "10.102.0.0/16"
+        via: "10.102.2.1"
+        dev: eth0
+setup:
+  steps:
+    - node: igw
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: vpcr
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: igw
+      file: nftables.conf
+      content: |
+        table ip nat {
+          chain prerouting {
+            type nat hook prerouting priority dstnat; policy accept;
+            iifname "eth0" ip daddr 198.51.100.1 tcp dport 22 dnat to 10.102.1.10:22
+          }
+        }
+    - node: igw
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/igw/nftables.conf
+    - node: vpcr
+      file: nftables.conf
+      content: |
+        table inet filter {
+          chain forward {
+            type filter hook forward priority filter; policy drop;
+            ct state invalid drop
+            ct state established,related accept
+            iifname "eth0" oifname "eth1" ip saddr 10.102.1.10 tcp dport 22 accept
+          }
+        }
+    - node: vpcr
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/vpcr/nftables.conf
+    - node: admin
+      argv:
+        - /usr/bin/ssh-keygen
+        - -q
+        - -t
+        - ed25519
+        - -N
+        - ""
+        - -f
+        - /srv/lab/admin/id_admin
+    - node: admin
+      file: ssh_config
+      content: |
+        Host *
+          User root
+          IdentityFile /srv/lab/admin/id_admin
+          UserKnownHostsFile /srv/lab/admin/known_hosts
+          StrictHostKeyChecking no
+          BatchMode yes
+          ConnectTimeout 2
+
+        Host bastion
+          HostName 198.51.100.1
+
+        Host privhost
+          HostName 10.102.2.10
+          ProxyJump bastion
+    - node: bastion
+      argv:
+        - /bin/bash
+        - -c
+        - mkdir -p /srv/lab/bastion/ssh /run/sshd && ssh-keygen -q -t ed25519 -N "" -f /srv/lab/bastion/ssh/hostkey && cp /srv/lab/admin/id_admin.pub /srv/lab/bastion/ssh/authorized_keys && chmod 600 /srv/lab/bastion/ssh/authorized_keys
+    - node: bastion
+      file: sshd_config
+      content: |
+        Port 22
+        ListenAddress 10.102.1.10
+        HostKey /srv/lab/bastion/ssh/hostkey
+        PidFile /srv/lab/bastion/ssh/sshd.pid
+        AuthorizedKeysFile /srv/lab/bastion/ssh/authorized_keys
+        UsePAM no
+        PasswordAuthentication no
+        PermitRootLogin prohibit-password
+        StrictModes no
+    - node: bastion
+      argv:
+        - /usr/sbin/sshd
+        - -f
+        - /srv/lab/bastion/sshd_config
+        - -E
+        - /srv/lab/bastion/ssh/sshd.log
+    - node: bastion
+      file: nftables.conf
+      content: |
+        table inet sg {
+          chain input {
+            type filter hook input priority filter; policy drop;
+            ct state invalid drop
+            ct state established,related accept
+            iif "lo" accept
+            ip saddr 198.51.100.20 tcp dport 22 accept
+          }
+        }
+    - node: bastion
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/bastion/nftables.conf
+    - node: privhost
+      argv:
+        - /bin/bash
+        - -c
+        - mkdir -p /srv/lab/privhost/ssh /run/sshd && ssh-keygen -q -t ed25519 -N "" -f /srv/lab/privhost/ssh/hostkey && cp /srv/lab/admin/id_admin.pub /srv/lab/privhost/ssh/authorized_keys && chmod 600 /srv/lab/privhost/ssh/authorized_keys
+    - node: privhost
+      file: sshd_config
+      content: |
+        Port 22
+        ListenAddress 10.102.2.10
+        HostKey /srv/lab/privhost/ssh/hostkey
+        PidFile /srv/lab/privhost/ssh/sshd.pid
+        AuthorizedKeysFile /srv/lab/privhost/ssh/authorized_keys
+        UsePAM no
+        PasswordAuthentication no
+        PermitRootLogin prohibit-password
+        StrictModes no
+    - node: privhost
+      argv:
+        - /usr/sbin/sshd
+        - -f
+        - /srv/lab/privhost/sshd_config
+        - -E
+        - /srv/lab/privhost/ssh/sshd.log
+    - node: privhost
+      file: nftables.conf
+      content: |
+        table inet sg {
+          chain input {
+            type filter hook input priority filter; policy drop;
+            ct state invalid drop
+            ct state established,related accept
+            iif "lo" accept
+            ip saddr 10.102.1.99 tcp dport 22 accept
+          }
+        }
+    - node: privhost
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/privhost/nftables.conf
+checks:
+  - id: ssh-proxyjump-privhost
+    description: "admin kết nối SSH qua bastion tới privhost thành công"
+    failMessage: "admin chưa SSH được qua bastion (ProxyJump) tới privhost (10.102.2.10)"
+    type: exec-output
+    node: admin
+    argv:
+      - /usr/bin/ssh
+      - -F
+      - /srv/lab/admin/ssh_config
+      - privhost
+      - ip
+      - "-4"
+      - -br
+      - addr
+      - show
+      - eth0
+    contains: "10.102.2.10/24"
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: sg-privhost-policy-drop
+    description: "Security group trên privhost vẫn giữ policy drop và ct state established,related accept"
+    failMessage: "Chain inet sg input trên privhost không còn policy drop hoặc thiếu rule ct state established,related accept"
+    atStart: pass
+    type: exec-output
+    node: privhost
+    argv:
+      - /usr/sbin/nft
+      - list
+      - chain
+      - inet
+      - sg
+      - input
+    regex: "^(?:(?!policy drop;)[\\s\\S])*policy drop;[\\s\\S]*ct state established,related accept"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: direct-ssh-from-dbhost-blocked
+    description: "dbhost trong cùng subnet private không thể SSH trực tiếp tới privhost"
+    failMessage: "privhost đang mở SSH cho nguồn khác ngoài bastion (dbhost kết nối được cổng 22)"
+    atStart: pass
+    type: reachable
+    from: dbhost
+    to: "10.102.2.10"
+    proto: tcp
+    port: 22
+    expect: timeout
+    timeoutMs: 1000
+    retryMs: 0
+  - id: direct-ssh-from-admin-blocked
+    description: "admin không thể SSH trực tiếp tới privhost mà không qua bastion"
+    failMessage: "privhost không được phép truy cập trực tiếp từ admin"
+    atStart: pass
+    type: exec-output
+    node: admin
+    argv:
+      - /bin/bash
+      - "-c"
+      - "nc -z -w 1 10.102.2.10 22 >/dev/null 2>&1; echo rc=$?"
+    regex: "^rc=[1-9]"
+    timeoutMs: 3000
+    retryMs: 0
+hints:
+  - "Thử ssh -F /srv/lab/admin/ssh_config bastion 'ip -4 -br addr' trên admin để xác nhận chặng 1 (admin -> igw -> bastion) hoạt động bình thường; lỗi nằm ở chặng 2 từ bastion (10.102.1.10) tới privhost (10.102.2.10)."
+  - "Từ bastion, kiểm tra kết nối TCP cổng 22 tới 10.102.2.10 (nc -zv -w2 10.102.2.10 22) và kiểm tra rule trên vpcr (nft list ruleset) lẫn privhost (nft list chain inet sg input)."
+  - "Trên privhost, rule trong table inet sg chain input đang cho phép ip saddr 10.102.1.99 thay vì IP thật của bastion (10.102.1.10). Hãy xoá rule sai (hoặc flush và nạp lại chain giữ nguyên policy drop + ct state) để cho phép ip saddr 10.102.1.10 tcp dport 22 accept."
