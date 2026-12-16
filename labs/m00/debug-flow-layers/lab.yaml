@@ -1,0 +1,152 @@
+id: debug-flow-layers
+title: "Chẩn đoán mất kết nối theo quy trình link -> IP -> route -> port"
+module: 0
+competencies:
+  - net.0.layer-model
+  - net.0.debug-flow
+kind: incident
+level: 1
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Hiểu mô hình tầng mạng thực hành (link, IP, route, port) để khoanh vùng vị trí lỗi"
+  - "Áp dụng quy trình kiểm tra theo thứ tự link -> IP -> route -> port bằng ip, ping, ss và curl"
+  - "Khắc phục đủ các lỗi trên router, client và server để client truy cập được http://10.10.2.2:8080/"
+topology:
+  nodes:
+    - client
+    - router
+    - server
+  links:
+    - a: "client:eth0"
+      b: "router:eth0"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.10.1.2/24"
+    "router:eth0":
+      - "10.10.1.1/24"
+    "router:eth1":
+      - "10.10.2.1/24"
+    "server:eth0":
+      - "10.10.2.2/24"
+  routes:
+    client:
+      - to: default
+        via: "10.10.1.1"
+        dev: eth0
+    server:
+      - to: default
+        via: "10.10.2.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=1
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 127.0.0.1:8080;
+            location / {
+              return 200 "net-dojo-ok\n";
+            }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+    - node: server
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/server/nginx.conf
+    - node: router
+      argv:
+        - /usr/sbin/ip
+        - link
+        - set
+        - eth1
+        - down
+    - node: client
+      argv:
+        - /usr/sbin/ip
+        - route
+        - del
+        - default
+checks:
+  - id: router-eth1-up
+    description: "Giao diện eth1 trên router ở trạng thái UP"
+    failMessage: "eth1 trên router chưa UP; kiểm tra tầng link bằng ip link"
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/ip
+      - -o
+      - link
+      - show
+      - dev
+      - eth1
+    contains: "state UP"
+    retryMs: 0
+  - id: client-route-server
+    description: "Client định tuyến tới server 10.10.2.2 qua gateway 10.10.1.1 trên eth0"
+    failMessage: "Client chưa có route tới 10.10.2.2 qua 10.10.1.1 dev eth0"
+    type: route-via
+    from: client
+    to: "10.10.2.2"
+    via: "10.10.1.1"
+    dev: eth0
+    retryMs: 0
+  - id: icmp-client-server
+    description: "Client ping được tới server 10.10.2.2"
+    failMessage: "Client chưa ping được 10.10.2.2"
+    type: reachable
+    from: client
+    to: "10.10.2.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 1000
+  - id: tcp-client-server-8080
+    description: "Client kết nối TCP được tới 10.10.2.2 cổng 8080"
+    failMessage: "Không thể mở kết nối TCP tới 10.10.2.2:8080"
+    type: reachable
+    from: client
+    to: "10.10.2.2"
+    proto: tcp
+    port: 8080
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 1000
+  - id: http-client-server-8080
+    description: "Client nhận được HTTP 200 từ http://10.10.2.2:8080/"
+    failMessage: "Dịch vụ HTTP tại http://10.10.2.2:8080/ chưa trả về 200 với nội dung mong đợi"
+    type: http
+    from: client
+    url: "http://10.10.2.2:8080/"
+    status: 200
+    bodyContains: "net-dojo-ok"
+    timeoutMs: 1000
+    retryMs: 1000
+hints:
+  - "Đi theo đúng thứ tự link -> IP -> route -> port: bắt đầu kiểm tra trạng thái cổng mạng trên cả ba node bằng ip link, rồi đối chiếu địa chỉ bằng ip addr và bảng định tuyến bằng ip route."
+  - "Kiểm tra eth1 trên router (đang DOWN), default route trên client (đang thiếu đường đi tới 10.10.2.0/24), và cổng lắng nghe của nginx trên server bằng ss -ltn."
+  - "Bật eth1 trên router (ip link set eth1 up), thêm default route trên client (ip route add default via 10.10.1.1 dev eth0), rồi sửa listen 127.0.0.1:8080 thành 10.10.2.2:8080 trong /srv/lab/server/nginx.conf và chạy nginx -c /srv/lab/server/nginx.conf -s reload."
