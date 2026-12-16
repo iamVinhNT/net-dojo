@@ -86,7 +86,7 @@ Verify: - [ ] `flock /var/tmp/net-dojo-int.lock npm run test:int -- sandbox-egre
 Depends on: H1 (image, node-shell)
 Write scope (sole owner): `apps/api/src/env/egress-filter.ts` (mới), `tests/int/sandbox-egress.int.test.ts` (mới), `apps/api/test/` (test của file mới), `docs/ARCHITECTURE.md` (D14). Một dòng gọi trong `apps/api/src/env/sandbox.ts`; H2 sửa phần chọn tên của file này, lead gộp khi merge.    Off limits: phạm vi của H2 và H4.
 Review: correctness, security, `sandbox-isolation-reviewer` (bắt buộc).
-Status: dispatched (2026-12-16, dispatch `ctx_992bfdde1efb`, worktree `w6-h5-egress`)
+Status: REPAIR (2026-12-16). Candidate `47add1a`, `verify full` PASSED tree `6ece1155fd21`. Vòng 1: correctness PASS, security PASS, sandbox-isolation BLOCK (AC19: người học tự đặt mark 0x1 bằng nft/`ping -m`, macvlan passthru giữ mark qua netns, ping tới gateway 3/3). `IFLA_TARGET_NETNSID` không chuyển được `eth0` (EINVAL/ENODEV). Đã gửi sửa (dispatch `ctx_ac9f143bc37a`): bỏ `sandbox_mark`, IPv4 chỉ qua khi `ip saddr` đúng và `meta skuid 0`, ARP dùng mark ngẫu nhiên 32 bit mỗi lần Start, đối chứng không lọc cho mọi ca, sửa D14 và ghi rủi ro còn lại.
 
 ### Checkpoint cuối
 - [ ] merge H2, H4, H5; `verify full` qua (AC17)
