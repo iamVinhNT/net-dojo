@@ -36,7 +36,6 @@ const sampleDetail = {
   passed: false,
   objectives: ['Tạo cặp veth nối hai namespace'],
   lesson: '## Thực hành\n\nDùng `ip link add`.',
-  sysAdmin: true,
   nodes: ['client', 'server'],
   checks: [
     { id: 'c-link', description: 'Interface eth0 is up', weight: 1 },
@@ -77,11 +76,11 @@ describe('LabDetailPage', () => {
     expect(screen.getByText('This lab does not exist in the catalog.')).toBeInTheDocument();
   });
 
-  it('renders sysAdmin note and check results distinguishing infra error from learner failure', async () => {
+  it('renders check results distinguishing infra error from learner failure', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, sampleDetail)));
     renderLabDetail();
 
-    expect(await screen.findByTestId('lab-sysadmin-note')).toBeInTheDocument();
+    expect(await screen.findByTestId('lab-toolbar-wrapper')).toBeInTheDocument();
     // B4: toolbar wrapper is in-flow below 1024px (lg:sticky lg:top-0) and has solid bg-background (no /95)
     const wrapper = screen.getByTestId('lab-toolbar-wrapper');
     expect(wrapper.className).toContain('lg:sticky');

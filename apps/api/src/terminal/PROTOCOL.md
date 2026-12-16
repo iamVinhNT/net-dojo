@@ -31,9 +31,9 @@ This document specifies the WebSocket sub-protocol contract between the Net Dojo
         | (AuthToken: base64(user:pass) injected into initial JSON frame)
         v
 [Sandbox Container: ttyd]
-  - Fixed argv: /usr/local/bin/ttyd -i <ip> -p <port> -c <cred> -W /usr/local/bin/node-shell [--sysadmin] <node>
+  - Fixed argv: /usr/local/bin/ttyd -i <ip> -p <port> -c <cred> -W /usr/local/bin/node-shell <node>
   - Authenticates AuthToken against per-session 128-bit credential
-  - Enters node namespace via node-shell (drops CAP_SYS_ADMIN unless learner.sysAdmin)
+  - Enters node namespace via node-shell (drops CAP_SYS_ADMIN)
 ```
 
 ---

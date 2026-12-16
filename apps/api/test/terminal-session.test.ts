@@ -36,7 +36,6 @@ function makeFixtureLab(overrides: Partial<LoadedLab> = {}): LoadedLab {
     level: 1,
     minutes: 10,
     env: 'sandbox',
-    learner: { sysAdmin: false },
     objectives: ['Test'],
     topology: {
       nodes: ['client', 'router', 'server'],
@@ -87,13 +86,12 @@ describe('Terminal Session Manager', () => {
   });
 
   describe('buildTtydExecArgs (A5)', () => {
-    it('omits --sysadmin for a normal lab', () => {
+    it('builds ttyd exec args without --sysadmin', () => {
       const argv = buildTtydExecArgs({
         ip: '172.18.0.2',
         port: 7681,
         credential: 'netdojo:secret',
         node: 'router',
-        sysAdmin: false,
       });
       expect(argv).toEqual([
         '/usr/local/bin/ttyd',
@@ -109,29 +107,6 @@ describe('Terminal Session Manager', () => {
       ]);
     });
 
-    it('inserts --sysadmin before <node> when learner.sysAdmin is true', () => {
-      const argv = buildTtydExecArgs({
-        ip: '172.18.0.2',
-        port: 7682,
-        credential: 'netdojo:secret',
-        node: 'client',
-        sysAdmin: true,
-      });
-      expect(argv).toEqual([
-        '/usr/local/bin/ttyd',
-        '-i',
-        '172.18.0.2',
-        '-p',
-        '7682',
-        '-c',
-        'netdojo:secret',
-        '-W',
-        '/usr/local/bin/node-shell',
-        '--sysadmin',
-        'client',
-      ]);
-    });
-
     it('rejects reserved sw- node names and invalid IPv4', () => {
       expect(() =>
         buildTtydExecArgs({
@@ -139,7 +114,6 @@ describe('Terminal Session Manager', () => {
           port: 7681,
           credential: 'netdojo:s',
           node: 'sw-lan',
-          sysAdmin: false,
         }),
       ).toThrow();
       expect(() =>
@@ -148,7 +122,6 @@ describe('Terminal Session Manager', () => {
           port: 7681,
           credential: 'netdojo:s',
           node: 'client',
-          sysAdmin: false,
         }),
       ).toThrow();
     });

@@ -2,9 +2,8 @@
 # Stage 2 of node-shell, already in a private mount namespace and in the node's network namespace.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-sysadmin="$1"
-node="$2"
-shift 2
+node="$1"
+shift 1
 
 # Step 3: only /proc/sys/net becomes writable (it is per network namespace). Never all of /proc/sys.
 /usr/bin/mount --bind /proc/sys/net /proc/sys/net
@@ -39,11 +38,6 @@ export NET_DOJO_NODE="$node"
 export PS1="[$node] \\w# "
 
 # Step 5: drop the dangerous capabilities from the bounding set, then step 6: run the command.
-# Labs with learner.sysAdmin (module 2 only) keep CAP_SYS_ADMIN to create namespaces themselves.
-if [ "$sysadmin" = "1" ]; then
-  drop=cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod
-else
-  drop=cap_sys_admin,cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod
-fi
+drop=cap_sys_admin,cap_sys_module,cap_sys_ptrace,cap_sys_rawio,cap_sys_boot,cap_sys_time,cap_mknod
 printf -v cmd '%q ' "$@"
 exec /usr/sbin/capsh "--drop=$drop" -- -c "exec $cmd"

@@ -15,7 +15,6 @@ import { ProgressStore, type ProgressLogger } from '../../progress/index.js';
 import {
   createDockerNodeRunner,
   evaluateChecks,
-  type DockerNodeRunnerOptions,
   type EvaluateOptions,
   type EvaluationResult,
   type NodeRunner,
@@ -44,7 +43,6 @@ export type EvaluateChecksFn = (
 
 export type CreateRunnerFn = (
   containerName: string,
-  options?: DockerNodeRunnerOptions,
 ) => NodeRunner;
 
 export interface LabRuntimeOptions {
@@ -154,7 +152,7 @@ export class LabRuntime {
         throw new LabNotStartedError();
       }
 
-      const runner = this.createRunner(this.sandbox.containerName, { sysAdmin: lab.learner.sysAdmin });
+      const runner = this.createRunner(this.sandbox.containerName);
       const evaluation = await this.evaluate(lab.checks, runner);
       const allPassed =
         evaluation.allPassed && evaluation.checks.every((c) => c.passed && !c.error);

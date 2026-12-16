@@ -29,21 +29,13 @@ const DEFAULT_MAX_TOTAL_MS = 120_000;
 const TOOL_TIMEOUT_HEADROOM_MS = 2_000;
 const DOCKER_CLIENT_ERROR_RE = /^(Error response from daemon:|Cannot connect to the Docker daemon|error during connect:)/im;
 
-export interface DockerNodeRunnerOptions {
-  sysAdmin?: boolean;
-}
-
 /**
  * Production NodeRunner that executes commands inside a lab node via `node-shell`.
  * Wraps `node-shell` in `/usr/bin/timeout -s KILL` inside the container so a timed-out
  * command is killed inside the sandbox rather than orphaned when the host client exits.
  */
-export function createDockerNodeRunner(
-  containerName: string,
-  options?: DockerNodeRunnerOptions,
-): NodeRunner {
+export function createDockerNodeRunner(containerName: string): NodeRunner {
   assertOwnedName(containerName);
-  const sysAdminArgs = options?.sysAdmin ? ['--sysadmin'] : [];
   return async (node, argv, opts) => {
     const parsedNode = NodeName.safeParse(node);
     if (!parsedNode.success) {
@@ -61,7 +53,6 @@ export function createDockerNodeRunner(
           'KILL',
           String(sec),
           '/usr/local/bin/node-shell',
-          ...sysAdminArgs,
           parsedNode.data,
           ...argv,
         ],

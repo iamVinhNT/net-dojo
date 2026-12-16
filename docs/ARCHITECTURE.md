@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v4.5    Updated: 2026-12-16 08:59 +0700
+Doc: NETDOJO-ARC-001    Version: v4.6    Updated: 2026-12-16 15:20 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v4.6: bỏ `learner.sysAdmin` (E1), D13 chuyển superseded (người dùng quyết định 2026-12-16).
 
 v2: sửa ba lỗi chặn và các follow-up của review bảo mật vòng 1 (`livrables/reviews/2026-12-15-architecture-security-r1.md`).
 
@@ -79,8 +81,6 @@ Trình duyệt ── HTTP/WS ──> web (Vite dev 127.0.0.1:5273; bản build 
   `nsenter` không mount lại `/sys`, nên trong node `/sys/class/net` vẫn là của namespace gốc của container. Bài giảng và check dùng `ip`, không đọc `/sys/class/net`; phase 4 kiểm điều này.
 
   Shell đã bỏ `SYS_ADMIN` không vào được node khác (`ip netns exec`, `nsenter` đều cần cap này). Nhưng với `NET_ADMIN` (D1) nó vẫn tạo được veth có đầu kia nằm ở node khác hoặc ở namespace gốc của container (`ip link add … peer name y netns 1`); host không bị ảnh hưởng, và check không tin vào việc node này cô lập khỏi node kia. Muốn sang node khác thì dùng thanh chọn node. Bài giảng phải nói điều này.
-
-  Lab có `learner.sysAdmin: true` (chỉ module 2, phần tự tạo namespace) truyền `--sysadmin` cho `node-shell` ở cả terminal, bước setup/solution và toàn bộ check của lab (bỏ qua bước 5 để giữ `CAP_SYS_ADMIN`, và ở bước 2 dùng `unshare --mount --propagation unchanged`). Vì `ip netns add` khi dựng topology đã bind-mount `/run/netns` với cờ `shared` trong namespace gốc của container, các bind-mount dưới `/run/netns` do shell `--sysadmin` tạo lan truyền về container và tồn tại sau khi shell thoát, trong khi `/`, `/srv/lab`, `/etc` vẫn là `private` nên mọi mount khác không thoát ra ngoài. Trang LabDetail hiện ghi chú về việc này.
 - Reset: `docker rm -f net-dojo-sandbox`, tạo lại, dựng lại topology. Thi thử: một sandbox, 8 sự cố với tiền tố `i1-`…`i8-`, mỗi sự cố dùng một dải 10.x riêng.
 
 ### Terminal
@@ -131,7 +131,6 @@ Không có dữ liệu cá nhân. Không có migration: khi schema đổi thì t
 
 ```yaml
 env: sandbox            # sandbox | dind | k8s
-learner: { sysAdmin: false }
 topology:               # chỉ cho env: sandbox
   nodes: [client, router, server]
   links:
@@ -207,7 +206,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
   | Trang web lạ gọi API (CSRF, DNS rebinding) | Chỉ bind loopback; guard Host/Origin/Sec-Fetch-Site; token terminal so sánh timing-safe |
   | Giá trị từ request chui vào argv | Regex allow-list; node phải thuộc topology; chỉ `spawn` với argv qua `tools/exec.ts` (lint chặn chỗ khác) |
   | Shell người học sửa kernel host | Bỏ `SYS_ADMIN` và các cap nguy hiểm; chỉ mở rw `/proc/sys/net` |
-  | Lab `learner.sysAdmin` | Rủi ro đã được người dùng chấp nhận 2026-12-15 |
+  | Shell người học giữ `CAP_SYS_ADMIN` | Đã bỏ `learner.sysAdmin` (2026-12-16, E1); mọi shell người học luôn drop `CAP_SYS_ADMIN` |
   | Người học đánh tráo binary mà API chạy với đủ quyền | Rootfs chỉ đọc, tmpfs `noexec`, API gọi binary bằng đường dẫn tuyệt đối (D9) |
   | Người học cài file vào `/etc/netns/<node>/` để chương trình chạy với đủ quyền nạp (ví dụ `ld.so.cache` trỏ tới libc giả) | Không có `/etc/netns`; không dùng `ip netns exec`; node-shell dùng `nsenter` và chỉ bind `resolv.conf` (D11) |
   | Cấu hình dịch vụ do người học viết chạy lệnh với đủ quyền | Dịch vụ lab chỉ khởi động qua node-shell (D11) |
@@ -254,7 +253,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 
 ## Decisions
 
-- 2026-12-15 — D1: Cấu hình sandbox theo phương án 1 của S1 (`NET_ADMIN` + `SYS_ADMIN` + AppArmor unconfined; shell người học bỏ `SYS_ADMIN`, chỉ rw `/proc/sys/net`; lab `learner.sysAdmin` chỉ ở module 2) — người dùng chọn — loại: shell không bao giờ có `SYS_ADMIN` (mất bài tự tạo namespace); sysbox (phải cài trên host).
+- 2026-12-15 — D1: Cấu hình sandbox theo phương án 1 của S1 (`NET_ADMIN` + `SYS_ADMIN` + AppArmor unconfined; mọi shell người học luôn bỏ `SYS_ADMIN`, chỉ rw `/proc/sys/net`; ngoại lệ `learner.sysAdmin` ở module 2 đã bỏ ngày 2026-12-16) — người dùng chọn — loại: shell giữ `SYS_ADMIN` (E1 cho thấy thoát ra host); sysbox (phải cài trên host).
 - 2026-12-15 — D2: Lưu bằng file JSON, không có database — một người dùng, vài KB — loại: SQLite (Kube Dojo chỉ cần nó cho hosted), PostgreSQL (thừa).
 - 2026-12-15 — D3: Node kind chỉ có view chỉ đọc, không có shell — node kind là container privileged — loại: shell tương tác vào node.
 - 2026-12-15 — D4: Cổng API 4100, web 5273 — không trùng Kube Dojo — loại: dùng chung cổng (không chạy song song được).
@@ -267,4 +266,4 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-15 — D10: Bridge dùng chung nằm trong namespace ẩn `sw-<tên>`; tên interface của namespace gốc bị cấm (review vòng 1, F9).
 - 2026-12-16 — D12: sandbox chạy `--cap-drop ALL` cộng NET_ADMIN, SYS_ADMIN, NET_RAW, NET_BIND_SERVICE, SETPCAP, SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL, SYS_CHROOT, với `no-new-privileges` và `apparmor=unconfined` — người dùng chọn 2026-12-16 theo báo cáo S1c (cả hai cấu hình qua mọi probe; `SYS_CHROOT` thêm vì `sshd` cần) — Task 4 thử thêm dnsmasq, haproxy, wg-quick, sshd; thiếu cap nào thì sửa D12 có ghi lý do (kết quả 2026-12-16: dnsmasq, haproxy, sshd chạy được; `wg-quick` bị chặn bởi profile AppArmor của host chứ không phải thiếu cap, D12 giữ nguyên) — loại: giữ cap mặc định của Docker cộng D1 (bề mặt rộng hơn, ví dụ `MKNOD`, `AUDIT_WRITE`, `SETFCAP`).
 - 2026-12-15 — D11: node-shell vào node bằng `unshare --mount` + `nsenter --net`, không dùng `ip netns exec`; image không có `/etc/netns`; chỉ `resolv.conf` được bind theo node; dịch vụ lab khởi động qua node-shell. Người dùng đồng ý ngày 2026-12-15; spike S1b đạt (`livrables/reports/2026-12-15-spikes-s1-s3.md`) — vì `ip netns exec` nạp file người học ghi được vào `/etc` trước khi bỏ cap (review vòng 2, N1) — loại: giữ `ip netns exec` và chặn ghi `/etc/netns` bằng quyền file (người học là root).
-- 2026-12-16 — D13: lab `learner.sysAdmin: true` (chỉ module 2) truyền `--sysadmin` cho `node-shell` ở mọi bước setup/solution và mọi check (cùng terminal), và `node-shell --sysadmin` dùng `unshare --mount --propagation unchanged` để chỉ `/run/netns` (được `ip netns add` gắn `shared`) giữ namespace người học tạo giữa các shell trong khi mọi mount khác vẫn `private` — thay cho `--propagation private` làm mất namespace sau khi shell thoát. Rủi ro đã chấp nhận (người dùng, 2026-12-16): trong lab sysAdmin, người học có `SYS_ADMIN` nên có thể `umount` hoặc bind-mount đè `/run/netns/<node>` và làm shell, check của node đó vào namespace khác; kiểm mountpoint và inode của `node-shell` không phân biệt được. Chấm điểm ở lab sysAdmin vì vậy tin người học; thiệt hại chỉ trong sandbox của chính họ và Reset khôi phục. Nâng cấp nếu cần: ghi inode nsfs của từng node lúc setup và để `node-shell` so khớp.
+- 2026-12-16 — D13 [superseded 2026-12-16]: Lý do superseded: review sandbox-isolation E1 cho thấy shell người học giữ `CAP_SYS_ADMIN` trong container AppArmor unconfined có thể remount `/proc/sys` rw và ghi sysctl toàn cục của host (kể cả `kernel.core_pattern`), tức là người học thoát được ra host. Người dùng quyết định bỏ `learner.sysAdmin` và `--sysadmin`; `labs/m02/netns-veth` dùng các node do app tạo sẵn. (Trước đó: lab `learner.sysAdmin: true` truyền `--sysadmin` cho `node-shell` với `unshare --mount --propagation unchanged`.)

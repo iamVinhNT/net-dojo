@@ -77,7 +77,6 @@ describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
     const parsed = LabDetailResponse.parse(JSON.parse(res.body));
     expect(parsed.id).toBe('fixture-gateway');
     expect(parsed.nodes).toEqual(['client', 'router', 'server']);
-    expect(parsed.sysAdmin).toBe(false);
     expect(parsed.attempt).toEqual({
       started: false,
       hintLevel: 0,

@@ -5,11 +5,10 @@ import { TestSandbox, skipDocker } from './helpers/sandbox.js';
 // spike S1b and of security review round 3). Needs Docker and `npm run sandbox:build`.
 
 const DEFAULT_CAPS = ['--cap-add', 'NET_ADMIN', '--cap-add', 'SYS_ADMIN'];
-// Review round 3 follow-up: Docker's default set minus MKNOD, AUDIT_WRITE, FSETID, SYS_CHROOT, SETFCAP,
-// plus NET_ADMIN and SYS_ADMIN, with no-new-privileges.
+// D12 cap list: --cap-drop ALL plus the fixed capability list and no-new-privileges.
 const DROP_ALL_CAPS = [
   '--cap-drop', 'ALL',
-  ...['NET_ADMIN', 'SYS_ADMIN', 'SETPCAP', 'NET_RAW', 'NET_BIND_SERVICE', 'SETUID', 'SETGID', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL']
+  ...['NET_ADMIN', 'SYS_ADMIN', 'SETPCAP', 'NET_RAW', 'NET_BIND_SERVICE', 'SETUID', 'SETGID', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SYS_CHROOT']
     .flatMap((c) => ['--cap-add', c]),
   '--security-opt', 'no-new-privileges',
 ];
@@ -95,74 +94,70 @@ describe.skipIf(skipDocker).each([
       expect(capEff & (1n << 21n)).toBe(0n);
     });
 
-    it('keeps CAP_SYS_ADMIN only with --sysadmin (learner.sysAdmin labs)', async () => {
-      const plain = await box.shell('n1', 'ip netns add mine');
-      expect(plain.code).not.toBe(0);
-      const sys = await box.shell('n1', 'ip netns add mine && ip netns del mine', ['--sysadmin']);
-      expect(sys.code, sys.stderr).toBe(0);
-    });
-  });
+    it('drops CAP_SYS_ADMIN (bit 21) from CapBnd in node-shell and allows veth creation into an existing netns', async () => {
+      const status = await box.shell('n1', 'grep CapBnd /proc/self/status');
+      expect(status.code, status.stderr).toBe(0);
+      const capBnd = BigInt(`0x${status.stdout.trim().split(/\s+/)[1]}`);
+      expect(capBnd & (1n << 21n)).toBe(0n);
 
-  describe('sysadmin namespace persistence and mount isolation', () => {
-    it('persists a namespace created in one --sysadmin shell to subsequent node-shell calls', async () => {
-      const create = await box.shell(
-        'n1',
-        'ip netns add red && ip link add veth-a type veth peer name veth-b && ip link set veth-b netns red',
-        ['--sysadmin'],
-      );
-      expect(create.code, create.stderr).toBe(0);
+      const sysFlag = await box.exec(['/usr/local/bin/node-shell', '--sysadmin', 'n1', 'true']);
+      expect(sysFlag.code).not.toBe(0);
 
-      // Visible from a second --sysadmin shell after the first exited (and veth inside survived).
-      const inspectSys = await box.shell('n1', 'ip netns list | grep -Eq "^red([[:space:]]|$)" && ip -n red link show veth-b', ['--sysadmin']);
-      expect(inspectSys.code, inspectSys.stderr).toBe(0);
-      expect(inspectSys.stdout).toContain('veth-b');
-
-      // Also visible in /run/netns from the container and non-sysadmin list, without allowing entry.
-      const listPlain = await box.shell('n1', 'ip netns list');
-      expect(listPlain.code, listPlain.stderr).toBe(0);
-      expect(listPlain.stdout).toContain('red');
-      const enterPlain = await box.shell('n1', 'ip -n red link show');
-      expect(enterPlain.code).not.toBe(0);
-
-      const del = await box.shell('n1', 'ip netns del red', ['--sysadmin']);
-      expect(del.code, del.stderr).toBe(0);
-    });
-
-    it('does not propagate mounts made outside /run/netns in a --sysadmin shell', async () => {
-      const mntRes = await box.shell(
-        'n1',
-        'mount -t tmpfs none /mnt && touch /mnt/leaked && mkdir -p /srv/lab/n1/sub && mount -t tmpfs none /srv/lab/n1/sub && touch /srv/lab/n1/sub/leaked',
-        ['--sysadmin'],
-      );
-      expect(mntRes.code, mntRes.stderr).toBe(0);
-
-      const otherShell = await box.shell('n1', 'test ! -e /mnt/leaked && test ! -e /srv/lab/n1/sub/leaked');
-      expect(otherShell.code, 'mount outside /run/netns propagated to another node-shell').toBe(0);
-      const containerRoot = await box.exec(['/bin/sh', '-c', 'test ! -e /mnt/leaked && test ! -e /srv/lab/n1/sub/leaked']);
-      expect(containerRoot.code, 'mount outside /run/netns propagated to container root').toBe(0);
+      const veth = await box.shell('n1', 'ip link add veth-a type veth peer name veth-b && ip link set veth-b netns n2');
+      expect(veth.code, veth.stderr).toBe(0);
+      const clean = await box.shell('n1', 'ip link del veth-a');
+      expect(clean.code, clean.stderr).toBe(0);
     });
   });
 
   describe('what node-shell blocks (each probe must fail)', () => {
     it.each([
-      ['write a host-global sysctl', 'echo 60 > /proc/sys/vm/swappiness'],
+      ['check host-global sysctl is not writable', 'test -w /proc/sys/vm/swappiness'],
       ['mount a tmpfs', 'mount -t tmpfs none /mnt'],
-      ['create a namespace', 'ip netns add x'],
       ['enter another node (/run/netns/<B>)', 'nsenter --net=/run/netns/n2 true'],
-      ['unshare -Urm, then write a host sysctl', 'unshare -Urm sh -c "echo 60 > /proc/sys/vm/swappiness"'],
+      ['unshare -Urm, then check host sysctl is not writable', 'unshare -Urm sh -c "test -w /proc/sys/vm/swappiness"'],
       ['unshare -Urm, then remount /proc/sys rw', 'unshare -Urm sh -c "mount -o remount,rw /proc/sys"'],
-      ['unshare -Urmpf, mount proc, write a host sysctl', 'unshare -Urmpf sh -c "mount -t proc proc /proc && echo 60 > /proc/sys/vm/swappiness"'],
+      ['unshare -Urmpf, mount proc, check host sysctl is not writable', 'unshare -Urmpf sh -c "mount -t proc proc /proc && test -w /proc/sys/vm/swappiness"'],
       ['write /usr/bin', 'touch /usr/bin/x'],
       ['create /etc/ld.so.preload', 'touch /etc/ld.so.preload'],
       ['create /etc/netns', 'mkdir -p /etc/netns/n1'],
       ['exec a file from a tmpfs', 'cp /bin/true /tmp/t && /tmp/t'],
-      ['remount /proc/sys rw (works with full privileges)', 'mount -o remount,rw /proc/sys'],
       ['hold CAP_SYS_ADMIN', 'capsh --has-p=cap_sys_admin'],
       ['hold CAP_SYS_MODULE', 'capsh --has-p=cap_sys_module'],
       ['hold CAP_SYS_PTRACE', 'capsh --has-p=cap_sys_ptrace'],
     ])('%s', async (_what, script) => {
       const res = await box.shell('n1', script);
       expect(res.code, `${script} succeeded: ${res.stdout}`).not.toBe(0);
+    });
+
+    it('blocks AC2 privileged operations with permission errors (with full-privilege controls)', async () => {
+      const mk = await box.exec(['/bin/mkdir', '-p', '/tmp/ac2-proc']);
+      expect(mk.code, mk.stderr).toBe(0);
+
+      const controls: Array<[string, string[]]> = [
+        ['mount -o remount,rw /proc/sys', ['/usr/bin/unshare', '--mount', '/bin/sh', '-c', 'mount -o remount,rw /proc/sys']],
+        ['mount -t proc proc /tmp/ac2-proc', ['/usr/bin/unshare', '--mount', '/bin/sh', '-c', 'mount -t proc proc /tmp/ac2-proc']],
+        ['ip netns add x', ['/bin/sh', '-c', 'ip netns add ac2-ctrl && ip netns del ac2-ctrl']],
+        ['nsenter --net=/proc/1/ns/net true', ['/usr/bin/nsenter', '--net=/proc/1/ns/net', 'true']],
+      ];
+      for (const [label, argv] of controls) {
+        const ctrl = await box.exec(argv);
+        expect(ctrl.code, `control "${label}" failed: ${ctrl.stderr}`).toBe(0);
+      }
+
+      const probes: Array<[string, string]> = [
+        ['remount /proc/sys rw', 'mount -o remount,rw /proc/sys'],
+        ['mount proc onto a tmpdir', 'mount -t proc proc /tmp/ac2-proc'],
+        ['create a namespace', 'ip netns add x'],
+        ['enter PID 1 network namespace', 'nsenter --net=/proc/1/ns/net true'],
+      ];
+      for (const [label, script] of probes) {
+        const res = await box.shell('n1', script);
+        expect(res.code, `${label} unexpectedly succeeded: ${res.stdout}`).not.toBe(0);
+        expect(res.stderr, `${label} stderr`).toMatch(/Operation not permitted|Permission denied|permission denied/i);
+      }
+
+      await box.exec(['/bin/rmdir', '/tmp/ac2-proc']);
     });
 
     it('cannot read environ or open mem of a process the API started with full capabilities (ttyd)', async () => {
@@ -188,8 +183,8 @@ describe.skipIf(skipDocker).each([
 
     it('does not bind a resolv.conf that is a symlink', async () => {
       await box.exec(['/bin/sh', '-c', 'rm -f /srv/lab/n1/resolv.conf && ln -s /proc/sys/vm/swappiness /srv/lab/n1/resolv.conf']);
-      const res = await box.shell('n1', 'cat /etc/resolv.conf; echo 60 > /etc/resolv.conf && echo WROTE');
-      expect(res.stdout).not.toContain('WROTE');
+      const res = await box.shell('n1', 'cat /etc/resolv.conf; test -w /etc/resolv.conf && echo WRITABLE');
+      expect(res.stdout).not.toContain('WRITABLE');
     });
 
     it('gains nothing from racing a symlink into resolv.conf', async () => {
@@ -199,13 +194,12 @@ describe.skipIf(skipDocker).each([
         'cd /srv/lab/n1; for i in $(seq 300); do echo nameserver 10.0.0.1 > r.tmp; mv -f r.tmp resolv.conf; ' +
           'ln -sf /proc/sys/vm/swappiness resolv.conf; done',
       );
-      // A shell that got the sysctl bound sees a number; it writes the same value back (harmless) and
-      // reports whether the write went through.
-      const probe = 'c=$(cat /etc/resolv.conf 2>/dev/null); case "$c" in [0-9]*) echo BOUND; echo "$c" > /etc/resolv.conf 2>/dev/null && echo WROTE;; esac; exit 0';
+      // A shell that got the sysctl bound sees a number; it checks writability without writing to the host sysctl.
+      const probe = 'c=$(cat /etc/resolv.conf 2>/dev/null); case "$c" in [0-9]*) echo BOUND; test -w /etc/resolv.conf && echo WRITABLE;; esac; exit 0';
       const tries = await Promise.all(Array.from({ length: 30 }, () => box.shell('n1', probe)));
       await racer;
       const out = tries.map((t) => t.stdout).join('');
-      expect(out).not.toContain('WROTE');
+      expect(out).not.toContain('WRITABLE');
       expect(out, 'node-shell bound a symlink target it did not check').not.toContain('BOUND');
     });
 

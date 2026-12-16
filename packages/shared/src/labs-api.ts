@@ -57,7 +57,6 @@ export const LabDetailResponse = z.strictObject({
   objectives: z.array(z.string()),
   /** lesson.md, Markdown; the web renders it sanitized. */
   lesson: z.string(),
-  sysAdmin: z.boolean(),
   nodes: z.array(NodeName),
   checks: z.array(z.strictObject({ id: z.string(), description: z.string(), weight: z.number() })),
   attempt: LabAttempt,
