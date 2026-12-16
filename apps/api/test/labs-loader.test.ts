@@ -41,10 +41,12 @@ describe('labs loader & validator', () => {
   it('loads the valid fixture tree with repo-relative paths and zero problems', () => {
     const res = validateLabs(FIXTURES_DIR);
     expect(res.problems).toEqual([]);
-    expect(res.labs).toHaveLength(1);
-    expect(res.labs[0]?.id).toBe('fixture-gateway');
-    expect(res.labs[0]?.lesson).toContain('gateway');
-    expect(res.labs[0]?.solution.steps).toHaveLength(1);
+    expect(res.labs).toHaveLength(2);
+    const gateway = res.labs.find((l) => l.id === 'fixture-gateway');
+    const netns = res.labs.find((l) => l.id === 'fixture-netns');
+    expect(gateway?.lesson).toContain('gateway');
+    expect(gateway?.solution.steps).toHaveLength(1);
+    expect(netns?.learner.sysAdmin).toBe(true);
   });
 
   it('treats a missing or empty labs directory as valid (0 labs)', () => {

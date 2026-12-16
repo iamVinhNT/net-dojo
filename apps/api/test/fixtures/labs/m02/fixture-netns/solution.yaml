@@ -1,0 +1,70 @@
+steps:
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - netns
+      - add
+      - red
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - link
+      - add
+      - veth-host
+      - type
+      - veth
+      - peer
+      - name
+      - veth-red
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - link
+      - set
+      - veth-red
+      - netns
+      - red
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - addr
+      - add
+      - "10.20.0.1/24"
+      - dev
+      - veth-host
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - link
+      - set
+      - veth-host
+      - up
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - -n
+      - red
+      - addr
+      - add
+      - "10.20.0.2/24"
+      - dev
+      - veth-red
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - -n
+      - red
+      - link
+      - set
+      - veth-red
+      - up
+  - node: host
+    argv:
+      - /usr/sbin/ip
+      - -n
+      - red
+      - link
+      - set
+      - lo
+      - up
+explanation: "Tạo namespace red, tạo cặp veth nối host với red, gán IP 10.20.0.1/24 và 10.20.0.2/24 rồi bật UP các giao diện."

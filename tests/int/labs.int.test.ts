@@ -123,7 +123,7 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         expect(afterWaitCheck.checks.some((c) => c.error)).toBe(false);
 
         // Apply reference solution via runSteps
-        await runSteps(targets.containerName, lab.solution.steps);
+        await runSteps(targets.containerName, lab.solution.steps, { sysAdmin: lab.learner.sysAdmin });
 
         const solvedCheck = await runtime.checkLab(lab.id);
         expect(solvedCheck.allPassed).toBe(true);

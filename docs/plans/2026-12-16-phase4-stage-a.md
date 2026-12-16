@@ -205,7 +205,8 @@ Description: Phát hiện khi viết spec wave 4: `runSteps` và evaluator gọi
 Verify: - [ ] `NET_DOJO_HARNESS_MODULE=2 npm run test:int -- labs` - [ ] review `sandbox-isolation-reviewer` và correctness
 Depends on: 12
 Người dùng chọn 2026-12-16: làm task engine riêng trước lab namespace của module 2.
-Status: todo
+Review: vòng 1 correctness PASS, `sandbox-isolation-reviewer` PASS (probe Docker riêng: mọi mount của container private trừ `/run/netns`; mount ngoài `/run/netns` trong shell sysAdmin không lộ ra shell khác; `/run/netns` của host trống). Worker Antigravity, commit `fc79dc0`, `verify full` PASSED tree `2383f0af52a4`; merge 2026-12-16. Rủi ro người học bind-mount đè namespace node khác ở lab sysAdmin: người dùng chấp nhận, ghi vào D13. Để sau: probe thêm cho bind `resolv.conf` từ shell sysAdmin; ARCHITECTURE dòng 83 nói mọi mount khác private (`docker-init` là slave của host, chỉ nhận).
+Status: ACCEPT
 
 
 ### Task 13–16: Lab module 0, 1, 2, 3
@@ -218,6 +219,7 @@ Depends on: 7, 12
 Write scope (sole owner): `labs/<module>/`    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host (harness chạy tuần tự qua `flock`)
 Cách chạy (người dùng chọn 2026-12-16): mỗi module một worker Antigravity; lab namespace của module 2 làm sau khi Task 12b merge. Harness lọc module bằng `NET_DOJO_HARNESS_MODULE=<n> npm run test:int -- labs`.
+Review Task 13 (module 0, lab `debug-flow-layers`): correctness PASS vòng 1; `lab-content-reviewer` vòng 1 BLOCK (số tầng OSI tự mâu thuẫn trong bài), vòng 2 PASS. Merge 2026-12-16; lead sửa follow-up R2-F1 (một câu) khi merge. Báo cáo: `livrables/reviews/2026-12-16-labs-m00-r1.md`, `-r2.md`. Để sau: F4 (proxy `socat` trên server qua check mà không sửa nginx), F7.
 Status: todo
 
 ### Checkpoint cuối giai đoạn A

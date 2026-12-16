@@ -1,0 +1,32 @@
+steps:
+  - node: router
+    argv:
+      - /usr/sbin/ip
+      - link
+      - set
+      - eth1
+      - up
+  - node: client
+    argv:
+      - /usr/sbin/ip
+      - route
+      - add
+      - default
+      - via
+      - "10.10.1.1"
+      - dev
+      - eth0
+  - node: server
+    argv:
+      - /bin/sed
+      - -i
+      - s/127.0.0.1:8080/10.10.2.2:8080/
+      - /srv/lab/server/nginx.conf
+  - node: server
+    argv:
+      - /usr/sbin/nginx
+      - -c
+      - /srv/lab/server/nginx.conf
+      - -s
+      - reload
+explanation: "Khôi phục kết nối theo đúng chuỗi tầng: bật giao diện eth1 trên router (tầng link), thêm default route qua 10.10.1.1 trên client (tầng route), và cấu hình lại nginx trên server lắng nghe trên 10.10.2.2:8080 thay vì chỉ 127.0.0.1:8080 rồi reload (tầng port/dịch vụ)."

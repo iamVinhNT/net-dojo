@@ -291,4 +291,28 @@ describe('LabRuntime', () => {
     });
     expect(resetRes.attempt.lastResult).toBeUndefined();
   });
+
+  it('passes sysAdmin flag to createNodeRunner only when lab.learner.sysAdmin is true', async () => {
+    const createRunnerSpy = vi.fn(() => async () => ({ code: 0, stdout: '', stderr: '' }));
+    labs = [
+      makeLab({ id: 'normal-lab', learner: { sysAdmin: false } }),
+      makeLab({ id: 'sysadmin-lab', module: 2, learner: { sysAdmin: true } }),
+    ];
+    const rt = new LabRuntime({
+      getLabs: () => labs,
+      progress,
+      sandbox: { containerName: 'net-dojo-test-sandbox', startSandbox: startSandboxMock },
+      evaluateChecks: evaluateChecksMock,
+      createNodeRunner: createRunnerSpy,
+      logger: { error: vi.fn() },
+    });
+
+    await rt.startLab('normal-lab');
+    await rt.checkLab('normal-lab');
+    expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox', { sysAdmin: false });
+
+    await rt.startLab('sysadmin-lab');
+    await rt.checkLab('sysadmin-lab');
+    expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox', { sysAdmin: true });
+  });
 });
