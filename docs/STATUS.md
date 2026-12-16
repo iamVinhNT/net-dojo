@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
+Cập nhật: 2026-12-16 20:20 +0700. Lộ trình theo skill `new-project`.
 
 | Phase | Trạng thái | Bằng chứng |
 |---|---|---|
@@ -10,7 +10,7 @@ Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
 | 2. Architecture → `docs/ARCHITECTURE.md` | Xong, người dùng duyệt v4 2026-12-15 (review bảo mật vòng 3 PASS) | Spike S1–S3 và S1b `livrables/reports/2026-12-15-spikes-s1-s3.md`; người dùng chọn sandbox phương án 1, chấp nhận D8 và D11; review `livrables/reviews/2026-12-15-architecture-security-r3.md` |
 | UI context (impeccable init) | Xong 2026-12-15 | `PRODUCT.md`; DESIGN.md chờ phase 3 |
 | 3. Skeleton (chép từ Kube Dojo) | Xong 2026-12-16, commit `b3f2984` | Plan `docs/plans/2026-12-15-phase3-skeleton.md` (duyệt 2026-12-15); `verify.sh full` xem mục Verify phase 3 |
-| 4. Tính năng theo thứ tự MVP | Giai đoạn A: wave 1, 2, 3 xong (checkpoint wave 3 qua); wave 4 xong (Task 12, 12b, 13–16 ACCEPT); tiếp theo checkpoint cuối giai đoạn A | `docs/plans/2026-12-16-phase4-stage-a.md` (duyệt 2026-12-16) |
+| 4. Tính năng theo thứ tự MVP | Giai đoạn A xong, chờ người dùng duyệt sang giai đoạn B: wave 1–4 ACCEPT; checkpoint cuối qua sau gia cố H1–H5 (`verify full` PASSED tree `986ab5379ebb`, `main` `ccbd15b`) | `docs/plans/2026-12-16-phase4-stage-a.md`, `docs/plans/2026-12-16-stage-a-hardening.md`, spec `docs/specs/2026-12-16-stage-a-hardening.md` v4 |
 | 5. Phát hành | Không áp dụng như sản phẩm công khai: app chỉ chạy cục bộ | — |
 
 ## Verify khung context (2026-12-15)
@@ -31,4 +31,15 @@ Cập nhật: 2026-12-15 23:59 +0700. Lộ trình theo skill `new-project`.
 
 ## Bước tiếp theo
 
-Wave 1 của giai đoạn A xong (commit `782d90f`). Wave 2: Task 4, 5, 6 do worker Antigravity viết, ACCEPT sau review và đã merge vào `main` (`ffe5efc`, `70fe759`, `62e0bb6`, 2026-12-16; chưa push). Task 7 (runtime, tiến độ, POST routes, harness) ACCEPT sau 2 vòng review, merge 2026-12-16; checkpoint wave 2 bằng curl qua. Wave 3 (2026-12-16, worker Antigravity, lead review): Task 9 topology ACCEPT vòng 1, Task 8 terminal ACCEPT vòng 2 (vòng 1 security BLOCK: upgrade WebSocket giả làm sập API, lỗi có sẵn trong Kube Dojo `ce7085b`), Task 11a khung web ACCEPT vòng 1; đã merge (`cfa066c`, `1368f78`, `76f160c`; chưa push). Task 11b (Labs, LabDetail, Terminal, Topology) ACCEPT sau 2 vòng review và sửa nhỏ do lead tự kiểm theo quyết định của người dùng; merge `697ab43`. Checkpoint wave 3 bằng app thật qua (2026-12-16). Wave 4 (2026-12-16, worker Antigravity, lead review): Task 12 curriculum và coverage ACCEPT vòng 1 (`6dede5c`); Task 12b lab sysAdmin ACCEPT vòng 1, correctness và sandbox-isolation PASS, rủi ro người học đè namespace node trong lab sysAdmin được người dùng chấp nhận (D13) (`0b72055`); 10 lab module 0–3 ACCEPT sau review correctness và `lab-content-reviewer` (module 0 `f4352cb` 2 vòng, module 1 `3bc1800`, module 2 `23cb7da`, module 3 `98114a1` 2 vòng; báo cáo trong `livrables/reviews/`). Chưa push. Tiếp theo: checkpoint cuối giai đoạn A (`verify full`, AC34 chạy cùng Kube Dojo, review correctness, security, sandbox-isolation, UI) và các follow-up "Để sau" trong plan. Q1 giấy phép nguồn vẫn mở. Người dùng chọn 2026-12-16: phần nft của AC4 là khoảng trống bảo đảm bằng thiết kế (PRD v5). Follow-up đã biết: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); `DOCKER_HOST` mặc định cho kind (giai đoạn C).
+Giai đoạn A xong (2026-12-16), chưa push. Checkpoint cuối:
+- AC34 chạy cùng Kube Dojo: qua, chỉ thêm tài nguyên `net-dojo-*`, không đụng `kube-dojo-*` hay network `kind`.
+- Review toàn giai đoạn A vòng 1: correctness, security PASS; sandbox-isolation PASS kèm E1 (lab `learner.sysAdmin` ghi được sysctl của host); UI BLOCK (B1–B3), lead sửa; vòng 2 UI còn N1 (topology). Người dùng chọn gộp E1, N1 và follow-up vào spec gia cố.
+- Gia cố (plan NETDOJO-PLN-003, worker Antigravity, mỗi task tối đa hai vòng review, đều ACCEPT):
+  - H1 bỏ `learner.sysAdmin`, `netns-veth` dùng node do app tạo (D13 superseded).
+  - H3 tiến độ không mất im lặng, topology xếp chồng đọc được, viền focus.
+  - H2 test tích hợp dùng sandbox `net-dojo-test-*` riêng, harness kiểm từng check lúc Start, ảnh chụp host gồm sysctl, `argv[0]` tuyệt đối.
+  - H4 route terminal GET kiểm Origin, danh sách phiên không có token, regex chỉ chạy trên 64 KiB đầu, credential ttyd không còn trong argv trên host (AC16 thu hẹp, người dùng chọn).
+  - H5 bộ lọc egress `nft netdev` ở netns gốc của sandbox (D14) chặn thoát ra bridge host qua macvlan/ipvlan; vòng 1 bị vượt bằng mark tự đặt, vòng 2 dùng `skuid 0` và mark ARP ngẫu nhiên, probe thật PASS.
+- Follow-up đã ghi trong plan gia cố, mục "Để sau" của từng task. Đáng làm sớm: 3 regex m03 còn bậc hai (46–110 ms trên 64 KiB); đối chứng ipvlan l3 trong `sandbox-egress.int.test.ts` đôi khi fail lần đầu.
+
+Tiếp theo: người dùng duyệt sang giai đoạn B. Q1 giấy phép nguồn vẫn mở. Follow-up cũ: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); `DOCKER_HOST` mặc định cho kind (giai đoạn C).
