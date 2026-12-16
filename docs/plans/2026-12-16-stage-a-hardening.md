@@ -64,7 +64,7 @@ Verify: - [ ] `npm run test:int` - [ ] `npm run labs:validate` - [ ] `bash scrip
 Depends on: H1 (schema và loader)
 Write scope (sole owner): `apps/api/src/config/`, `apps/api/src/env/sandbox.ts` (chỉ phần chọn tên), `packages/shared/src/lab.ts`, `apps/api/src/labs/loader/`, `labs/m01/`, `tests/int/` (trừ file mới của H4), `scripts/`.    Off limits: `apps/web/`, `apps/api/src/terminal/`, `apps/api/src/labs/evaluator/`.
 Review: correctness, `sandbox-isolation-reviewer` (vì có test host-diff).
-Status: dispatched (2026-12-16, dispatch `ctx_879225af981c`, worktree `w6-h2-harness`)
+Status: REPAIR (2026-12-16). Candidate `a40ed54`, `verify full` PASSED tree `50a462906e93`. Vòng 1: correctness PASS, sandbox-isolation BLOCK (AC5: teardown xóa decoy theo tên `net-dojo-sandbox`, có thể xóa sandbox thật nếu người học bấm Start khi test chạy). Đã gửi sửa (dispatch `ctx_3975b650e431`): xóa theo ID, bỏ `knownVeths`, lọc tên bridge test theo tiền tố, chụp lại host-diff một lần khi chỉ khác veth chưa có master, ghi ID `net-dojo-net`.
 
 ### Task H4: Terminal và evaluator: token, Origin, giới hạn regex, credential ttyd
 Type: implement    Size: M
@@ -75,7 +75,7 @@ Verify: - [ ] `npx vitest related --run <files>` - [ ] `npm run test:int -- term
 Depends on: H1 (session-manager, evaluator), H3 (web)
 Write scope (sole owner): `apps/api/src/terminal/`, `apps/api/src/routes/terminal.ts`, `apps/api/src/server/guards.ts`, `apps/api/src/labs/evaluator/`, `images/sandbox/` (nếu cần wrapper ttyd), `apps/web/src/components/terminal/`, `apps/web/src/lib/`, `tests/int/ttyd-credential.int.test.ts`; test của các file đó.    Off limits: phạm vi của H2.
 Review: correctness, security, `sandbox-isolation-reviewer` (terminal, process execution).
-Status: dispatched (2026-12-16, dispatch `ctx_8d24bd288ab4`, worktree `w6-h4-terminal`)
+Status: REPAIR (2026-12-16). Candidate `8cb746a`, `verify full` PASSED tree `6846bbb2c018`. Vòng 1: correctness PASS, sandbox-isolation PASS, security BLOCK (AC15: 4 regex lab mở đầu bằng lookahead không neo, O(n²), 1,7–5,6 s trên 64 KiB). Đã gửi sửa (dispatch `ctx_f7da6a1d77ae`): neo `^(?=…)`, test chặn lookahead không neo, credential chỉ lấy từ `overrides`, probe phải thấy `ttyd-wrapper`. Lead cập nhật bullet Terminal trong ARCHITECTURE lúc merge.
 
 ### Task H5: Lọc egress của sandbox (macvlan, ipvlan qua netns gốc)
 Type: implement    Size: M
