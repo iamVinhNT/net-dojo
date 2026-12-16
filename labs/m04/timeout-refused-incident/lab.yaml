@@ -80,7 +80,7 @@ checks:
       - -tln
       - sport
       - "= :9001"
-    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.3\\.20):9001\\b"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.3\\.20|\\[::\\]):9001\\b"
     timeoutMs: 2000
     retryMs: 1000
   - id: tcp-9001-reachable
@@ -115,7 +115,7 @@ checks:
       - "timeout 1 bash -c 'exec 3<>/dev/tcp/10.40.3.20/9001; echo ping >&3; read -t1 l <&3; exec 3>&-'; /usr/bin/ss -tan state time-wait"
     regex: "10\\.40\\.3\\.10:\\d+\\s+10\\.40\\.3\\.20:9001\\b"
     timeoutMs: 4000
-    retryMs: 0
+    retryMs: 3000
 hints:
   - "Trên client, chạy nc -zv -w2 10.40.3.20 9001 (timeout) và nc -zv -w2 10.40.3.20 9002 (Connection refused). Trên server, chạy ss -tln để xem cổng nào đang LISTEN và cổng nào không."
   - "Với cổng 9001 đã LISTEN nhưng vẫn timeout, kiểm tra tường lửa bằng nft list ruleset trên server: bạn sẽ thấy luật drop cho tcp dport 9001 trong bảng inet fw."

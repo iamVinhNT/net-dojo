@@ -24,13 +24,13 @@ Khi in gói TCP, `tcpdump` hiển thị phần cờ trong cặp ngoặc vuông `
 
 Các tùy chọn quan trọng khi dùng `tcpdump`:
 
-- `-n` / `-nn`: không phân giải tên miền (`-n`) và không đổi số cổng thành tên dịch vụ (`-nn`), giúp lệnh nhanh và chính xác.
+- `-n`: không phân giải địa chỉ IP lẫn số cổng thành tên (theo `tcpdump(1)` từ bản 4.9.2; `-nn` là cách viết cũ cho cùng tác dụng), giúp lệnh nhanh và chính xác.
 - `-i eth0`: chọn giao diện mạng cần bắt.
-- `-c 4`: dừng sau khi bắt đủ 4 gói (tránh chạy vô hạn).
+- `-c 10`: dừng sau khi bắt đủ 10 gói (tránh chạy vô hạn).
 - `-U`: ghi gói ra đĩa ngay lập tức (packet-buffered) thay vì đợi đầy bộ đệm.
 - `-w <tệp>` và `-r <tệp>`: ghi gói thô ra tệp và đọc lại để phân tích sau.
 
-*(Lưu ý môi trường: trong sandbox này, `tcpdump` bị giới hạn bởi profile bảo mật AppArmor nên chỉ được phép ghi và đọc tệp có đuôi **`.pcap`** hoặc **`.cap`**, đặt trong `/srv/lab/<node>/`, ví dụ `/srv/lab/client/handshake.pcap`.)*
+*(Lưu ý môi trường: profile bảo mật AppArmor trên máy chủ giới hạn `tcpdump` theo **đuôi tệp** — chỉ cho phép ghi và đọc tệp có đuôi **`.pcap`** hoặc **`.cap`**. Quy ước của lab là lưu tệp trong `/srv/lab/<node>/`, ví dụ `/srv/lab/client/handshake.pcap`.)*
 
 ## 2. Cách quan sát
 
@@ -43,19 +43,21 @@ ss -tln sport = :9000
 Trên `client`, có một vòng lặp đang định kỳ tạo kết nối tới `10.40.2.20:9000`. Bạn có thể xem nhanh bằng `tcpdump` ra màn hình:
 
 ```sh
-tcpdump -nn -i eth0 -c 3 tcp port 9000
+tcpdump -n -i eth0 -c 3 tcp port 9000
 ```
 
 ## 3. Nhiệm vụ
 
-Trên **`client`**, hãy dùng `tcpdump` bắt lưu lượng bắt tay TCP với `10.40.2.20` cổng `9000` trên giao diện `eth0` và ghi vào tệp **`/srv/lab/client/handshake.pcap`** (bắt ít nhất 4 gói để thu được cả `SYN` và `SYN-ACK`).
+Trên **`client`**, hãy dùng `tcpdump` bắt lưu lượng bắt tay TCP với `10.40.2.20` cổng `9000` trên giao diện `eth0` và ghi vào tệp **`/srv/lab/client/handshake.pcap`** (bắt đủ gói để thu được cả `SYN` và `SYN-ACK`, ví dụ `-c 10`).
+
+*(Quan trọng: trước khi bấm Check, hãy đảm bảo `tcpdump` đã dừng hẳn bằng `-c` hoặc `Ctrl-C`, hoặc dùng `-U` để tránh tệp pcap bị ghi dở bộ đệm.)*
 
 ## 4. Cách tự kiểm tra
 
-Đọc lại tệp vừa bắt bằng `tcpdump -nnr`:
+Đọc lại tệp vừa bắt bằng `tcpdump -nr`:
 
 ```sh
-tcpdump -nnr /srv/lab/client/handshake.pcap
+tcpdump -nr /srv/lab/client/handshake.pcap
 ```
 
 Kết quả mẫu sẽ hiển thị rõ các bước bắt tay:

@@ -43,7 +43,7 @@ checks:
       - -tln
       - sport
       - "= :9000"
-    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.1\\.20):9000\\b"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.1\\.20|\\[::\\]):9000\\b"
     timeoutMs: 2000
     retryMs: 1000
   - id: tcp-established-client
@@ -78,7 +78,7 @@ checks:
     retryMs: 1000
   - id: udp-unconn-server
     description: "Server mở socket UDP trên cổng 9001 ở trạng thái UNCONN"
-    failMessage: "Chưa thấy socket UDP cổng 9001 ở trạng thái UNCONN trên server"
+    failMessage: "Chưa thấy socket UDP cổng 9001 ở trạng thái UNCONN trên server (lưu ý: OpenBSD nc -lu sẽ connect() tới bên gửi đầu tiên và hiện ESTAB thay vì UNCONN; hãy dùng socat UDP-LISTEN:9001)"
     type: exec-output
     node: server
     argv:

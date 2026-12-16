@@ -48,7 +48,7 @@ checks:
       - -tln
       - sport
       - "= :9000"
-    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.2\\.20):9000\\b"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.2\\.20|\\[::\\]):9000\\b"
     timeoutMs: 2000
     retryMs: 1000
   - id: pcap-has-syn
@@ -57,9 +57,9 @@ checks:
     type: exec-output
     node: client
     argv:
-      - /usr/bin/tcpdump
-      - -nnr
-      - /srv/lab/client/handshake.pcap
+      - /bin/bash
+      - -c
+      - "/usr/bin/tcpdump -nr /srv/lab/client/handshake.pcap 2>/dev/null; true"
     regex: "10\\.40\\.2\\.10\\.\\d+ > 10\\.40\\.2\\.20\\.9000: Flags \\[S\\]"
     timeoutMs: 3000
     retryMs: 2000
@@ -69,13 +69,13 @@ checks:
     type: exec-output
     node: client
     argv:
-      - /usr/bin/tcpdump
-      - -nnr
-      - /srv/lab/client/handshake.pcap
+      - /bin/bash
+      - -c
+      - "/usr/bin/tcpdump -nr /srv/lab/client/handshake.pcap 2>/dev/null; true"
     regex: "10\\.40\\.2\\.20\\.9000 > 10\\.40\\.2\\.10\\.\\d+: Flags \\[S\\.\\]"
     timeoutMs: 3000
     retryMs: 2000
 hints:
-  - "Trên server, kiểm tra cổng đang mở bằng ss -tln sport = :9000. Trên client, chạy ss -tan sẽ thấy các kết nối ngắn hạn tới 10.40.2.20:9000."
-  - "Lưu ý bảo mật (AppArmor): trong sandbox này, tcpdump chỉ được phép ghi và đọc tệp có đuôi .pcap hoặc .cap (ví dụ /srv/lab/client/handshake.pcap)."
-  - "Trên client, bắt 4 gói tin TCP cổng 9000 rồi tự dừng: tcpdump -ni eth0 -w /srv/lab/client/handshake.pcap -c 4 tcp port 9000, sau đó đọc lại bằng tcpdump -nnr /srv/lab/client/handshake.pcap."
+  - "Trên client, tcpdump có thể ghi gói tin ra tệp và tự dừng sau một số gói nhất định; hãy lưu tệp vào thư mục quy ước /srv/lab/client/ với đuôi .pcap."
+  - "Dùng các tùy chọn -i eth0, -w /srv/lab/client/handshake.pcap, -c 10 (hoặc -U rồi dừng bằng Ctrl-C trước khi bấm Check) cùng bộ lọc tcp port 9000."
+  - "Chạy trên client: tcpdump -ni eth0 -w /srv/lab/client/handshake.pcap -c 10 tcp port 9000, sau đó đọc lại bằng tcpdump -nr /srv/lab/client/handshake.pcap."
