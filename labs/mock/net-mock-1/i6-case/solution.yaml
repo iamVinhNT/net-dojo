@@ -1,10 +1,30 @@
 steps:
-  - node: i6-b
+  - node: i6-proxy
+    file: haproxy.cfg
+    content: |
+      global
+        pidfile /srv/lab/i6-proxy/haproxy.pid
+        stats socket /srv/lab/i6-proxy/admin.sock mode 660 level admin
+
+      defaults
+        mode http
+        timeout connect 2s
+        timeout client 5s
+        timeout server 5s
+
+      frontend web
+        bind 10.60.1.1:80
+        default_backend app
+
+      backend app
+        balance roundrobin
+        option forwardfor
+        option httpchk GET /health
+        server s1 10.60.2.11:8080 check inter 300ms fall 2 rise 1
+        server s2 10.60.2.12:8080 check inter 300ms fall 2 rise 1
+  - node: i6-proxy
     argv:
-      - /usr/sbin/ip
-      - addr
-      - add
-      - "10.60.1.2/24"
-      - dev
-      - eth0
-explanation: "Gán 10.60.1.2/24 cho eth0 của i6-b."
+      - /bin/bash
+      - -c
+      - "/usr/sbin/haproxy -D -f /srv/lab/i6-proxy/haproxy.cfg -sf $(cat /srv/lab/i6-proxy/haproxy.pid)"
+explanation: "HAProxy trên i6-proxy kiểm tra tình trạng backend qua đường dẫn /healthz trong khi nginx trên i6-be1 và i6-be2 phục vụ /health (và trả 404 cho /healthz), khiến cả s1 và s2 bị đánh dấu DOWN (503). Sửa option httpchk GET /health và nạp lại HAProxy bằng -sf giúp hai backend lên trạng thái UP."

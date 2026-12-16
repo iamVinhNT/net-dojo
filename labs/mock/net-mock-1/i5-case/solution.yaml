@@ -1,10 +1,26 @@
 steps:
-  - node: i5-b
+  - node: i5-app
+    file: nftables.conf
+    content: |
+      table inet fw {
+        chain input {
+          type filter hook input priority filter; policy drop;
+          ct state invalid drop
+          ct state established,related accept
+          iif "lo" accept
+          tcp dport 80 accept
+        }
+      }
+  - node: i5-app
     argv:
-      - /usr/sbin/ip
-      - addr
-      - add
-      - "10.50.1.2/24"
-      - dev
-      - eth0
-explanation: "Gán 10.50.1.2/24 cho eth0 của i5-b."
+      - /usr/sbin/nft
+      - flush
+      - table
+      - inet
+      - fw
+  - node: i5-app
+    argv:
+      - /usr/sbin/nft
+      - -f
+      - /srv/lab/i5-app/nftables.conf
+explanation: "Chain inet fw input trên i5-app đặt policy drop nhưng thiếu rule ct state established,related accept, nên các gói tin trả về từ i5-db (SYN-ACK) bị chặn ở chiều vào. Thêm ct state established,related accept giúp i5-app nhận được phản hồi cho các kết nối chủ động mở ra ngoài mà vẫn giữ policy drop."
