@@ -1,0 +1,41 @@
+steps:
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - table
+      - inet
+      - fw
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - chain
+      - inet
+      - fw
+      - input
+      - "{ type filter hook input priority 0; policy drop; }"
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - iif
+      - lo
+      - accept
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - add
+      - rule
+      - inet
+      - fw
+      - input
+      - tcp
+      - dport
+      - "80"
+      - accept
+explanation: "Tạo bảng inet fw cùng base chain input gắn hook input với policy drop để chặn mặc định mọi gói tin đi vào server, sau đó thêm rule cho phép giao diện loopback (lo) và cổng TCP 80. Nhờ đó HTTP cổng 80 hoạt động bình thường còn cổng 8080 bị chặn (timeout)."

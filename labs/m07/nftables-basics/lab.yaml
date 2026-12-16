@@ -1,0 +1,121 @@
+id: nftables-basics
+title: "Tạo table, chain và hook cơ bản trong nftables"
+module: 7
+competencies:
+  - net.7.nftables-basics
+  - net.7.iptables-mapping
+kind: guided
+level: 2
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Hiểu cấu trúc phân cấp table, chain, hook, priority và policy trong nftables"
+  - "Tạo bảng inet fw với base chain input dùng policy drop để chặn mặc định và chỉ mở cổng 80"
+  - "Đối chiếu cú pháp rule giữa nftables và iptables-nft (iptables-translate)"
+topology:
+  nodes:
+    - client
+    - server
+  links:
+    - a: "client:eth0"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.70.1.10/24"
+    "server:eth0":
+      - "10.70.1.20/24"
+setup:
+  steps:
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 80;
+            location / { return 200 "nft-basics-ok\n"; }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+    - node: server
+      argv:
+        - /usr/sbin/nginx
+        - -c
+        - /srv/lab/server/nginx.conf
+    - node: server
+      argv:
+        - /bin/bash
+        - -c
+        - "setsid /usr/bin/socat TCP-LISTEN:8080,fork,reuseaddr EXEC:/bin/cat >/dev/null 2>&1 < /dev/null &"
+checks:
+  - id: nft-chain-policy-drop
+    description: "Bảng inet fw có chain input gắn hook input với policy drop"
+    failMessage: "Chưa có bảng inet fw với chain input gắn hook input và policy drop trên server"
+    type: exec-output
+    node: server
+    argv:
+      - /usr/sbin/nft
+      - -n
+      - list
+      - chain
+      - inet
+      - fw
+      - input
+    regex: "type filter hook input priority (?:filter|0); policy drop;"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: nft-loopback-accept
+    description: "Chain input cho phép lưu lượng loopback (lo)"
+    failMessage: "Chưa thấy rule cho phép giao diện loopback (iif \"lo\" accept hoặc iifname \"lo\" accept)"
+    type: exec-output
+    node: server
+    argv:
+      - /usr/sbin/nft
+      - -n
+      - list
+      - chain
+      - inet
+      - fw
+      - input
+    regex: "(?:iif|iifname) \"lo\" accept"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: http-port-80-open
+    description: "Client truy cập được HTTP trên cổng 80 của server"
+    failMessage: "Client không truy cập được http://10.70.1.20/ (cổng 80 bị chặn hoặc nginx chưa chạy)"
+    atStart: pass
+    type: http
+    from: client
+    url: "http://10.70.1.20/"
+    status: 200
+    bodyContains: "nft-basics-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: port-8080-blocked
+    description: "Kết nối từ client tới cổng 8080 của server bị tường lửa chặn (timeout)"
+    failMessage: "Cổng 8080 trên server vẫn đang mở cho client (cần policy drop và không mở cổng 8080)"
+    type: reachable
+    from: client
+    to: "10.70.1.20"
+    proto: tcp
+    port: 8080
+    expect: timeout
+    timeoutMs: 2000
+    retryMs: 2000
+hints:
+  - "Trên server, tạo bảng họ inet tên fw và chain input gắn hook input với policy drop: nft add table inet fw && nft add chain inet fw input '{ type filter hook input priority 0; policy drop; }'."
+  - "Lưu ý nếu đặt policy drop trước khi thêm rule accept, mọi gói tin mới vào server sẽ bị chặn ngay. Hãy thêm rule cho phép loopback và cổng 80: nft add rule inet fw input iif \"lo\" accept && nft add rule inet fw input tcp dport 80 accept."
+  - "Kiểm tra lại toàn bộ chain bằng nft -n list chain inet fw input để chắc chắn thấy policy drop, iif \"lo\" accept và tcp dport 80 accept."
