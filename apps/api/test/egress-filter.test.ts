@@ -8,6 +8,7 @@ import {
 } from '../src/docker/index.js';
 import {
   buildEgressRuleset,
+  generateArpMark,
   installEgressFilter,
   parseContainerNetworkIdentity,
 } from '../src/env/egress-filter.js';
@@ -99,22 +100,27 @@ describe('env/egress-filter', () => {
   });
 
   describe('buildEgressRuleset', () => {
-    it('builds nftables ruleset binding skuid 0 mark, ARP, IPv4, MAC, and drop policy', () => {
-      const ruleset = buildEgressRuleset('AA:BB:CC:DD:EE:01', '10.200.5.2');
-      expect(ruleset).toContain('table ip sandbox_mark');
-      expect(ruleset).toContain('meta skuid 0 meta mark set 0x1');
+    it('builds nftables ruleset without sandbox_mark, using skuid 0 for IPv4 and random mark for ARP', () => {
+      const mark = generateArpMark();
+      expect(mark).toMatch(/^0x[0-9a-f]{8}$/);
+      expect(mark).not.toBe('0x00000000');
+
+      const ruleset = buildEgressRuleset('AA:BB:CC:DD:EE:01', '10.200.5.2', mark);
+      expect(ruleset).not.toContain('sandbox_mark');
       expect(ruleset).toContain('table arp sandbox_arp_mark');
+      expect(ruleset).toContain(`meta mark set ${mark}`);
       expect(ruleset).toContain('table netdev sandbox_egress');
       expect(ruleset).toContain('type filter hook egress device eth0 priority 0; policy drop;');
-      expect(ruleset).toContain('meta mark != 0x1 drop');
       expect(ruleset).toContain('ether saddr != aa:bb:cc:dd:ee:01 drop');
-      expect(ruleset).toContain('ether type arp arp saddr ip == 10.200.5.2 accept');
-      expect(ruleset).toContain('ip saddr == 10.200.5.2 accept');
+      expect(ruleset).toContain(`ether type arp meta mark ${mark} arp saddr ip == 10.200.5.2 accept`);
+      expect(ruleset).toContain('ip saddr == 10.200.5.2 meta skuid 0 accept');
+      expect(ruleset).toMatch(/IPv6.*dropped by policy/i);
     });
 
-    it('rejects invalid MAC or IPv4 inputs', () => {
+    it('rejects invalid MAC, IPv4, or ARP mark inputs', () => {
       expect(() => buildEgressRuleset('aa:bb:cc:dd:ee:01\nflush ruleset', '10.0.0.2')).toThrow(/MAC/i);
       expect(() => buildEgressRuleset('aa:bb:cc:dd:ee:01', '10.0.0.2; drop')).toThrow(/IPv4/i);
+      expect(() => buildEgressRuleset('aa:bb:cc:dd:ee:01', '10.0.0.2', '1')).toThrow(/mark/i);
     });
   });
 
@@ -124,10 +130,10 @@ describe('env/egress-filter', () => {
       await expect(installEgressFilter('net-dojo-sandbox', 'bridge')).rejects.toThrow(ForeignNameError);
     });
 
-    it('inspects container and loads nft ruleset via /usr/sbin/nft -f -', async () => {
+    it('inspects container via `docker container inspect` and loads nft ruleset with a random ARP mark', async () => {
       setDockerRunner(async (cmd, args, opts) => {
         calls.push({ cmd, args, input: opts?.input });
-        if (args[2] === 'inspect') {
+        if (args[2] === 'container' && args[3] === 'inspect') {
           return {
             stdout: JSON.stringify({
               'net-dojo-test-net': { MacAddress: '32:dc:00:7c:15:13', IPAddress: '10.200.5.2' },
@@ -140,11 +146,13 @@ describe('env/egress-filter', () => {
       });
 
       await installEgressFilter('net-dojo-test-ctr', 'net-dojo-test-net');
+      await installEgressFilter('net-dojo-test-ctr', 'net-dojo-test-net');
 
-      expect(calls).toHaveLength(2);
+      expect(calls).toHaveLength(4);
       expect(calls[0]?.args).toEqual([
         '--context',
         'default',
+        'container',
         'inspect',
         '--format',
         '{{json .NetworkSettings.Networks}}',
@@ -160,8 +168,16 @@ describe('env/egress-filter', () => {
         '-f',
         '-',
       ]);
-      expect(calls[1]?.input).toContain('ether saddr != 32:dc:00:7c:15:13 drop');
-      expect(calls[1]?.input).toContain('ip saddr == 10.200.5.2 accept');
+      const ruleset1 = calls[1]?.input ?? '';
+      const ruleset2 = calls[3]?.input ?? '';
+      expect(ruleset1).not.toContain('sandbox_mark');
+      expect(ruleset1).toContain('ether saddr != 32:dc:00:7c:15:13 drop');
+      expect(ruleset1).toContain('ip saddr == 10.200.5.2 meta skuid 0 accept');
+      const m1 = /meta mark set (0x[0-9a-f]{8})/.exec(ruleset1)?.[1];
+      const m2 = /meta mark set (0x[0-9a-f]{8})/.exec(ruleset2)?.[1];
+      expect(m1).toMatch(/^0x[0-9a-f]{8}$/);
+      expect(m2).toMatch(/^0x[0-9a-f]{8}$/);
+      expect(m1).not.toBe(m2);
     });
 
     it('causes startSandbox to fail and remove container if filter install fails', async () => {
@@ -169,6 +185,15 @@ describe('env/egress-filter', () => {
       setDockerRunner(async (cmd, args, opts) => {
         calls.push({ cmd, args, input: opts?.input });
         if (args[2] === 'container' && args[3] === 'inspect') {
+          if (args.includes('{{json .NetworkSettings.Networks}}')) {
+            return {
+              stdout: JSON.stringify({
+                'net-dojo-net': { MacAddress: '32:dc:00:7c:15:13', IPAddress: '10.200.5.2' },
+              }),
+              stderr: '',
+              exitCode: 0,
+            };
+          }
           inspectContainerCount++;
           return inspectContainerCount === 1
             ? (() => {
@@ -178,15 +203,6 @@ describe('env/egress-filter', () => {
         }
         if (args[2] === 'network' && args[3] === 'inspect') {
           return { stdout: 'net-dojo-net\ttrue\n', stderr: '', exitCode: 0 };
-        }
-        if (args[2] === 'inspect') {
-          return {
-            stdout: JSON.stringify({
-              'net-dojo-net': { MacAddress: '32:dc:00:7c:15:13', IPAddress: '10.200.5.2' },
-            }),
-            stderr: '',
-            exitCode: 0,
-          };
         }
         if (args[2] === 'exec' && args.includes('/usr/sbin/nft')) {
           throw new ProcessError('nft failed', 1, '', 'Operation not permitted');

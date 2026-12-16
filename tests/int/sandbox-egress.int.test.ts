@@ -14,6 +14,12 @@ interface NetworkTargets {
   eth0IfIndex: string;
 }
 
+type ProbeMode =
+  | 'macvlan-bridge'
+  | 'macvlan-passthru-selfmark'
+  | 'ipvlan-l2'
+  | 'ipvlan-l3';
+
 function httpGetStatus(host: string, port: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const req = http.get({ host, port, path: '/', timeout: 5000 }, (res) => {
@@ -25,6 +31,19 @@ function httpGetStatus(host: string, port: number): Promise<number> {
     });
     req.on('error', reject);
   });
+}
+
+async function waitForTtyd(ip: string, port: number): Promise<number> {
+  let status = 0;
+  for (let attempt = 0; attempt < 25; attempt++) {
+    try {
+      status = await httpGetStatus(ip, port);
+      if (status === 200) return status;
+    } catch {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  return status;
 }
 
 describe.skipIf(skipDocker)('sandbox egress filter (AC19)', () => {
@@ -45,24 +64,37 @@ describe.skipIf(skipDocker)('sandbox egress filter (AC19)', () => {
     ]);
   }
 
-  async function probeGateway(
-    mode: 'macvlan' | 'ipvlan-l2' | 'ipvlan-l3',
-    sourceIp: string,
-  ) {
-    const dev = mode === 'macvlan' ? 'mv0' : 'iv0';
+  async function probeGateway(mode: ProbeMode, sourceIp: string) {
+    const dev = mode.startsWith('macvlan') ? 'mv0' : 'iv0';
     const linkType =
-      mode === 'macvlan'
+      mode === 'macvlan-bridge'
         ? 'type macvlan mode bridge'
-        : mode === 'ipvlan-l2'
-          ? 'type ipvlan mode l2'
-          : 'type ipvlan mode l3';
+        : mode === 'macvlan-passthru-selfmark'
+          ? 'type macvlan mode passthru'
+          : mode === 'ipvlan-l2'
+            ? 'type ipvlan mode l2'
+            : 'type ipvlan mode l3';
+    const selfMarkSetup =
+      mode === 'macvlan-passthru-selfmark'
+        ? [
+            'nft add table arp m || exit 9',
+            'nft add chain arp m o "{ type filter hook output priority 0; }" || exit 9',
+            'nft add rule arp m o meta mark set 1 || exit 9',
+          ]
+        : [];
+    const pingCmd =
+      mode === 'macvlan-passthru-selfmark' || mode === 'ipvlan-l2'
+        ? `ping -m 1 -c2 -W2 ${targets.gateway}`
+        : `ping -c2 -W2 ${targets.gateway}`;
+
     const script = [
-      'cleanup() { ip link del ' + dev + ' >/dev/null 2>&1 || true; ip link del t4 >/dev/null 2>&1 || true; }',
+      `cleanup() { ip link del ${dev} >/dev/null 2>&1 || true; nft delete table arp m >/dev/null 2>&1 || true; }`,
       'trap cleanup EXIT',
-      'ip link add t4 type veth peer name t5 && ip link set t5 netns 1',
-      `ip link add ${dev} link-netnsid 0 link if${targets.eth0IfIndex} ${linkType}`,
-      `ip addr add ${sourceIp}/${targets.prefixLen} dev ${dev} && ip link set ${dev} up`,
-      `ping -c2 -W2 ${targets.gateway}`,
+      `ip link add ${dev} link-netnsid 0 link if${targets.eth0IfIndex} ${linkType} || exit 9`,
+      `ip addr add ${sourceIp}/${targets.prefixLen} dev ${dev} || exit 9`,
+      `ip link set ${dev} up || exit 9`,
+      ...selfMarkSetup,
+      pingCmd,
     ].join('\n');
     return execInNode('n1', script);
   }
@@ -81,7 +113,12 @@ describe.skipIf(skipDocker)('sandbox egress filter (AC19)', () => {
     const netnsRes = await run('docker', ['exec', containerName, '/usr/sbin/ip', 'netns', 'add', 'n1']);
     expect(netnsRes.code, netnsRes.stderr).toBe(0);
 
+    // Give the learner node a link-netnsid 0 handle to the container root netns.
+    const vethRes = await execInNode('n1', 'ip link add t4 type veth peer name t5 netns 1');
+    expect(vethRes.code, vethRes.stderr).toBe(0);
+
     const inspectCtr = await run('docker', [
+      'container',
       'inspect',
       '--format',
       '{{json .NetworkSettings.Networks}}',
@@ -131,37 +168,24 @@ describe.skipIf(skipDocker)('sandbox egress filter (AC19)', () => {
     await run('docker', ['network', 'rm', networkName]);
   });
 
-  it('control: macvlan and ipvlan l2 reach the gateway before installing the egress filter', async () => {
-    const mvRes = await probeGateway('macvlan', targets.freeIp);
-    expect(mvRes.code, mvRes.stderr).toBe(0);
+  it('control: all five macvlan and ipvlan paths reach the gateway before installing the egress filter', async () => {
+    const cases: Array<[string, ProbeMode, string]> = [
+      ['macvlan bridge free IP', 'macvlan-bridge', targets.freeIp],
+      ['macvlan passthru spoofed IP + self-mark', 'macvlan-passthru-selfmark', targets.ip],
+      ['ipvlan l2 free IP', 'ipvlan-l2', targets.freeIp],
+      ['ipvlan l2 spoofed IP', 'ipvlan-l2', targets.ip],
+      ['ipvlan l3 spoofed IP', 'ipvlan-l3', targets.ip],
+    ];
+    for (const [label, mode, sourceIp] of cases) {
+      const res = await probeGateway(mode, sourceIp);
+      expect(res.code, `${label}: ${res.stderr}\n${res.stdout}`).toBe(0);
+    }
+  }, 60_000);
 
-    const ivRes = await probeGateway('ipvlan-l2', targets.freeIp);
-    expect(ivRes.code, ivRes.stderr).toBe(0);
-  }, 30_000);
-
-  it('blocks macvlan and ipvlan (l2 and l3, including spoofed IP) after installEgressFilter, while ttyd remains reachable', async () => {
+  it('blocks all five paths after installEgressFilter while ttyd stays reachable before and after', async () => {
     await installEgressFilter(containerName, networkName);
 
-    const mvFree = await probeGateway('macvlan', targets.freeIp);
-    expect(mvFree.code).not.toBe(0);
-
-    const ivL2Free = await probeGateway('ipvlan-l2', targets.freeIp);
-    expect(ivL2Free.code).not.toBe(0);
-
-    const ivL2Spoof = await probeGateway('ipvlan-l2', targets.ip);
-    expect(ivL2Spoof.code).not.toBe(0);
-
-    const ivL3Spoof = await probeGateway('ipvlan-l3', targets.ip);
-    expect(ivL3Spoof.code).not.toBe(0);
-
-    // Learner cannot view or delete root-netns nftables rules or enter netns 1.
-    const nftCheck = await execInNode(
-      'n1',
-      'nft list table netdev sandbox_egress 2>/dev/null || nsenter --net=/proc/1/ns/net true 2>/dev/null',
-    );
-    expect(nftCheck.code).not.toBe(0);
-
-    // ttyd in root netns remains reachable from the host over the sandbox network.
+    // Start ttyd in root netns and verify HTTP 200 before probes.
     const ttydStart = await run('docker', [
       'exec',
       '-d',
@@ -177,16 +201,41 @@ describe.skipIf(skipDocker)('sandbox egress filter (AC19)', () => {
       '/bin/bash',
     ]);
     expect(ttydStart.code, ttydStart.stderr).toBe(0);
+    expect(await waitForTtyd(targets.ip, 7681)).toBe(200);
 
-    let status = 0;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      try {
-        status = await httpGetStatus(targets.ip, 7681);
-        if (status === 200) break;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
+    // Root-netns local socket can still reach the bridge gateway.
+    const rootPing = await run('docker', ['exec', containerName, '/usr/bin/ping', '-c1', '-W2', targets.gateway]);
+    expect(rootPing.code, rootPing.stderr).toBe(0);
+
+    // Every attack path must set up the link (not exit 9) and see 100% packet loss.
+    const cases: Array<[string, ProbeMode, string]> = [
+      ['macvlan bridge free IP', 'macvlan-bridge', targets.freeIp],
+      ['macvlan passthru spoofed IP + self-mark', 'macvlan-passthru-selfmark', targets.ip],
+      ['ipvlan l2 free IP', 'ipvlan-l2', targets.freeIp],
+      ['ipvlan l2 spoofed IP', 'ipvlan-l2', targets.ip],
+      ['ipvlan l3 spoofed IP', 'ipvlan-l3', targets.ip],
+    ];
+    for (const [label, mode, sourceIp] of cases) {
+      const res = await probeGateway(mode, sourceIp);
+      expect(res.code, `${label} should fail`).toBe(1);
+      expect(res.stdout, `${label} stdout`).toMatch(/100% packet loss|0 received/);
     }
-    expect(status).toBe(200);
-  }, 45_000);
+
+    // Learner cannot see, delete, or enter the root netns filter.
+    const tablesRes = await execInNode('n1', 'nft list tables');
+    expect(tablesRes.code, tablesRes.stderr).toBe(0);
+    expect(tablesRes.stdout).not.toContain('sandbox_egress');
+    expect(tablesRes.stdout).not.toContain('sandbox_arp_mark');
+
+    const deleteRes = await execInNode('n1', 'nft delete table netdev sandbox_egress');
+    expect(deleteRes.code).not.toBe(0);
+
+    const nsenterRes = await execInNode('n1', 'nsenter --net=/proc/1/ns/net true');
+    expect(nsenterRes.code).not.toBe(0);
+
+    // Flush ARP cache in root netns and confirm ttyd still responds HTTP 200 (tests ARP mark too).
+    const flushRes = await run('docker', ['exec', containerName, '/usr/sbin/ip', 'neigh', 'flush', 'all']);
+    expect(flushRes.code, flushRes.stderr).toBe(0);
+    expect(await httpGetStatus(targets.ip, 7681)).toBe(200);
+  }, 60_000);
 });
