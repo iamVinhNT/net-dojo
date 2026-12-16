@@ -1,0 +1,150 @@
+steps:
+  - node: host
+    argv:
+      - ip
+      - netns
+      - add
+      - ns-a
+  - node: host
+    argv:
+      - ip
+      - netns
+      - add
+      - ns-b
+  - node: host
+    argv:
+      - ip
+      - link
+      - add
+      - veth-ha
+      - type
+      - veth
+      - peer
+      - name
+      - veth-ah
+  - node: host
+    argv:
+      - ip
+      - link
+      - set
+      - veth-ah
+      - netns
+      - ns-a
+  - node: host
+    argv:
+      - ip
+      - addr
+      - add
+      - "10.20.1.1/24"
+      - dev
+      - veth-ha
+  - node: host
+    argv:
+      - ip
+      - link
+      - set
+      - veth-ha
+      - up
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-a
+      - addr
+      - add
+      - "10.20.1.2/24"
+      - dev
+      - veth-ah
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-a
+      - link
+      - set
+      - veth-ah
+      - up
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-a
+      - link
+      - set
+      - lo
+      - up
+  - node: host
+    argv:
+      - ip
+      - link
+      - add
+      - veth-ab
+      - type
+      - veth
+      - peer
+      - name
+      - veth-ba
+  - node: host
+    argv:
+      - ip
+      - link
+      - set
+      - veth-ab
+      - netns
+      - ns-a
+  - node: host
+    argv:
+      - ip
+      - link
+      - set
+      - veth-ba
+      - netns
+      - ns-b
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-a
+      - addr
+      - add
+      - "10.20.2.1/24"
+      - dev
+      - veth-ab
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-a
+      - link
+      - set
+      - veth-ab
+      - up
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-b
+      - addr
+      - add
+      - "10.20.2.2/24"
+      - dev
+      - veth-ba
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-b
+      - link
+      - set
+      - veth-ba
+      - up
+  - node: host
+    argv:
+      - ip
+      - -n
+      - ns-b
+      - link
+      - set
+      - lo
+      - up
+explanation: "Tạo hai network namespace ns-a và ns-b, nối host <-> ns-a <-> ns-b bằng các cặp veth, gán địa chỉ IP thuộc dải 10.20.1.0/24 và 10.20.2.0/24 rồi bật UP mọi interface kể cả lo trong từng namespace."

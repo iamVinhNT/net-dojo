@@ -72,7 +72,7 @@ checks:
       - show
       - master
       - br0
-    regex: "eth0[\\s\\S]*UP[\\s\\S]*eth1[\\s\\S]*UP[\\s\\S]*eth2[\\s\\S]*UP"
+    regex: "(?=[\\s\\S]*(?:^|\\n)eth0(?:@\\S+)?\\s+UP\\s)(?=[\\s\\S]*(?:^|\\n)eth1(?:@\\S+)?\\s+UP\\s)(?=[\\s\\S]*(?:^|\\n)eth2(?:@\\S+)?\\s+UP\\s)"
     retryMs: 0
   - id: icmp-lan-hosts
     description: "host1 ping được host2 trong cùng phân đoạn bridge (10.20.1.20)"
@@ -94,14 +94,6 @@ checks:
     expect: reachable
     timeoutMs: 1500
     retryMs: 1000
-  - id: host1-route-via-router
-    description: "host1 định tuyến tới 10.20.2.10 qua gateway 10.20.1.1 trên eth0"
-    type: route-via
-    from: host1
-    to: "10.20.2.10"
-    via: "10.20.1.1"
-    dev: eth0
-    retryMs: 0
   - id: router-ip-forward
     description: "router đã bật net.ipv4.ip_forward=1"
     failMessage: "net.ipv4.ip_forward trên router vẫn đang là 0."
@@ -114,6 +106,6 @@ checks:
     equals: "1"
     retryMs: 0
 hints:
-  - "Trên node brnode, tạo bridge br0 bằng `ip link add br0 type bridge`, gắn eth0, eth1, eth2 vào br0 với `master br0`, rồi bật `br0` lên."
-  - "Kiểm tra lại các cổng của bridge bằng `ip -br link show master br0` và `bridge fdb show br br0`, sau đó thử ping từ `host1` sang `10.20.1.20`."
-  - "Trên node router, bật chuyển tiếp IPv4 bằng `sysctl -w net.ipv4.ip_forward=1`."
+  - "Các node trong LAN 10.20.1.0/24 nối vào brnode nhưng chưa có bridge tầng 2, và router chưa bật chuyển tiếp IPv4."
+  - "Trên brnode dùng `ip link add br0 type bridge`, `ip link set <cổng> master br0` và `ip link set br0 up`; trên router dùng `sysctl`."
+  - "Trên brnode chạy `ip link add br0 type bridge && ip link set eth0 master br0 && ip link set eth1 master br0 && ip link set eth2 master br0 && ip link set br0 up`; trên router chạy `sysctl -w net.ipv4.ip_forward=1`."

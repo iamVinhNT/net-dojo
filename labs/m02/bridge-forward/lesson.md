@@ -12,14 +12,16 @@ Các node nối với nhau qua cặp **veth** (virtual Ethernet): một đầu n
 
 ### Linux bridge (switch tầng 2)
 
-Một **Linux bridge** hoạt động như một switch Ethernet ảo trong kernel:
-- Bridge chuyển tiếp frame ở tầng 2 dựa vào địa chỉ MAC nguồn/đích lưu trong **FDB** (Forwarding Database).
-- Các cổng thành viên (`eth0`, `eth1`, `eth2` trên `brnode`) được gắn vào bridge (`master br0`) và **không cần gán địa chỉ IP** cho từng cổng đó.
-- Ghi chú về môi trường lab: các link dạng `bridge` do engine tự dựng nằm trong namespace ẩn `sw-<tên>` mà người học không vào trực tiếp được; riêng trong bài này `brnode` là một node thật để bạn tự tay dựng và quan sát bridge.
+Một **Linux bridge** hoạt động như một switch Ethernet ảo trong kernel, thực hiện ba việc chính:
+1. **Học MAC nguồn**: ghi nhận địa chỉ MAC nguồn của frame đi vào kèm cổng nhận vào bảng **FDB** (Forwarding Database); các mục học động sẽ tự hết hạn sau khoảng thời gian ageing (mặc định `300` giây) nếu không còn lưu lượng.
+2. **Chuyển tiếp theo MAC đích**: nếu MAC đích đã có trong FDB, bridge chỉ gửi frame ra đúng cổng tương ứng.
+3. **Flood**: với frame broadcast/multicast hoặc MAC đích chưa có trong FDB, bridge nhân bản và gửi ra tất cả các cổng thành viên khác (trừ cổng nhận vào).
+
+Các cổng thành viên (`eth0`, `eth1`, `eth2` trên `brnode`) được gắn vào bridge (`master br0`) và **không cần gán địa chỉ IP** cho từng cổng đó.
 
 ### Chuyển tiếp gói tin trên router (`ip_forward`)
 
-Mặc định, một host Linux không chuyển tiếp gói tin nhận từ interface này sang interface khác: tham số kernel `net.ipv4.ip_forward` là `0`. Trên node đóng vai trò router (`router` nối giữa `10.20.1.0/24` và `10.20.2.0/24`), bạn phải đặt `net.ipv4.ip_forward=1` thì gói tin từ `host1` mới đi qua `router` sang `server` và quay về được.
+Trên Linux thông thường, chuyển tiếp gói tin IPv4 mặc định tắt (`net.ipv4.ip_forward=0`). Tuy nhiên trong sandbox này, một network namespace mới tạo thường thừa hưởng giá trị `1` từ namespace gốc, nên khi dựng bài lab đã chủ động đặt `net.ipv4.ip_forward=0` trên `router`. Trên node đóng vai trò router (`router` nối giữa `10.20.1.0/24` và `10.20.2.0/24`), bạn phải đặt `net.ipv4.ip_forward=1` thì gói tin từ `host1` mới đi qua `router` sang `server` và quay về được.
 
 ## Cách quan sát
 
@@ -53,6 +55,19 @@ Ví dụ đầu ra của `bridge link`:
 3: eth1@if14: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2
 4: eth2@if16: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2
 ```
+
+Ví dụ đầu ra của `bridge fdb show br br0`:
+
+```text
+02:42:ac:11:00:02 dev eth0 master br0 permanent
+02:42:ac:11:00:03 dev eth1 master br0 permanent
+02:42:ac:11:00:04 dev eth2 master br0 permanent
+02:42:ac:11:00:10 dev eth0 master br0
+02:42:ac:11:00:20 dev eth1 master br0
+33:33:00:00:00:01 dev br0 self permanent
+```
+
+Trong đó các dòng `permanent` / `self` là MAC cục bộ của chính cổng hoặc của `br0`, còn các dòng không có `permanent` là MAC của các node (`host1`, `host2`, `router`) vừa được bridge học qua lưu lượng thực tế.
 
 Trên `host1`, kiểm tra địa chỉ IP và đường đi tới `server`:
 

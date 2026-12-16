@@ -50,9 +50,9 @@ curl -i http://10.20.20.10/
 
 ## Nhiệm vụ
 
-1. Bắt đầu từ `client`, thử `ping` tới gateway `10.20.10.1` rồi tới `10.20.99.2` và `10.20.20.10` để khoanh vùng điểm đứt.
-2. Kiểm tra `r1`: xem trạng thái link bằng `ip -br link`, kiểm tra `ip route` (lưu ý: khi một interface bị `DOWN`, kernel tự xóa các static route đi qua interface đó nên cần kiểm tra lại sau khi bật `UP`), và kiểm tra `sysctl net.ipv4.ip_forward`. Sửa các lỗi tìm thấy trên `r1`.
-3. Kiểm tra `r2`: xem `ip -br link`, `sysctl net.ipv4.ip_forward`, và `ip route get 10.20.10.10`. Bổ sung route còn thiếu để `r2` chuyển gói tin hồi đáp về mạng của `client`.
+1. Bắt đầu từ `client`, thử `ping` tới gateway `10.20.10.1` rồi tới các hop xa hơn (`10.20.99.2`, `10.20.20.10`) để khoanh vùng điểm đứt.
+2. Trên từng router (`r1`, `r2`), kiểm tra lần lượt bốn tầng: trạng thái link (`ip -br link`), địa chỉ IP (`ip -br addr`), bảng định tuyến (`ip route`, `ip route get <đích>`) và chuyển tiếp (`sysctl net.ipv4.ip_forward`). Lưu ý: với IPv4, khi một interface bị `DOWN`, kernel tự xóa các static route đi qua interface đó nên cần kiểm tra lại `ip route` sau khi bật `UP`; đồng thời bài yêu cầu bật knob toàn cục `net.ipv4.ip_forward=1` trên router cần chuyển tiếp.
+3. Khắc phục các lỗi tìm thấy trên chiều đi lẫn chiều về để `client` truy cập được dịch vụ HTTP trên `server`.
 
 ## Cách kiểm chứng
 
