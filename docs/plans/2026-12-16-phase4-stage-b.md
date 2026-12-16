@@ -113,7 +113,8 @@ Depends on: 3, 6
 Write scope (sole owner): `apps/api/src/exam/`, `apps/api/src/routes/exam.ts`, `tests/int/exam.int.test.ts`; sửa hẹp ở `apps/api/src/labs/runtime/`, `apps/api/src/routes/{labs,env,terminal,topology}.ts` để hỏi chủ sandbox    Off limits: `packages/shared`
 Shared interface/resource: chủ sandbox (Task 3); Docker của host
 Review: 7a correctness vòng 1 BLOCK (B1 hết giờ khi đang giữ khóa trả 409 và timer không thử lại; B2 abandon trong lúc chấm làm phiên sống lại), sửa kèm test hồi quy `apps/api/test/exam-engine-races.test.ts`, vòng 2 PASS. Để sau: `switch()` không kiểm hạn; `startSandbox` không kiểm trùng tên node giữa các lab (loader bảo đảm bằng tiền tố `iN-`).
-Status: in progress (7a xong; 7t giao worker `sb-7t`; 7b lead)
+7t (worker `sb-7t`): correctness PASS vòng 1, follow-up test cho đột biến sống đã thêm, gộp `4c778a1`. 7b: correctness vòng 1 BLOCK (Topology 404 cho sự cố khác), vòng 2 PASS; `sandbox-isolation-reviewer` vòng 1 PASS, follow-up F1–F4 đã làm. Test tích hợp AC20 qua, Start 8 sự cố fixture dưới 7 s.
+Status: ACCEPT
 
 ### Task 8: Trang Exam và Result
 Type: implement    Size: L

@@ -1,3 +1,4 @@
+import { ExamEngine, setExamEngine } from './exam/index.js';
 import { buildServer, ALLOWED_HOST, resolvePort } from './server/index.js';
 
 const port = resolvePort(process.env.NET_DOJO_API_PORT);
@@ -7,6 +8,11 @@ if (process.env.NET_DOJO_API_HOST && process.env.NET_DOJO_API_HOST !== ALLOWED_H
 }
 
 const server = buildServer({ port });
+
+// A session still active in .data/exam-session.json takes the sandbox back and re-arms its deadline.
+const examEngine = new ExamEngine({ logger: server.log });
+setExamEngine(examEngine);
+examEngine.resume();
 
 let shuttingDown = false;
 

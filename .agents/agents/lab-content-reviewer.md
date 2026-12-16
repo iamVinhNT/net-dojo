@@ -16,6 +16,8 @@ Check each lab you were given:
 5. The lab runs offline and the checks are deterministic: no real Internet, time-dependent state uses short timers, the retry window covers the slowest valid case.
 6. An incident lab reproduces its fault at start, and the fault is findable with the tools the module taught.
 7. The hints go from a nudge, to the command, to the answer; level one does not give the answer away.
+8. An incident lab does not name its planted fault in titles, objectives, lesson, file names or node names.
+9. Exam incidents (`labs/mock/`) share one container with 7 others: pid files, leases and unix sockets live under `/srv/lab/<node>/`, and no setup or solution step stops a process by name (`pkill`, `killall`, `nginx -s` without its own config or pid). Addresses added by setup or solution stay inside the incident's range (docs/ARCHITECTURE.md "Thi thử").
 
 Block only on an unmet acceptance criterion or a defect with a concrete reproduction; everything else is a follow-up.
 State the review round you were given; at round 2 with blocking findings left, say the work goes to the user.

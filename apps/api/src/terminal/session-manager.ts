@@ -22,6 +22,7 @@ import {
   TerminalNotFoundError,
   TerminalStartFailedError,
 } from './errors.js';
+import { getExamEngine, type ExamOwner } from '../exam/index.js';
 
 export const BASE_TTYD_PORT = 7681;
 export const MAX_TTYD_PORT = 7780;
@@ -62,6 +63,8 @@ export type TerminalSessionListItem = Omit<TerminalSessionSummary, 'token'>;
 
 export interface StartSessionOptions {
   runtime?: LabRuntime;
+  /** The running exam, when it owns the sandbox (docs/ARCHITECTURE.md "Chủ của sandbox"). */
+  examOwner?: () => ExamOwner | null;
   networkName?: string;
   waitForTtyd?: (ip: string, port: number) => Promise<boolean>;
   idleTimeoutMs?: number;
@@ -337,15 +340,23 @@ export async function startSession(
   const hardTimeoutMs = opts.hardTimeoutMs ?? DEFAULT_HARD_TIMEOUT_MS;
 
   return withSandboxLock(async () => {
-    const activeLab = runtime.getActiveLab();
-    if (!activeLab || activeLab.env !== 'sandbox') {
-      throw new EnvNotReadyError('No active sandbox lab is running');
-    }
+    // The exam owns the sandbox: a shell may open on any node of its 8 incidents.
+    const exam = (opts.examOwner ?? (() => getExamEngine().owner()))();
+    if (exam) {
+      if (!exam.nodes.has(node)) {
+        throw new TerminalBadRequestError(`Node "${node}" is not in the running exam`);
+      }
+    } else {
+      const activeLab = runtime.getActiveLab();
+      if (!activeLab || activeLab.env !== 'sandbox') {
+        throw new EnvNotReadyError('No active sandbox lab is running');
+      }
 
-    if (!activeLab.topology || !activeLab.topology.nodes.includes(node)) {
-      throw new TerminalBadRequestError(
-        `Node "${node}" is not in the active lab topology`,
-      );
+      if (!activeLab.topology || !activeLab.topology.nodes.includes(node)) {
+        throw new TerminalBadRequestError(
+          `Node "${node}" is not in the active lab topology`,
+        );
+      }
     }
 
     const containerName = runtime.getContainerName() || SANDBOX_CONTAINER;

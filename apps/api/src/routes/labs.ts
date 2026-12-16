@@ -18,6 +18,7 @@ import { getLabLoadError, getLoadedLabs, type LoadedLab } from '../labs/loader/i
 import { LabRuntimeError, getLabRuntime } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
+import { examGateOpen } from './exam.js';
 
 function getLabProgressState(labId: string): { passed: boolean; assisted: boolean; attempt: LabAttempt } {
   return getLabRuntime().getProgressState(labId);
@@ -121,6 +122,7 @@ export const startLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unkno
   },
   handler: async (req, reply) => {
     if (!ensureCatalogValid(reply)) return reply;
+    if (!examGateOpen(reply)) return reply;
     try {
       return await getLabRuntime().startLab(req.params.id);
     } catch (err) {
@@ -157,6 +159,7 @@ export const resetLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unkno
   },
   handler: async (req, reply) => {
     if (!ensureCatalogValid(reply)) return reply;
+    if (!examGateOpen(reply)) return reply;
     try {
       return await getLabRuntime().resetLab(req.params.id);
     } catch (err) {
@@ -175,6 +178,7 @@ export const hintLabRoute: RouteDefinition<LabHintParams, unknown, unknown, unkn
   },
   handler: async (req, reply) => {
     if (!ensureCatalogValid(reply)) return reply;
+    if (!examGateOpen(reply)) return reply;
     try {
       return getLabRuntime().getHint(req.params.id, req.params.level);
     } catch (err) {
@@ -193,6 +197,7 @@ export const solutionLabRoute: RouteDefinition<LabIdParams, unknown, unknown, un
   },
   handler: async (req, reply) => {
     if (!ensureCatalogValid(reply)) return reply;
+    if (!examGateOpen(reply)) return reply;
     try {
       return getLabRuntime().getSolution(req.params.id);
     } catch (err) {

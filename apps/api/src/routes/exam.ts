@@ -94,12 +94,14 @@ export const postExamAbandonRoute: RouteDefinition<unknown, unknown, unknown, un
 
 /** AC22 gate for lab and env routes: true when the request may go on, else the reply is sent. */
 export function examGateOpen(reply: FastifyReply): boolean {
+  let err: LabRuntimeError = examInProgress();
   try {
     if (!getExamEngine().gateClosed()) return true;
-    throw examInProgress();
-  } catch (err) {
-    if (!(err instanceof LabRuntimeError)) throw err;
-    reply.code(err.statusCode).send(createApiError(err.code, err.message));
+  } catch (e) {
+    // An unreadable exam file closes the gate too (503).
+    if (!(e instanceof LabRuntimeError)) throw e;
+    err = e;
   }
+  reply.code(err.statusCode).send(createApiError(err.code, err.message));
   return false;
 }

@@ -18,6 +18,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
+- Gate thi thử AC22 (hint, lời giải, Start/Reset lab, xóa sandbox trả 409 khi đang thi); phiên thi là chủ sandbox cho Terminal và Topology, khôi phục khi API khởi động lại ([chi tiết](change-log/2026-12-16-2230-exam-gate-owner.md)).
 - Bộ đề thi thử nạp từ `labs/mock/` và route `GET /api/mocks`; engine thi và 7 route `/api/exam/*` (Start nền, đồng hồ ở server, Check từng sự cố, khóa và chấm khi Submit hoặc hết giờ) ([chi tiết](change-log/2026-12-16-2155-exam-engine-mocks.md)).
 - Hợp đồng thi thử (`exam-api.ts`): bộ đề 8 sự cố `i1-`…`i8-`, module 1–10, dải địa chỉ riêng, API thi; ARCHITECTURE v5.0 mục "Thi thử" ([chi tiết](change-log/2026-12-16-2126-exam-contract.md)).
 - Phase 4 wave 4: 3 lab module 2 (namespace và veth với `learner.sysAdmin`, bridge và `ip_forward`, sự cố Linux networking) ([chi tiết](change-log/2026-12-16-1130-labs-m02.md)).

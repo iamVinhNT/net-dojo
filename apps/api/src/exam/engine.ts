@@ -73,6 +73,8 @@ export interface ExamEngineOptions {
 /** Nodes the running exam owns, and the incident Terminal and Topology serve. */
 export interface ExamOwner {
   nodes: ReadonlySet<string>;
+  /** Ids of the exam's incidents (not in the lab catalog). */
+  incidents: ReadonlySet<string>;
   current: LoadedLab;
 }
 
@@ -129,10 +131,12 @@ export class ExamEngine {
   /** The running exam's nodes and current incident, or null when no session is active. */
   owner(): ExamOwner | null {
     const session = this.read().session;
-    if (session?.status !== 'active') return null;
+    // Past the deadline no new shell opens, even before the (possibly delayed) final grading.
+    if (session?.status !== 'active' || this.now().getTime() >= Date.parse(session.deadlineAt)) return null;
     const mock = this.mockOf(session.mock);
     return {
       nodes: new Set(mock.labs.flatMap((l) => l.topology?.nodes ?? [])),
+      incidents: new Set(mock.labs.map((l) => l.id)),
       current: this.incidentOf(mock, session.current),
     };
   }
@@ -158,8 +162,9 @@ export class ExamEngine {
     this.starting = starting;
     this.startTask = (async () => {
       try {
-        await this.closeTerminals();
+        // Lab runtime first: if closing terminals fails, the old lab must not look as if it still ran.
         this.onSandboxTaken();
+        await this.closeTerminals();
         await this.buildSandbox(mock.labs, (done) => {
           starting.done = done;
         });
@@ -230,10 +235,10 @@ export class ExamEngine {
       this.activeSession(file);
       this.clearTimer();
       this.write({ ...file, session: null });
+      await Promise.resolve(this.closeTerminals()).catch((err: unknown) => this.logger.error({ err }, 'Closing terminals failed'));
     } finally {
       release();
     }
-    await Promise.resolve(this.closeTerminals()).catch((err: unknown) => this.logger.error({ err }, 'Closing terminals failed'));
     return this.response();
   }
 

@@ -5,6 +5,7 @@ import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime
 import { closeSandboxSessions } from '../terminal/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
+import { examGateOpen } from './exam.js';
 
 const ABSENT_ENV: EnvState = {
   state: 'absent',
@@ -49,6 +50,7 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
         .code(404)
         .send(createApiError(ERROR_CODES.NOT_FOUND, `Environment "${env}" is not supported yet`));
     }
+    if (!examGateOpen(reply)) return reply;
     try {
       await withSandboxLock(async () => {
         try {

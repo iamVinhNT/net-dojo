@@ -86,6 +86,17 @@ it('abandon during the final grading is refused and does not resurrect the sessi
   expect((await e.results()).results).toHaveLength(1);
 });
 
+it('past the deadline the exam no longer owns the sandbox for new shells', async () => {
+  const { e, advance } = engine({ evaluateChecks: heldChecks().evaluateChecks });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  expect(e.owner()).not.toBeNull();
+  advance(60 * 60_000);
+  expect(e.owner()).toBeNull();
+  // The gate stays closed until the session is graded.
+  expect(e.gateClosed()).toBe(true);
+});
+
 it('a failed Start removes the half-built sandbox and creates no session', async () => {
   let removed = 0;
   const { e } = engine({
