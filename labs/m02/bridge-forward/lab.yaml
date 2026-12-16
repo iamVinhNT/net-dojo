@@ -1,0 +1,119 @@
+id: bridge-forward
+title: "Cấu hình Linux bridge và bật ip_forward"
+module: 2
+competencies:
+  - net.2.bridge-forward
+kind: guided
+level: 2
+minutes: 15
+order: 2
+env: sandbox
+objectives:
+  - "Tạo Linux bridge br0 trên node brnode và gắn các cổng thành viên"
+  - "Quan sát trạng thái cổng và bảng FDB của bridge bằng ip link và bridge"
+  - "Bật chuyển tiếp gói tin IPv4 (net.ipv4.ip_forward=1) trên router để hai phân đoạn mạng thông nhau"
+topology:
+  nodes:
+    - host1
+    - host2
+    - brnode
+    - router
+    - server
+  links:
+    - a: "host1:eth0"
+      b: "brnode:eth0"
+    - a: "host2:eth0"
+      b: "brnode:eth1"
+    - a: "router:eth0"
+      b: "brnode:eth2"
+    - a: "router:eth1"
+      b: "server:eth0"
+  addresses:
+    "host1:eth0":
+      - "10.20.1.10/24"
+    "host2:eth0":
+      - "10.20.1.20/24"
+    "router:eth0":
+      - "10.20.1.1/24"
+    "router:eth1":
+      - "10.20.2.1/24"
+    "server:eth0":
+      - "10.20.2.10/24"
+  routes:
+    host1:
+      - to: default
+        via: "10.20.1.1"
+        dev: eth0
+    host2:
+      - to: default
+        via: "10.20.1.1"
+        dev: eth0
+    server:
+      - to: default
+        via: "10.20.2.1"
+        dev: eth0
+setup:
+  steps:
+    - node: router
+      argv:
+        - /usr/sbin/sysctl
+        - -w
+        - net.ipv4.ip_forward=0
+checks:
+  - id: bridge-members-up
+    description: "Node brnode có bridge br0 gắn đủ eth0, eth1, eth2 ở trạng thái UP"
+    failMessage: "Bridge br0 trên brnode chưa tồn tại hoặc chưa gắn đủ eth0, eth1, eth2."
+    type: exec-output
+    node: brnode
+    argv:
+      - /usr/sbin/ip
+      - -br
+      - link
+      - show
+      - master
+      - br0
+    regex: "eth0[\\s\\S]*UP[\\s\\S]*eth1[\\s\\S]*UP[\\s\\S]*eth2[\\s\\S]*UP"
+    retryMs: 0
+  - id: icmp-lan-hosts
+    description: "host1 ping được host2 trong cùng phân đoạn bridge (10.20.1.20)"
+    failMessage: "host1 chưa ping được host2 qua bridge br0."
+    type: reachable
+    from: host1
+    to: "10.20.1.20"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1500
+    retryMs: 1000
+  - id: icmp-across-router
+    description: "host1 ping được server ở phân đoạn bên kia router (10.20.2.10)"
+    failMessage: "host1 chưa ping được server qua router."
+    type: reachable
+    from: host1
+    to: "10.20.2.10"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1500
+    retryMs: 1000
+  - id: host1-route-via-router
+    description: "host1 định tuyến tới 10.20.2.10 qua gateway 10.20.1.1 trên eth0"
+    type: route-via
+    from: host1
+    to: "10.20.2.10"
+    via: "10.20.1.1"
+    dev: eth0
+    retryMs: 0
+  - id: router-ip-forward
+    description: "router đã bật net.ipv4.ip_forward=1"
+    failMessage: "net.ipv4.ip_forward trên router vẫn đang là 0."
+    type: exec-output
+    node: router
+    argv:
+      - /usr/sbin/sysctl
+      - -n
+      - net.ipv4.ip_forward
+    equals: "1"
+    retryMs: 0
+hints:
+  - "Trên node brnode, tạo bridge br0 bằng `ip link add br0 type bridge`, gắn eth0, eth1, eth2 vào br0 với `master br0`, rồi bật `br0` lên."
+  - "Kiểm tra lại các cổng của bridge bằng `ip -br link show master br0` và `bridge fdb show br br0`, sau đó thử ping từ `host1` sang `10.20.1.20`."
+  - "Trên node router, bật chuyển tiếp IPv4 bằng `sysctl -w net.ipv4.ip_forward=1`."
