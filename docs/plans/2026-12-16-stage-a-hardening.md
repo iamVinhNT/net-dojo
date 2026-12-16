@@ -50,8 +50,8 @@ Review: correctness, UI.
 Status: ACCEPT (merge vào `main`, 2026-12-16). Commit `c4967bf`, `e3da84c` (merge `main`), `0990005`; `verify full` PASSED tree `544b7a4cacf2`. Vòng 1: correctness BLOCK, UI BLOCK (AC18: cạnh `brnode`→`router` xuyên box `server` khi chia 2 cột). Vòng 2: correctness PASS (quét 10 lab ở 320–1280 px: 0 cạnh xuyên box, 0 nhãn đè), UI PASS. Để sau: cuộn ngang tối đa 56 px ở hai dải bề rộng (`bridge-forward` 668–703 px, `linux-net-debug` 1028–1063 px); chữ `down` chạm nét đứt và có thể bị cắt ở mép; code chọn đường có thể gọn lại khoảng 40 dòng; `LAB_BUSY` ngay sau Start hiện lỗi chung chung.
 
 ### Checkpoint: sau wave 1
-- [ ] merge H1, H3 vào `main`; `verify full` qua
-- [ ] review H1 (correctness, sandbox-isolation, nội dung) và H3 (correctness, UI); tối đa hai vòng mỗi task
+- [x] merge H1, H3 vào `main`; `verify full` qua (2026-12-16, `main` `a0a2a42`, PASSED tree `2258b57a3b18`: 407 unit, 82 int + 1 skip, 29 e2e)
+- [x] review H1 (correctness, sandbox-isolation, nội dung) và H3 (correctness, UI); tối đa hai vòng mỗi task (H1: hai vòng, PASS; H3: hai vòng, PASS)
 
 ### Wave 2 (song song, sau checkpoint wave 1)
 
