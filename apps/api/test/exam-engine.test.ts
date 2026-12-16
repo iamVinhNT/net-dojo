@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES, EXAM_ERROR_CODES, ExamSessionResponse, type Check, type CheckResult } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
 import { ExamEngine, type ExamEngineOptions } from '../src/exam/engine.js';
@@ -94,8 +94,9 @@ describe('ExamEngine start', () => {
     expect(initial.session).toBeNull();
     expect(initial.starting).toMatchObject({ mock: MOCK_ID, state: 'running', total: 8 });
 
-    // Wait a microtask so startSandbox has called onLabReady(3) and awaits gate
-    await new Promise((r) => setTimeout(r, 10));
+    // Wait a couple of microtasks so startSandbox has called onLabReady(3) and awaits gate
+    await Promise.resolve();
+    await Promise.resolve();
     const mid = await e.session();
     expect(mid.session).toBeNull();
     expect(mid.starting).toEqual({ mock: MOCK_ID, state: 'running', done: 3, total: 8 });
@@ -381,6 +382,36 @@ describe('ExamEngine submit', () => {
     expect(res.session?.result?.pass).toBe(false);
   });
 
+  it('passes when score lands exactly on passPercent (70%)', async () => {
+    const baseMock = mocks[0]!;
+    // Weights [1,1,1,1,1,1,1,3] sum to 10; passing i1..i7 gives 7/10 = 70.00% === passPercent.
+    const exactMock: LoadedMock = {
+      ...baseMock,
+      incidents: baseMock.incidents.map((inc, i) => ({ ...inc, weight: i === 7 ? 3 : 1 })),
+    };
+    const { e } = createEngine({
+      getMocks: () => [exactMock],
+      evaluateChecks: async (checks) => {
+        const first = checks[0] as Check & { from?: string };
+        const passed = !first.from?.startsWith('i8-');
+        return {
+          allPassed: passed,
+          checks: checks.map((c) => ({ id: c.id, passed, weight: c.weight, message: passed ? 'ok' : 'fail' })),
+        };
+      },
+    });
+
+    e.start(exactMock.id);
+    await e.whenStarted();
+    const res = await e.submit();
+    expect(res.session?.result).toMatchObject({
+      reason: 'submit',
+      score: 70,
+      passPercent: 70,
+      pass: true,
+    });
+  });
+
   it('rejects submit with 409 EXAM_NOT_ACTIVE when no exam is active', async () => {
     const { e } = createEngine();
     await expect(e.submit()).rejects.toMatchObject({ code: EXAM_ERROR_CODES.EXAM_NOT_ACTIVE, statusCode: 409 });
@@ -406,7 +437,7 @@ describe('ExamEngine deadline', () => {
     const deadlineAt = (await e.session()).session!.deadlineAt;
     expect(Date.parse(deadlineAt) - Date.parse(startedAt)).toBe(60 * 60_000);
 
-    advance(60 * 60_000);
+    advance(60 * 60_000 + 15_000);
     const expired = await e.session();
     expect(expired.session?.status).toBe('locked');
     expect(expired.session?.remainingSeconds).toBe(0);
@@ -431,6 +462,31 @@ describe('ExamEngine deadline', () => {
     expect(res.results).toHaveLength(1);
     expect(res.results[0]?.reason).toBe('time');
     expect((await e.session()).session?.status).toBe('locked');
+  });
+
+  it('submit() past deadline locks with reason time and finishedAt === deadlineAt', async () => {
+    const { e, advance } = createEngine({ evaluateChecks: passAllChecks() });
+    e.start(MOCK_ID);
+    await e.whenStarted();
+    const deadlineAt = (await e.session()).session!.deadlineAt;
+    advance(60 * 60_000 + 12_000);
+
+    const res = await e.submit();
+    expect(res.session?.status).toBe('locked');
+    expect(res.session?.result?.reason).toBe('time');
+    expect(res.session?.result?.finishedAt).toBe(deadlineAt);
+  });
+
+  it('check() past deadline locks with reason time and throws 409 EXAM_NOT_ACTIVE', async () => {
+    const { e, advance } = createEngine({ evaluateChecks: passAllChecks() });
+    e.start(MOCK_ID);
+    await e.whenStarted();
+    advance(60 * 60_000 + 10_000);
+
+    await expect(e.check()).rejects.toMatchObject({ code: EXAM_ERROR_CODES.EXAM_NOT_ACTIVE, statusCode: 409 });
+    const after = await e.session();
+    expect(after.session?.status).toBe('locked');
+    expect(after.session?.result?.reason).toBe('time');
   });
 });
 
@@ -498,6 +554,40 @@ describe('ExamEngine persistence and unreadable state', () => {
     expect(expired.session?.result?.reason).toBe('time');
   });
 
+  it('resume() timer locks and grades automatically at deadline without calling session() first', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-16T10:00:00.000Z'));
+      const first = createEngine({ now: () => new Date() });
+      first.e.start(MOCK_ID);
+      await first.e.whenStarted();
+
+      const second = new ExamEngine({
+        getMocks: () => mocks,
+        file: first.file,
+        now: () => new Date(),
+        startSandbox: async () => {},
+        deleteSandbox: async () => {},
+        closeTerminals: () => {},
+        onSandboxTaken: () => {},
+        createNodeRunner: (() => ({})) as unknown as CreateRunnerFn,
+        evaluateChecks: passAllChecks(),
+        logger: { error: () => {} },
+      });
+      second.resume();
+
+      await vi.advanceTimersByTimeAsync(60 * 60_000 + 5_000);
+
+      const persisted = JSON.parse(fs.readFileSync(first.file, 'utf8')) as {
+        session: { status: string; result: { reason: string } | null } | null;
+      };
+      expect(persisted.session?.status).toBe('locked');
+      expect(persisted.session?.result?.reason).toBe('time');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('throws 503 EXAM_STATE_UNREADABLE on corrupt file, leaves bytes unchanged, and exposes no host path', async () => {
     const { e, dir, file } = createEngine();
     const corrupt = Buffer.from('{not valid json', 'utf8');
@@ -529,6 +619,65 @@ describe('ExamEngine persistence and unreadable state', () => {
 
     await expect(e.session()).rejects.toMatchObject({ code: ERROR_CODES.EXAM_STATE_UNREADABLE, statusCode: 503 });
     expect(fs.readFileSync(file).equals(badShape)).toBe(true);
+  });
+
+  it('throws 503 EXAM_STATE_UNREADABLE on chmod 000 file (EACCES), leaves bytes unchanged, and exposes no host path', async () => {
+    if (process.geteuid?.() === 0) return;
+    const { e, dir, file } = createEngine();
+    const original = Buffer.from('{"version":1,"session":null,"results":[]}', 'utf8');
+    fs.writeFileSync(file, original);
+    fs.chmodSync(file, 0o000);
+
+    try {
+      let caught: unknown;
+      try {
+        await e.session();
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toMatchObject({ code: ERROR_CODES.EXAM_STATE_UNREADABLE, statusCode: 503 });
+      const msg = (caught as Error).message;
+      expect(msg).not.toContain(dir);
+      expect(msg).not.toContain(os.tmpdir());
+    } finally {
+      fs.chmodSync(file, 0o600);
+    }
+    expect(fs.readFileSync(file).equals(original)).toBe(true);
+  });
+
+  it('throws 503 EXAM_STATE_UNREADABLE when file path is a directory and leaves it unchanged', async () => {
+    const { e, dir, file } = createEngine();
+    fs.mkdirSync(file);
+
+    let caught: unknown;
+    try {
+      await e.session();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({ code: ERROR_CODES.EXAM_STATE_UNREADABLE, statusCode: 503 });
+    const msg = (caught as Error).message;
+    expect(msg).not.toContain(dir);
+    expect(msg).not.toContain(os.tmpdir());
+    expect(fs.lstatSync(file).isDirectory()).toBe(true);
+  });
+
+  it('throws 503 EXAM_STATE_UNREADABLE when file exceeds size cap, leaves bytes unchanged, and exposes no host path', async () => {
+    const { e, dir, file } = createEngine();
+    const oversized = Buffer.alloc(5 * 1024 * 1024 + 1, 0x20);
+    fs.writeFileSync(file, oversized);
+
+    let caught: unknown;
+    try {
+      await e.session();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({ code: ERROR_CODES.EXAM_STATE_UNREADABLE, statusCode: 503 });
+    const msg = (caught as Error).message;
+    expect(msg).not.toContain(dir);
+    expect(msg).not.toContain(os.tmpdir());
+    expect(fs.statSync(file).size).toBe(oversized.length);
   });
 });
 
