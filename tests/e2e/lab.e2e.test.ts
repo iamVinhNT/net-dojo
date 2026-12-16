@@ -15,6 +15,7 @@ const sampleLabs = [
     order: 1,
     competencies: ['net.2.ns'],
     passed: false,
+    assisted: false,
   },
 ];
 
@@ -26,6 +27,7 @@ function makeDetail(
     passed: boolean;
     lastResult?: Array<{ id: string; passed: boolean; weight: number; message: string; error?: boolean }>;
   },
+  durable: { passed: boolean; assisted: boolean },
   nodes: string[] = ['client', 'server']
 ) {
   return {
@@ -37,7 +39,8 @@ function makeDetail(
     minutes: 20,
     order: 1,
     competencies: ['net.2.ns'],
-    passed: opts.passed,
+    passed: durable.passed,
+    assisted: durable.assisted,
     objectives: ['Tạo cặp veth nối hai namespace'],
     lesson:
       '## Thực hành\n\nDùng `ip link add` để nối `client` và `server`.\n\n' +
@@ -97,6 +100,7 @@ async function setupLabMocks(
       | Array<{ id: string; passed: boolean; weight: number; message: string; error?: boolean }>
       | undefined,
   };
+  const durable = { passed: false, assisted: false };
   let checkCount = 0;
   let resetCalls = 0;
   let topoRefreshCount = 0;
@@ -124,7 +128,7 @@ async function setupLabMocks(
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, labs: {} }) })
   );
   await page.route('**/api/labs/m2-ns-veth', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeDetail(attempt, nodes)) })
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(makeDetail(attempt, durable, nodes)) })
   );
   await page.route('**/api/labs/m2-ns-veth/start', (route) => {
     for (const s of activeSockets.splice(0)) {
@@ -146,10 +150,14 @@ async function setupLabMocks(
       },
     ];
     attempt = { ...attempt, passed: passAll, lastResult: checks };
+    if (passAll && !durable.passed) {
+      durable.passed = true;
+      durable.assisted = attempt.hintLevel > 0 || attempt.solutionShown;
+    }
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ allPassed: passAll, checks, attempt }),
+      body: JSON.stringify({ allPassed: passAll, checks, attempt, progressSaved: true }),
     });
   });
   await page.route('**/api/labs/m2-ns-veth/hints/*', (route) => {
@@ -175,7 +183,7 @@ async function setupLabMocks(
     for (const s of activeSockets.splice(0)) {
       s.close({ code: 1001, reason: 'lab reset' });
     }
-    attempt = { ...attempt, started: true, lastResult: undefined };
+    attempt = { ...attempt, started: true, passed: false, lastResult: undefined };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ attempt }) });
   });
   await page.route('**/api/labs/m2-ns-veth/topology', (route) => {
@@ -307,6 +315,7 @@ test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset reopens 
 
   await page.getByTestId('lab-check-button').click();
   await expect(page.getByTestId('lab-check-live-status')).toHaveText('All checks passed');
+  await expect(page.getByTestId('lab-passed-badge')).toHaveText('Passed');
 
   // Hints 1 -> 2 -> 3 (button names NEXT hint)
   await expect(page.getByTestId('lab-hint-button')).toHaveText('Hint 1 of 3');
@@ -339,6 +348,8 @@ test('Labs -> LabDetail flow: Start, Check, Hints 1..3, Solution, Reset reopens 
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(resetDialog).toHaveCount(0);
   expect(mock.getResetCalls()).toBe(1);
+  // AC9: durable Passed badge survives Reset even when attempt.passed is cleared
+  await expect(page.getByTestId('lab-passed-badge')).toHaveText('Passed');
 
   // B1: terminal must automatically reopen after Reset!
   await page.getByTestId('tab-terminal').click();

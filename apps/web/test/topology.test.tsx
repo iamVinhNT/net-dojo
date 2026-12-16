@@ -118,4 +118,78 @@ describe('buildTopologyLayout', () => {
     expect(server.y).toBeGreaterThanOrEqual(router.y + router.height);
     for (const n of layout.nodes) expect(n.x + n.width).toBeLessThanOrEqual(layout.width);
   });
+
+  it('routes non-adjacent stacked links around intermediate nodes without overlapping labels (AC18 bridge-forward at 574px)', () => {
+    const bridgeForward = {
+      nodes: ['host1', 'host2', 'brnode', 'router', 'server'],
+      links: [
+        { a: 'host1:eth0', b: 'brnode:eth0' },
+        { a: 'host2:eth0', b: 'brnode:eth1' },
+        { a: 'router:eth0', b: 'brnode:eth2' },
+        { a: 'router:eth1', b: 'server:eth0' },
+      ],
+      addresses: {
+        'host1:eth0': ['10.20.1.10/24'],
+        'host2:eth0': ['10.20.1.20/24'],
+        'router:eth0': ['10.20.1.1/24'],
+        'router:eth1': ['10.20.2.1/24'],
+        'server:eth0': ['10.20.2.10/24'],
+      },
+      routes: {},
+    };
+
+    const layout = buildTopologyLayout(bridgeForward, [], 574);
+    expect(layout.width).toBeLessThanOrEqual(574);
+
+    const nodeByName = new Map(layout.nodes.map((n) => [n.name, n]));
+    const vethLinks = layout.links.filter((l) => l.kind === 'veth');
+    expect(vethLinks).toHaveLength(4);
+
+    // Every link segment must stay outside non-endpoint node boxes
+    const segHitsBox = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      box: { x: number; y: number; width: number; height: number }
+    ) => {
+      const minX = Math.min(x1, x2);
+      const maxX = Math.max(x1, x2);
+      const minY = Math.min(y1, y2);
+      const maxY = Math.max(y1, y2);
+      return maxX > box.x && minX < box.x + box.width && maxY > box.y && minY < box.y + box.height;
+    };
+
+    for (const link of vethLinks) {
+      expect(link.points.length).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < link.points.length - 1; i++) {
+        const p1 = link.points[i]!;
+        const p2 = link.points[i + 1]!;
+        for (const node of layout.nodes) {
+          if (node.name === link.fromNode || node.name === link.toNode) continue;
+          expect(segHitsBox(p1.x, p1.y, p2.x, p2.y, node)).toBe(false);
+        }
+      }
+
+      // Each interface label sits close to its own node's box
+      const distToBox = (pt: { x: number; y: number }, box: { x: number; y: number; width: number; height: number }) => {
+        const dx = Math.max(box.x - pt.x, 0, pt.x - (box.x + box.width));
+        const dy = Math.max(box.y - pt.y, 0, pt.y - (box.y + box.height));
+        return Math.hypot(dx, dy);
+      };
+      expect(distToBox(link.fromLabel, nodeByName.get(link.fromNode)!)).toBeLessThanOrEqual(24);
+      expect(distToBox(link.toLabel, nodeByName.get(link.toNode)!)).toBeLessThanOrEqual(24);
+    }
+
+    // No two interface labels overlap (at least 14px vertical or 36px horizontal separation)
+    const labels = vethLinks.flatMap((l) => [l.fromLabel, l.toLabel]);
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const a = labels[i]!;
+        const b = labels[j]!;
+        const overlaps = Math.abs(a.x - b.x) < 36 && Math.abs(a.y - b.y) < 14;
+        expect(overlaps).toBe(false);
+      }
+    }
+  });
 });

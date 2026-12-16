@@ -250,23 +250,67 @@ describe('LabRuntime', () => {
 
     const res = await rt.checkLab('fixture-gateway');
     expect(res.allPassed).toBe(false);
+    expect(res.progressSaved).toBe(false);
     expect(res.attempt.passed).toBe(false);
-    expect(progress.getLab('fixture-gateway')?.passedAt).toBeUndefined();
+    expect(progress.getLab('fixture-gateway')).toBeUndefined();
+    expect(progress.getAll().labs).toEqual({});
   });
 
-  it('still answers Check when progress file is corrupt/unreadable without writing', async () => {
+  it('reports progressSaved: false when progress write fails or file is corrupt, then saves later passes', async () => {
     fs.writeFileSync(progressFile, '{corrupt', 'utf8');
     const rt = createRuntime();
     await rt.startLab('fixture-gateway');
 
-    evaluateChecksMock.mockResolvedValueOnce({
+    evaluateChecksMock.mockResolvedValue({
       allPassed: true,
       checks: [{ id: 'c1', passed: true, weight: 1, message: 'ok' }],
     });
 
-    const res = await rt.checkLab('fixture-gateway');
-    expect(res.allPassed).toBe(true);
+    const first = await rt.checkLab('fixture-gateway');
+    expect(first.allPassed).toBe(true);
+    expect(first.progressSaved).toBe(false);
     expect(fs.existsSync(progressFile)).toBe(false);
+
+    const second = await rt.checkLab('fixture-gateway');
+    expect(second.allPassed).toBe(true);
+    expect(second.progressSaved).toBe(true);
+    expect(fs.existsSync(progressFile)).toBe(true);
+    expect(rt.getProgressState('fixture-gateway').passed).toBe(true);
+  });
+
+  it('keeps active lab when Start or Reset fails before removing the running container (AC8)', async () => {
+    const sandboxStateMock = vi.fn().mockResolvedValue({
+      state: 'running',
+      imageTag: 'net-dojo-sandbox:0123456789abcdef',
+      startedAt: '2026-12-16T08:00:00.000Z',
+    });
+    const rt = new LabRuntime({
+      getLabs: () => labs,
+      progress,
+      sandbox: {
+        containerName: 'net-dojo-test-sandbox',
+        startSandbox: startSandboxMock,
+        sandboxState: sandboxStateMock,
+      },
+      evaluateChecks: evaluateChecksMock,
+      createNodeRunner: () => async () => ({ code: 0, stdout: '', stderr: '' }),
+      now: () => new Date('2026-12-16T08:00:00.000Z'),
+      logger: { error: vi.fn() },
+    });
+
+    await rt.startLab('fixture-gateway');
+    startSandboxMock.mockRejectedValueOnce(new Error('Sandbox image tag is missing'));
+    await expect(rt.startLab('other-lab')).rejects.toThrow(LabSetupFailedError);
+
+    expect(rt.getProgressState('fixture-gateway').attempt.started).toBe(true);
+    const checkAfterStartFail = await rt.checkLab('fixture-gateway');
+    expect(checkAfterStartFail.allPassed).toBe(false);
+
+    startSandboxMock.mockRejectedValueOnce(new Error('Sandbox image tag is missing'));
+    await expect(rt.resetLab('fixture-gateway')).rejects.toThrow(LabSetupFailedError);
+
+    expect(rt.getProgressState('fixture-gateway').attempt.started).toBe(true);
+    await expect(rt.checkLab('fixture-gateway')).resolves.toMatchObject({ allPassed: false });
   });
 
   it('rebuilds sandbox on Reset and clears passed and lastResult while keeping hint/solution flags', async () => {

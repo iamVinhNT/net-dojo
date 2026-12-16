@@ -35,6 +35,7 @@ function mockHealthyApi() {
           order: 1,
           competencies: ['net.0.debug-flow'],
           passed: false,
+          assisted: false,
           objectives: ['Debug'],
           lesson: 'Lesson text',
           sysAdmin: false,

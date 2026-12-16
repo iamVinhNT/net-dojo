@@ -12,6 +12,7 @@ const sampleLabs = [
     order: 1,
     competencies: ['net.0.debug-flow'],
     passed: true,
+    assisted: false,
   },
   {
     id: 'm1-subnet-basics',
@@ -23,6 +24,7 @@ const sampleLabs = [
     order: 1,
     competencies: ['net.1.subnet'],
     passed: false,
+    assisted: false,
   },
   {
     id: 'm1-arp-gateway',
@@ -34,6 +36,7 @@ const sampleLabs = [
     order: 2,
     competencies: ['net.1.arp'],
     passed: false,
+    assisted: false,
   },
 ];
 

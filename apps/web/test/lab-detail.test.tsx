@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LabDetailPage } from '../src/pages/LabDetail/index.js';
@@ -34,6 +34,7 @@ const sampleDetail = {
   order: 1,
   competencies: ['net.2.ns'],
   passed: false,
+  assisted: false,
   objectives: ['Tạo cặp veth nối hai namespace'],
   lesson: '## Thực hành\n\nDùng `ip link add`.',
   sysAdmin: true,
@@ -97,5 +98,62 @@ describe('LabDetailPage', () => {
     expect(screen.getByTestId('check-result-c-infra')).toHaveTextContent(
       'Could not run this check: the sandbox is not answering.'
     );
+  });
+
+  it('shows durable Passed / Completed with help badge from lab summary even when attempt.passed is false (AC9)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          ...sampleDetail,
+          passed: true,
+          assisted: false,
+          attempt: { ...sampleDetail.attempt, started: true, passed: false, hintLevel: 1 },
+        })
+      )
+    );
+    renderLabDetail();
+    expect(await screen.findByText('Passed')).toBeInTheDocument();
+  });
+
+  it('shows Completed with help badge from durable lab.assisted when attempt.passed is false (AC9)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          ...sampleDetail,
+          passed: true,
+          assisted: true,
+          attempt: { ...sampleDetail.attempt, started: false, passed: false, hintLevel: 0, solutionShown: false },
+        })
+      )
+    );
+    renderLabDetail();
+    expect(await screen.findByText('Completed with help')).toBeInTheDocument();
+  });
+
+  it('shows warning when Check returns progressSaved: false (AC6)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/check')) {
+          return jsonResponse(200, {
+            allPassed: true,
+            checks: [{ id: 'c-link', passed: true, weight: 1, message: 'OK' }],
+            attempt: { ...sampleDetail.attempt, started: true, passed: true },
+            progressSaved: false,
+          });
+        }
+        return jsonResponse(200, {
+          ...sampleDetail,
+          attempt: { ...sampleDetail.attempt, started: true },
+        });
+      })
+    );
+    renderLabDetail();
+    const checkBtn = await screen.findByTestId('lab-check-button');
+    fireEvent.click(checkBtn);
+    expect(await screen.findByTestId('lab-progress-save-warning')).toBeInTheDocument();
   });
 });
