@@ -51,10 +51,10 @@ describe('labs loader & validator', () => {
 
   it('treats a missing or empty labs directory as valid (0 labs)', () => {
     const missing = path.join(makeTempLabsTree(), 'does-not-exist');
-    expect(validateLabs(missing)).toEqual({ labs: [], problems: [] });
+    expect(validateLabs(missing)).toEqual({ labs: [], mocks: [], problems: [] });
 
     const empty = makeTempLabsTree();
-    expect(validateLabs(empty)).toEqual({ labs: [], problems: [] });
+    expect(validateLabs(empty)).toEqual({ labs: [], mocks: [], problems: [] });
   });
 
   it('caches loaded labs and reloads on demand', () => {

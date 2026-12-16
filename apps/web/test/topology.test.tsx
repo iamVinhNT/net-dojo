@@ -354,7 +354,8 @@ describe('buildTopologyLayout', () => {
       }
     }
 
-    expect(topologies.length).toBe(10);
+    // Every real lab is laid out; at least the 10 sandbox labs of stage A (more as modules land).
+    expect(topologies.length).toBeGreaterThanOrEqual(10);
 
     const segHitsBox = (
       x1: number,

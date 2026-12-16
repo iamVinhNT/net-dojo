@@ -13,6 +13,16 @@ import {
 import { getProgressRoute } from './progress.js';
 import { getEnvRoute, deleteEnvRoute } from './env.js';
 import { getTopologyRoute } from './topology.js';
+import { getMocksRoute } from './mocks.js';
+import {
+  getExamSessionRoute,
+  getExamResultsRoute,
+  postExamStartRoute,
+  postExamSwitchRoute,
+  postExamCheckRoute,
+  postExamSubmitRoute,
+  postExamAbandonRoute,
+} from './exam.js';
 import {
   postTerminalSessionRoute,
   getTerminalSessionsRoute,
@@ -33,6 +43,14 @@ registerRoute(getProgressRoute);
 registerRoute(getEnvRoute);
 registerRoute(deleteEnvRoute);
 registerRoute(getTopologyRoute);
+registerRoute(getMocksRoute);
+registerRoute(getExamSessionRoute);
+registerRoute(getExamResultsRoute);
+registerRoute(postExamStartRoute);
+registerRoute(postExamSwitchRoute);
+registerRoute(postExamCheckRoute);
+registerRoute(postExamSubmitRoute);
+registerRoute(postExamAbandonRoute);
 registerRoute(postTerminalSessionRoute);
 registerRoute(getTerminalSessionsRoute);
 registerRoute(deleteTerminalSessionRoute);
@@ -45,4 +63,6 @@ export * from './labs.js';
 export * from './progress.js';
 export * from './env.js';
 export * from './topology.js';
+export * from './mocks.js';
+export * from './exam.js';
 export * from './terminal.js';

@@ -29,7 +29,8 @@ export function runLabsValidate(args: string[] = process.argv.slice(2)): number 
     return 1;
   }
 
-  console.log(`Labs valid: ${result.labs.length} lab(s) at ${targetDir}`);
+  const incidents = result.mocks.reduce((n, m) => n + m.labs.length, 0);
+  console.log(`Labs valid: ${result.labs.length} lab(s), ${result.mocks.length} mock(s) with ${incidents} incident(s) at ${targetDir}`);
   return 0;
 }
 

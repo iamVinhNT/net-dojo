@@ -6,7 +6,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { LabCheckResponse } from '@net-dojo/shared';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
 import { deleteSandbox, runSteps, startSandbox } from '../../apps/api/src/env/sandbox.js';
-import { loadAllLabs, type LoadedLab } from '../../apps/api/src/labs/loader/index.js';
+import { loadAllLabs, validateLabs, type LoadedLab } from '../../apps/api/src/labs/loader/index.js';
 import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
 import {
@@ -17,27 +17,42 @@ import {
 } from './helpers/host-snapshot.js';
 import { sandboxImage, skipDocker } from './helpers/sandbox.js';
 
-function resolveHarnessModule(): number | undefined {
+/** A module number 0-12, or `mock` for exam incidents (labs/mock/ and the fixture mock). */
+function resolveHarnessModule(): number | 'mock' | undefined {
   const raw = process.env.NET_DOJO_HARNESS_MODULE;
   if (raw === undefined) return undefined;
+  if (raw === 'mock') return raw;
   if (!/^(0|[1-9]|1[0-2])$/.test(raw)) {
-    throw new Error(`Invalid NET_DOJO_HARNESS_MODULE="${raw}": expected an integer 0-12`);
+    throw new Error(`Invalid NET_DOJO_HARNESS_MODULE="${raw}": expected an integer 0-12 or mock`);
   }
   return Number(raw);
+}
+
+/** Exam incidents of every mock under `root`; loadAllLabs would throw on any problem first. */
+function mockIncidents(root: string): LoadedLab[] {
+  loadAllLabs(root);
+  return validateLabs(root).mocks.flatMap((m) => m.labs);
 }
 
 function collectHarnessLabs(): LoadedLab[] {
   const root = findRepoRoot();
   const labsDir = path.join(root, 'labs');
   const fixturesDir = path.join(root, 'apps/api/test/fixtures/labs');
-  const labs: LoadedLab[] = [];
+  const filterModule = resolveHarnessModule();
+  const incidents = fs.existsSync(labsDir) ? mockIncidents(labsDir) : [];
+  if (filterModule === 'mock') {
+    // The fixture mock runs only here: its 8 incidents would add minutes to every full run.
+    const all = [...incidents, ...mockIncidents(path.join(root, 'apps/api/test/fixtures/mocks'))];
+    if (all.length === 0) throw new Error('NET_DOJO_HARNESS_MODULE=mock matched 0 incidents');
+    return all;
+  }
+  const labs: LoadedLab[] = [...incidents];
   if (fs.existsSync(labsDir)) {
     labs.push(...loadAllLabs(labsDir));
   }
   if (fs.existsSync(fixturesDir)) {
     labs.push(...loadAllLabs(fixturesDir));
   }
-  const filterModule = resolveHarnessModule();
   if (filterModule === undefined) {
     return labs;
   }

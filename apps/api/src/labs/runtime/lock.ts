@@ -6,7 +6,7 @@ let sandboxLocked = false;
  * Acquires the single global sandbox lock. Throws LabBusyError (409) immediately
  * if another sandbox-changing operation is already running (never queues).
  */
-function acquireSandboxLock(): () => void {
+export function acquireSandboxLock(): () => void {
   if (sandboxLocked) {
     throw new LabBusyError();
   }

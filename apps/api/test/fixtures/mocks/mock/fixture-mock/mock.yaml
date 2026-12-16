@@ -1,0 +1,21 @@
+id: fixture-mock
+title: "Bộ đề fixture"
+minutes: 60
+passPercent: 70
+incidents:
+  - lab: i1-missing-addr
+    weight: 1
+  - lab: i2-missing-addr
+    weight: 1
+  - lab: i3-missing-addr
+    weight: 1
+  - lab: i4-missing-addr
+    weight: 1
+  - lab: i5-missing-addr
+    weight: 1
+  - lab: i6-missing-addr
+    weight: 1
+  - lab: i7-missing-addr
+    weight: 1
+  - lab: i8-missing-addr
+    weight: 2

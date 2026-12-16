@@ -239,8 +239,8 @@ export const ExamSessionView = z.strictObject({
   /** AC21: the server owns the clock; the web counts down from this. */
   deadlineAt: IsoTime,
   remainingSeconds: z.number().int().min(0),
-  /** `locked`: submitted or out of time, graded. `abandoned`: ended without a score. */
-  status: z.enum(['active', 'locked', 'abandoned']),
+  /** `locked`: submitted or out of time, and graded. An abandoned session is gone (`session: null`). */
+  status: z.enum(['active', 'locked']),
   /** Incident whose nodes Terminal and Topology serve. */
   current: LabId,
   incidents: z.array(ExamSessionIncident),

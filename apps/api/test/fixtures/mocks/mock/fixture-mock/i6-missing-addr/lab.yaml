@@ -1,0 +1,35 @@
+id: i6-missing-addr
+title: "Sự cố 6: thiếu địa chỉ"
+module: 1
+competencies:
+  - net.1.subnet-debug
+kind: incident
+level: 1
+minutes: 5
+env: sandbox
+objectives:
+  - "i6-a ping được i6-b ở 10.206.0.2"
+topology:
+  nodes:
+    - i6-a
+    - i6-b
+  links:
+    - a: "i6-a:eth0"
+      b: "i6-b:eth0"
+  addresses:
+    "i6-a:eth0":
+      - "10.206.0.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i6-a ping được 10.206.0.2"
+    type: reachable
+    from: i6-a
+    to: "10.206.0.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i6-b bằng ip -br addr."
+  - "i6-b chưa có địa chỉ trong 10.206.0.0/24."
+  - "Gán 10.206.0.2/24 cho eth0 của i6-b."

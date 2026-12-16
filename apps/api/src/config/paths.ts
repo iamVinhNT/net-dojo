@@ -54,6 +54,11 @@ export function sandboxImageTagPath(): string {
   return path.join(dataDir(), 'sandbox-image.tag');
 }
 
+/** Exam session and graded results (docs/ARCHITECTURE.md "Data"). */
+export function examSessionFile(): string {
+  return path.join(dataDir(), 'exam-session.json');
+}
+
 /** File holding durable lab progress (docs/ARCHITECTURE.md "Data"). */
 export function progressFile(): string {
   return path.join(dataDir(), 'progress.json');

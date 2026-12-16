@@ -39,7 +39,7 @@ function toLabSummary(lab: LoadedLab): LabSummary {
   };
 }
 
-function ensureCatalogValid(reply: FastifyReply): boolean {
+export function ensureCatalogValid(reply: FastifyReply): boolean {
   const loadError = getLabLoadError();
   if (loadError) {
     reply

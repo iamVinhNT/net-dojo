@@ -1,0 +1,35 @@
+id: i7-missing-addr
+title: "Sự cố 7: thiếu địa chỉ"
+module: 1
+competencies:
+  - net.1.subnet-debug
+kind: incident
+level: 1
+minutes: 5
+env: sandbox
+objectives:
+  - "i7-a ping được i7-b ở 10.207.0.2"
+topology:
+  nodes:
+    - i7-a
+    - i7-b
+  links:
+    - a: "i7-a:eth0"
+      b: "i7-b:eth0"
+  addresses:
+    "i7-a:eth0":
+      - "10.207.0.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i7-a ping được 10.207.0.2"
+    type: reachable
+    from: i7-a
+    to: "10.207.0.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i7-b bằng ip -br addr."
+  - "i7-b chưa có địa chỉ trong 10.207.0.0/24."
+  - "Gán 10.207.0.2/24 cho eth0 của i7-b."

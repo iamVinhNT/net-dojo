@@ -335,13 +335,18 @@ export async function runSteps(
   }
 }
 
-/** Starts a fresh network sandbox container and builds the lab topology. */
+/**
+ * Starts a fresh network sandbox container and builds the topology of each lab in turn: one lab, or
+ * the 8 incidents of an exam (docs/ARCHITECTURE.md "Thi thử"). `onLabReady(n)` runs after the n-th lab.
+ */
 export async function startSandbox(
-  lab: Lab,
+  labs: Lab | readonly Lab[],
   options: SandboxTargetOptions = {},
+  onLabReady?: (done: number) => void,
 ): Promise<void> {
+  const list: readonly Lab[] = Array.isArray(labs) ? labs : [labs as Lab];
   const { containerName, networkName } = resolveTargets(options);
-  const topology = validateSandboxLab(lab);
+  const topologies = list.map(validateSandboxLab);
   const imageTag = options.imageTag ?? readSandboxImageTag();
 
   await removeContainer(containerName);
@@ -351,7 +356,10 @@ export async function startSandbox(
   try {
     await executeDocker(runArgs, { timeoutMs: 30_000 });
     await installEgressFilter(containerName, networkName);
-    await buildTopology(containerName, topology, lab);
+    for (const [i, lab] of list.entries()) {
+      await buildTopology(containerName, topologies[i]!, lab);
+      onLabReady?.(i + 1);
+    }
   } catch (err) {
     await removeContainer(containerName).catch(() => {});
     throw err;

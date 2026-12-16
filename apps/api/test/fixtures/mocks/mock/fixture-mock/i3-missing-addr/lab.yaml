@@ -1,0 +1,35 @@
+id: i3-missing-addr
+title: "Sự cố 3: thiếu địa chỉ"
+module: 1
+competencies:
+  - net.1.subnet-debug
+kind: incident
+level: 1
+minutes: 5
+env: sandbox
+objectives:
+  - "i3-a ping được i3-b ở 10.203.0.2"
+topology:
+  nodes:
+    - i3-a
+    - i3-b
+  links:
+    - a: "i3-a:eth0"
+      b: "i3-b:eth0"
+  addresses:
+    "i3-a:eth0":
+      - "10.203.0.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i3-a ping được 10.203.0.2"
+    type: reachable
+    from: i3-a
+    to: "10.203.0.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i3-b bằng ip -br addr."
+  - "i3-b chưa có địa chỉ trong 10.203.0.0/24."
+  - "Gán 10.203.0.2/24 cho eth0 của i3-b."

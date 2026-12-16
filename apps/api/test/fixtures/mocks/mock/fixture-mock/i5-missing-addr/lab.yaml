@@ -1,0 +1,35 @@
+id: i5-missing-addr
+title: "Sự cố 5: thiếu địa chỉ"
+module: 1
+competencies:
+  - net.1.subnet-debug
+kind: incident
+level: 1
+minutes: 5
+env: sandbox
+objectives:
+  - "i5-a ping được i5-b ở 10.205.0.2"
+topology:
+  nodes:
+    - i5-a
+    - i5-b
+  links:
+    - a: "i5-a:eth0"
+      b: "i5-b:eth0"
+  addresses:
+    "i5-a:eth0":
+      - "10.205.0.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i5-a ping được 10.205.0.2"
+    type: reachable
+    from: i5-a
+    to: "10.205.0.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i5-b bằng ip -br addr."
+  - "i5-b chưa có địa chỉ trong 10.205.0.0/24."
+  - "Gán 10.205.0.2/24 cho eth0 của i5-b."

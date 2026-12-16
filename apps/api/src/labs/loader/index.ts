@@ -3,6 +3,9 @@ import path from 'node:path';
 import {
   Lab,
   LabSolution,
+  MockDefinition,
+  incidentIssues,
+  overlappingIncidents,
   splitInterfaceRef,
 } from '@net-dojo/shared';
 import { findRepoRoot } from '../../config/paths.js';
@@ -24,10 +27,23 @@ export interface LoadedLab extends Lab {
   solution: LabSolution;
 }
 
-export interface ValidateLabsResult {
+/** A mock exam: labs/mock/<id>/mock.yaml and its incident labs, in slot order (docs/ARCHITECTURE.md "Thi thử"). */
+export interface LoadedMock extends MockDefinition {
+  dir: string;
   labs: LoadedLab[];
+}
+
+export interface ValidateLabsResult {
+  /** The lab catalog; exam incidents are never in it. */
+  labs: LoadedLab[];
+  mocks: LoadedMock[];
   problems: LabProblem[];
 }
+
+/** Folder under labs/ that holds the mock exams instead of a module. */
+export const MOCK_DIR = 'mock';
+/** Lab ids of this shape belong to exam incidents only. */
+const INCIDENT_ID = /^i\d+-/;
 
 export class LabValidationError extends Error {
   public readonly problems: LabProblem[];
@@ -148,7 +164,7 @@ function collectNodeInterfaces(lab: Lab): Map<string, Set<string>> {
  */
 export function validateLab(
   labDir: string,
-  options: { repoRoot?: string } = {},
+  options: { repoRoot?: string; incident?: boolean } = {},
 ): { lab?: LoadedLab; detectedId?: string; problems: LabProblem[] } {
   const repoRoot = options.repoRoot ?? tryFindRepoRoot();
   const problems: LabProblem[] = [];
@@ -237,7 +253,7 @@ export function validateLab(
     });
   }
 
-  if (rawModule !== undefined) {
+  if (rawModule !== undefined && !options.incident) {
     const expectedModule = expectedModuleDir(rawModule);
     if (parentDirName !== expectedModule) {
       problems.push({
@@ -387,7 +403,7 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
   const problems: LabProblem[] = [];
 
   if (!fs.existsSync(resolvedRoot)) {
-    return { labs: [], problems: [] };
+    return { labs: [], mocks: [], problems: [] };
   }
 
   // Allow validating a single lab directory directly
@@ -395,6 +411,7 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     const single = validateLab(resolvedRoot, { repoRoot });
     return {
       labs: single.lab ? [single.lab] : [],
+      mocks: [],
       problems: single.problems,
     };
   }
@@ -402,7 +419,7 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
   const labDirs: string[] = [];
   const moduleEntries = fs.readdirSync(resolvedRoot, { withFileTypes: true });
   for (const moduleEntry of moduleEntries) {
-    if (moduleEntry.name.startsWith('.')) continue;
+    if (moduleEntry.name.startsWith('.') || moduleEntry.name === MOCK_DIR) continue;
     const moduleDir = path.join(resolvedRoot, moduleEntry.name);
     if (moduleEntry.isSymbolicLink()) {
       problems.push({
@@ -440,9 +457,23 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     if (res.lab) loadedLabs.push(res.lab);
   }
 
-  // Cross-lab 1: unique lab ids across the tree
-  const idMap = new Map<string, LoadedLab[]>();
+  const mockResult = validateMocks(path.join(resolvedRoot, MOCK_DIR), repoRoot);
+  problems.push(...mockResult.problems);
+  const incidentLabs = mockResult.mocks.flatMap((m) => m.labs);
+
   for (const lab of loadedLabs) {
+    if (INCIDENT_ID.test(lab.id)) {
+      problems.push({
+        file: formatProblemFile(path.join(lab.dir, 'lab.yaml'), repoRoot),
+        field: 'id',
+        message: `Lab id '${lab.id}' looks like an exam incident (iN-); only labs under labs/${MOCK_DIR}/ may use it`,
+      });
+    }
+  }
+
+  // Cross-lab 1: unique lab ids across the tree, exam incidents included
+  const idMap = new Map<string, LoadedLab[]>();
+  for (const lab of [...loadedLabs, ...incidentLabs]) {
     idMap.set(lab.id, [...(idMap.get(lab.id) ?? []), lab]);
   }
   for (const [id, group] of idMap) {
@@ -525,7 +556,76 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     if (!visited.has(id)) dfs(id);
   }
 
-  return { labs: loadedLabs, problems };
+  return { labs: loadedLabs, mocks: mockResult.mocks, problems };
+}
+
+/** Validates every mock under `mockRoot` (labs/mock/). Missing `mockRoot` is valid (no mocks). */
+export function validateMocks(mockRoot: string, repoRoot?: string): { mocks: LoadedMock[]; problems: LabProblem[] } {
+  const problems: LabProblem[] = [];
+  const mocks: LoadedMock[] = [];
+  if (!fs.existsSync(mockRoot)) return { mocks, problems };
+  if (isSymbolicLink(mockRoot)) {
+    return { mocks, problems: [{ file: formatProblemFile(mockRoot, repoRoot), message: 'Mock directory must not be a symbolic link' }] };
+  }
+
+  for (const entry of fs.readdirSync(mockRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name.startsWith('.')) continue;
+    const mockDir = path.join(mockRoot, entry.name);
+    if (entry.isSymbolicLink()) {
+      problems.push({ file: formatProblemFile(mockDir, repoRoot), message: 'Mock directory must not be a symbolic link' });
+      continue;
+    }
+    if (!entry.isDirectory()) continue;
+
+    const mockYamlPath = path.join(mockDir, 'mock.yaml');
+    const mockFile = formatProblemFile(mockYamlPath, repoRoot);
+    const raw = readLabFile(mockYamlPath, 'mock.yaml', mockFile, problems);
+    if (raw === undefined) continue;
+    const strict = parseStrictSingleYaml(raw);
+    if (strict.problems.length > 0) {
+      problems.push(...strict.problems.map((message) => ({ file: mockFile, message })));
+      continue;
+    }
+    const parsed = MockDefinition.safeParse(strict.value);
+    if (!parsed.success) {
+      problems.push(
+        ...parsed.error.issues.map((issue) => ({
+          file: mockFile,
+          field: issue.path.length > 0 ? issue.path.join('.') : undefined,
+          message: issue.message,
+        })),
+      );
+      continue;
+    }
+    const mock = parsed.data;
+    if (mock.id !== entry.name) {
+      problems.push({ file: mockFile, field: 'id', message: `Mock id '${mock.id}' does not match directory name '${entry.name}'` });
+    }
+
+    const listed = new Set(mock.incidents.map((i) => i.lab));
+    for (const sub of fs.readdirSync(mockDir, { withFileTypes: true })) {
+      if (sub.name.startsWith('.') || !(sub.isDirectory() || sub.isSymbolicLink())) continue;
+      if (!listed.has(sub.name)) {
+        problems.push({ file: formatProblemFile(path.join(mockDir, sub.name), repoRoot), message: `Directory is not an incident listed in mock.yaml` });
+      }
+    }
+
+    const labs: LoadedLab[] = [];
+    mock.incidents.forEach((incident, i) => {
+      const res = validateLab(path.join(mockDir, incident.lab), { repoRoot, incident: true });
+      problems.push(...res.problems);
+      if (!res.lab) return;
+      const labFile = formatProblemFile(path.join(res.lab.dir, 'lab.yaml'), repoRoot);
+      const issues = incidentIssues(i + 1, res.lab);
+      problems.push(...issues.map((issue) => ({ file: labFile, field: issue.path, message: issue.message })));
+      if (issues.length === 0) labs.push(res.lab);
+    });
+    if (labs.length !== mock.incidents.length) continue;
+    const overlaps = overlappingIncidents(labs);
+    problems.push(...overlaps.map((o) => ({ file: mockFile, field: o.path, message: o.message })));
+    if (overlaps.length === 0) mocks.push({ ...mock, dir: mockDir, labs });
+  }
+  return { mocks, problems };
 }
 
 /** Loads all labs under `rootDir`, throwing `LabValidationError` on any problem. */
@@ -549,6 +649,7 @@ export function defaultLabsDir(): string {
 }
 
 let cachedLabs: LoadedLab[] | undefined;
+let cachedMocks: LoadedMock[] = [];
 let cachedLoadError: LabValidationError | undefined;
 let cachedRoot: string | undefined;
 
@@ -574,10 +675,12 @@ export function initLabCatalog(rootDir?: string): { labs: LoadedLab[]; error?: L
       result.problems,
     );
     cachedLabs = [];
+    cachedMocks = [];
     cachedLoadError = error;
     return { labs: [], error };
   }
   cachedLabs = result.labs;
+  cachedMocks = result.mocks;
   cachedLoadError = undefined;
   return { labs: result.labs };
 }
@@ -591,6 +694,12 @@ export function getLoadedLabs(rootDir?: string): LoadedLab[] {
   return reloadLabs(rootDir);
 }
 
+/** Cached mocks, loading the catalog once on first access. */
+export function getLoadedMocks(rootDir?: string): LoadedMock[] {
+  getLoadedLabs(rootDir);
+  return cachedMocks;
+}
+
 /** Reloads the lab cache from `rootDir` (or the default labs directory). */
 export function reloadLabs(rootDir?: string): LoadedLab[] {
   const res = initLabCatalog(rootDir);
@@ -601,6 +710,7 @@ export function reloadLabs(rootDir?: string): LoadedLab[] {
 /** Clears the in-memory lab cache (for tests). */
 export function clearLabCache(): void {
   cachedLabs = undefined;
+  cachedMocks = [];
   cachedLoadError = undefined;
   cachedRoot = undefined;
 }

@@ -100,7 +100,8 @@ Verify: - [ ] `npx vitest run apps/api/test/labs-loader apps/api/test/mocks` - [
 Depends on: 3
 Write scope (sole owner): `apps/api/src/labs/loader/`, `apps/api/src/cli/labs-validate.ts`, `apps/api/src/routes/mocks.ts`, `apps/api/test/fixtures/mocks/`, `tests/int/labs.int.test.ts`    Off limits: `packages/shared`
 Shared interface/resource: `apps/api/src/routes/index.ts` (một dòng đăng ký route; gộp tuần tự)
-Status: todo
+Review: correctness vòng 1 PASS cho Task 6 (cùng lượt với 7a). Harness `mock` 10 passed. Chưa có mock thật nên `labs:validate` mới in "0 mock(s)".
+Status: ACCEPT
 
 ### Task 7: Engine thi và route thi
 Type: implement    Size: L (chia 7a, 7b khi giao việc)
@@ -111,7 +112,8 @@ Verify: - [ ] `npx vitest run apps/api/test/exam` - [ ] `npm run test:int -- exa
 Depends on: 3, 6
 Write scope (sole owner): `apps/api/src/exam/`, `apps/api/src/routes/exam.ts`, `tests/int/exam.int.test.ts`; sửa hẹp ở `apps/api/src/labs/runtime/`, `apps/api/src/routes/{labs,env,terminal,topology}.ts` để hỏi chủ sandbox    Off limits: `packages/shared`
 Shared interface/resource: chủ sandbox (Task 3); Docker của host
-Status: todo
+Review: 7a correctness vòng 1 BLOCK (B1 hết giờ khi đang giữ khóa trả 409 và timer không thử lại; B2 abandon trong lúc chấm làm phiên sống lại), sửa kèm test hồi quy `apps/api/test/exam-engine-races.test.ts`, vòng 2 PASS. Để sau: `switch()` không kiểm hạn; `startSandbox` không kiểm trùng tên node giữa các lab (loader bảo đảm bằng tiền tố `iN-`).
+Status: in progress (7a xong; 7t giao worker `sb-7t`; 7b lead)
 
 ### Task 8: Trang Exam và Result
 Type: implement    Size: L

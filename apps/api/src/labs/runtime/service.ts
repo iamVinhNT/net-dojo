@@ -239,6 +239,11 @@ export class LabRuntime {
 let defaultRuntime: LabRuntime | undefined;
 let defaultOnBeforeSandboxRecreate: () => Promise<void> | void = () => {};
 
+/** Runs the hook that closes terminal sessions before the sandbox is recreated (set by the server). */
+export function runDefaultOnBeforeSandboxRecreate(): Promise<void> | void {
+  return defaultOnBeforeSandboxRecreate();
+}
+
 export function setDefaultOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
   defaultOnBeforeSandboxRecreate = fn;
 }

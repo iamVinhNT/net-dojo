@@ -131,6 +131,11 @@ export function removeStaleTempFiles(file: string): void {
  * The temp file is removed on failure.
  */
 export function writeProgressFileAtomic(file: string, data: ProgressFile): void {
+  writeJsonFileAtomic(file, data);
+}
+
+/** Same atomic write for any JSON document of the app (`exam-session.json`). */
+export function writeJsonFileAtomic(file: string, data: unknown): void {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = path.join(
