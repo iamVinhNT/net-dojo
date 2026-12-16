@@ -195,7 +195,18 @@ Verify: - [ ] `npm run curriculum:coverage -- --modules 0-3`
 Depends on: 5
 Write scope (sole owner): `curriculum/`, `apps/api/src/curriculum/`, `apps/api/src/cli/curriculum-coverage.ts`
 Shared interface/resource: none
+Review: vòng 1 (correctness) PASS. Worker Antigravity, merge `6dede5c` (2026-12-16). Ngoài plan, theo spec của lead: harness lọc module bằng env `NET_DOJO_HARNESS_MODULE=<n>` (vitest không có cờ `--module`) và assert Start < 10 s (AC2). Luật coverage theo PRD AC13 (module 0: ≥1 incident; module khác: ≥2 guided/drill và ≥1 incident; mỗi competency ≥1 lab). `verify full` PASSED tree `3a2d4ff4d26f`. Để sau: CLI test thiếu ca lab sai và competency lạ end to end; có thể dùng `node:util` `parseArgs`.
+Status: ACCEPT
+
+### Task 12b: Lab sysAdmin cho steps, check và namespace người học tạo
+Type: implement    Size: S
+Covers: AC12 cho lab module 2 tự tạo namespace (D1)
+Description: Phát hiện khi viết spec wave 4: `runSteps` và evaluator gọi `node-shell` không kèm `--sysadmin`, nên lời giải mẫu có `ip netns add` fail; `node-shell` dùng `unshare --mount --propagation private` nên namespace người học tạo chỉ thấy trong shell đó và mất khi shell đóng. Sửa: lab `learner.sysAdmin` chạy steps và check với `--sysadmin`; namespace tạo trong shell sysAdmin thấy được từ shell khác và còn sau khi shell đóng; lab fixture module 2 chứng minh qua harness.
+Verify: - [ ] `NET_DOJO_HARNESS_MODULE=2 npm run test:int -- labs` - [ ] review `sandbox-isolation-reviewer` và correctness
+Depends on: 12
+Người dùng chọn 2026-12-16: làm task engine riêng trước lab namespace của module 2.
 Status: todo
+
 
 ### Task 13–16: Lab module 0, 1, 2, 3
 Type: implement    Size: M mỗi module
@@ -206,6 +217,7 @@ Verify: - [ ] `npm run labs:validate` - [ ] `npm run test:int -- labs --module <
 Depends on: 7, 12
 Write scope (sole owner): `labs/<module>/`    Off limits: mọi thứ khác
 Shared interface/resource: Docker của host (harness chạy tuần tự qua `flock`)
+Cách chạy (người dùng chọn 2026-12-16): mỗi module một worker Antigravity; lab namespace của module 2 làm sau khi Task 12b merge. Harness lọc module bằng `NET_DOJO_HARNESS_MODULE=<n> npm run test:int -- labs`.
 Status: todo
 
 ### Checkpoint cuối giai đoạn A
