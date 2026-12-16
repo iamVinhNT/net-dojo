@@ -35,7 +35,7 @@ export interface CheckProgressOutcome {
 
 type StoreBlockState =
   | { kind: 'corrupt'; reason: string }
-  | { kind: 'unreadable'; reason: string };
+  | { kind: 'unreadable'; reason: string; newerVersion: boolean };
 
 /**
  * Durable lab progress in `.data/progress.json`.
@@ -56,15 +56,6 @@ export class ProgressStore {
     this.logger = options?.logger ?? {
       error: (obj, msg) => console.error(msg, obj),
     };
-  }
-
-  get path(): string {
-    return this.file;
-  }
-
-  get saving(): boolean {
-    this.ensureLoaded();
-    return this.block === undefined;
   }
 
   private ensureLoaded(): void {
@@ -102,7 +93,11 @@ export class ProgressStore {
           { file: this.file, reason: loaded.reason, newerVersion: loaded.newerVersion },
           'Progress file is unreadable and will not be overwritten',
         );
-        this.block = { kind: 'unreadable', reason: loaded.reason };
+        this.block = {
+          kind: 'unreadable',
+          reason: loaded.reason,
+          newerVersion: loaded.newerVersion,
+        };
         this.data = undefined;
     }
   }
@@ -110,9 +105,13 @@ export class ProgressStore {
   getAll(): ProgressFile {
     this.ensureLoaded();
     if (this.block) {
-      throw new ProgressUnreadableError(
-        `Progress file cannot be read (${this.block.kind}): ${this.block.reason}`,
-      );
+      const message =
+        this.block.kind === 'corrupt'
+          ? 'Progress file is corrupt and could not be read'
+          : this.block.newerVersion
+            ? 'Progress file was written by a newer version of Net Dojo'
+            : 'Progress file is unreadable';
+      throw new ProgressUnreadableError(message);
     }
     return structuredClone(this.data!);
   }

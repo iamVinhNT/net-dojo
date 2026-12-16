@@ -29,7 +29,13 @@ import { injectLocal } from './helpers/inject.js';
 const FIXTURES_DIR = path.resolve(import.meta.dirname, 'fixtures/labs');
 
 describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
+  let prevDataDir: string | undefined;
+  let tempDataDir: string;
+
   beforeEach(() => {
+    prevDataDir = process.env.NET_DOJO_DATA_DIR;
+    tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-routes-data-'));
+    process.env.NET_DOJO_DATA_DIR = tempDataDir;
     reloadLabs(FIXTURES_DIR);
   });
 
@@ -37,6 +43,9 @@ describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
     clearSandboxLock();
     resetLabRuntime();
     clearLabCache();
+    if (prevDataDir === undefined) delete process.env.NET_DOJO_DATA_DIR;
+    else process.env.NET_DOJO_DATA_DIR = prevDataDir;
+    fs.rmSync(tempDataDir, { recursive: true, force: true });
   });
 
   it('GET /api/labs returns LabListResponse matching shared schema', async () => {
@@ -246,7 +255,9 @@ describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
       const server = buildServer({ port: 4100 });
       const res = await injectLocal(server, '/api/progress');
       expect(res.statusCode).toBe(503);
-      expect(JSON.parse(res.body).error.code).toBe(PROGRESS_STATE_UNREADABLE);
+      const body = JSON.parse(res.body);
+      expect(body.error.code).toBe(PROGRESS_STATE_UNREADABLE);
+      expect(body.error.message).not.toContain('/');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

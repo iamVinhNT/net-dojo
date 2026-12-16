@@ -60,9 +60,7 @@ export class AttemptStore {
   }
 
   failStart(labId: string): void {
-    if (this.activeLabId === labId) {
-      this.activeLabId = null;
-    }
+    this.activeLabId = null;
     const entry = this.attempts.get(labId);
     if (entry) {
       entry.passed = false;

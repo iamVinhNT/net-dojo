@@ -112,6 +112,18 @@ describe('LabRuntime', () => {
     expect(() => rt.getSolution('missing')).toThrow(LabNotFoundError);
   });
 
+  it('clears active lab A when starting lab B fails so Check A returns LAB_NOT_STARTED', async () => {
+    const rt = createRuntime();
+    await rt.startLab('fixture-gateway');
+    expect(rt.getProgressState('fixture-gateway').attempt.started).toBe(true);
+
+    startSandboxMock.mockRejectedValueOnce(new Error('setup boom'));
+    await expect(rt.startLab('other-lab')).rejects.toThrow(LabSetupFailedError);
+
+    expect(rt.getProgressState('fixture-gateway').attempt.started).toBe(false);
+    await expect(rt.checkLab('fixture-gateway')).rejects.toThrow(LabNotStartedError);
+  });
+
   it('rejects non-sandbox lab on Start with ENV_NOT_READY (409)', async () => {
     labs = [makeLab({ id: 'dind-lab', env: 'dind', topology: undefined })];
     const rt = createRuntime();

@@ -50,8 +50,11 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
     }
     try {
       await withSandboxLock(async () => {
-        await deleteSandbox();
-        getLabRuntime().onSandboxDeleted();
+        try {
+          await deleteSandbox();
+        } finally {
+          getLabRuntime().onSandboxDeleted();
+        }
       });
     } catch (err) {
       if (err instanceof LabRuntimeError) {

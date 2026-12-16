@@ -151,6 +151,11 @@ describe('progress file and store', () => {
     const readRes = readProgressFile(file);
     if (readRes.kind === 'unreadable') {
       expect(() => store.getAll()).toThrow(ProgressUnreadableError);
+      try {
+        store.getAll();
+      } catch (err) {
+        expect((err as ProgressUnreadableError).message).not.toContain('/');
+      }
       expect(store.recordCheck('fixture-gateway', { passed: true, assisted: false })).toBe(false);
     }
     fs.chmodSync(file, 0o600);
