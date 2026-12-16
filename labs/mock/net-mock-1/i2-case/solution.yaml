@@ -1,0 +1,10 @@
+steps:
+  - node: i2-b
+    argv:
+      - /usr/sbin/ip
+      - addr
+      - add
+      - "10.20.1.2/24"
+      - dev
+      - eth0
+explanation: "Gán 10.20.1.2/24 cho eth0 của i2-b."

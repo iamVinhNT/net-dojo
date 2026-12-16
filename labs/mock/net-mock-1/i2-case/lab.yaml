@@ -1,0 +1,36 @@
+# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
+id: i2-case
+title: "Sự cố 2"
+module: 4
+competencies:
+  - net.4.timeout-refused
+kind: incident
+level: 2
+minutes: 7
+env: sandbox
+objectives:
+  - "i2-a ping được i2-b ở 10.20.1.2"
+topology:
+  nodes:
+    - i2-a
+    - i2-b
+  links:
+    - a: "i2-a:eth0"
+      b: "i2-b:eth0"
+  addresses:
+    "i2-a:eth0":
+      - "10.20.1.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i2-a ping được 10.20.1.2"
+    type: reachable
+    from: i2-a
+    to: "10.20.1.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i2-b bằng ip -br addr."
+  - "i2-b chưa có địa chỉ trong 10.20.1.0/24."
+  - "Gán 10.20.1.2/24 cho eth0 của i2-b."

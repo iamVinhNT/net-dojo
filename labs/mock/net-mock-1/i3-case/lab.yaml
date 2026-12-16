@@ -1,0 +1,36 @@
+# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
+id: i3-case
+title: "Sự cố 3"
+module: 5
+competencies:
+  - net.5.ttl-cache
+kind: incident
+level: 2
+minutes: 7
+env: sandbox
+objectives:
+  - "i3-a ping được i3-b ở 10.30.1.2"
+topology:
+  nodes:
+    - i3-a
+    - i3-b
+  links:
+    - a: "i3-a:eth0"
+      b: "i3-b:eth0"
+  addresses:
+    "i3-a:eth0":
+      - "10.30.1.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i3-a ping được 10.30.1.2"
+    type: reachable
+    from: i3-a
+    to: "10.30.1.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i3-b bằng ip -br addr."
+  - "i3-b chưa có địa chỉ trong 10.30.1.0/24."
+  - "Gán 10.30.1.2/24 cho eth0 của i3-b."

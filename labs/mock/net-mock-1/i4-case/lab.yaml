@@ -1,0 +1,36 @@
+# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
+id: i4-case
+title: "Sự cố 4"
+module: 6
+competencies:
+  - net.6.sni-mtls
+kind: incident
+level: 2
+minutes: 7
+env: sandbox
+objectives:
+  - "i4-a ping được i4-b ở 10.40.1.2"
+topology:
+  nodes:
+    - i4-a
+    - i4-b
+  links:
+    - a: "i4-a:eth0"
+      b: "i4-b:eth0"
+  addresses:
+    "i4-a:eth0":
+      - "10.40.1.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i4-a ping được 10.40.1.2"
+    type: reachable
+    from: i4-a
+    to: "10.40.1.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i4-b bằng ip -br addr."
+  - "i4-b chưa có địa chỉ trong 10.40.1.0/24."
+  - "Gán 10.40.1.2/24 cho eth0 của i4-b."

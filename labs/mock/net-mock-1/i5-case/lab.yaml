@@ -1,0 +1,36 @@
+# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
+id: i5-case
+title: "Sự cố 5"
+module: 7
+competencies:
+  - net.7.stateful-default-drop
+kind: incident
+level: 2
+minutes: 7
+env: sandbox
+objectives:
+  - "i5-a ping được i5-b ở 10.50.1.2"
+topology:
+  nodes:
+    - i5-a
+    - i5-b
+  links:
+    - a: "i5-a:eth0"
+      b: "i5-b:eth0"
+  addresses:
+    "i5-a:eth0":
+      - "10.50.1.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i5-a ping được 10.50.1.2"
+    type: reachable
+    from: i5-a
+    to: "10.50.1.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i5-b bằng ip -br addr."
+  - "i5-b chưa có địa chỉ trong 10.50.1.0/24."
+  - "Gán 10.50.1.2/24 cho eth0 của i5-b."

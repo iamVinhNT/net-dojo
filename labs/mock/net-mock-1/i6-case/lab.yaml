@@ -1,0 +1,36 @@
+# Placeholder written by the lead before wave 4 (plan Task 16/17); the incident worker replaces it.
+id: i6-case
+title: "Sự cố 6"
+module: 8
+competencies:
+  - net.8.timeouts-keepalive
+kind: incident
+level: 2
+minutes: 7
+env: sandbox
+objectives:
+  - "i6-a ping được i6-b ở 10.60.1.2"
+topology:
+  nodes:
+    - i6-a
+    - i6-b
+  links:
+    - a: "i6-a:eth0"
+      b: "i6-b:eth0"
+  addresses:
+    "i6-a:eth0":
+      - "10.60.1.1/24"
+checks:
+  - id: icmp-a-b
+    description: "i6-a ping được 10.60.1.2"
+    type: reachable
+    from: i6-a
+    to: "10.60.1.2"
+    proto: icmp
+    expect: reachable
+    timeoutMs: 1000
+    retryMs: 0
+hints:
+  - "Xem địa chỉ của i6-b bằng ip -br addr."
+  - "i6-b chưa có địa chỉ trong 10.60.1.0/24."
+  - "Gán 10.60.1.2/24 cho eth0 của i6-b."

@@ -1,0 +1,21 @@
+id: net-mock-1
+title: "Bộ đề thi thử 1"
+minutes: 60
+passPercent: 70
+incidents:
+  - lab: i1-case
+    weight: 1
+  - lab: i2-case
+    weight: 1
+  - lab: i3-case
+    weight: 1
+  - lab: i4-case
+    weight: 1
+  - lab: i5-case
+    weight: 1
+  - lab: i6-case
+    weight: 1
+  - lab: i7-case
+    weight: 1
+  - lab: i8-case
+    weight: 1
