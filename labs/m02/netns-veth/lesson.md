@@ -13,7 +13,7 @@ Một **network namespace** là một bản sao cô lập hoàn toàn của ngă
 
 Mỗi node bạn thấy trong thanh chọn node của Net Dojo thực chất là một network namespace bên trong container sandbox.
 
-> **Lưu ý về quyền trong bài này:** Tạo và chuyển đổi network namespace đòi hỏi quyền `CAP_SYS_ADMIN`. Riêng bài lab này (`learner.sysAdmin: true`) cấp quyền đó cho shell của bạn để bạn thực hành `ip netns add` và `ip link set ... netns ...`. Các lab còn lại trong khóa học đều bỏ `CAP_SYS_ADMIN` để giữ mô hình tách biệt an toàn.
+> **Lưu ý về quyền trong bài này:** Tạo network namespace (`ip netns add`) và đi vào một namespace (`ip -n`, `nsenter`) đòi hỏi quyền `CAP_SYS_ADMIN`; chuyển một interface sang namespace khác (`ip link set ... netns ...`) chỉ cần `CAP_NET_ADMIN`. Riêng bài lab này (`learner.sysAdmin: true`) cấp `CAP_SYS_ADMIN` cho shell của bạn để bạn thực hành các lệnh đó. Các lab còn lại trong khóa học đều bỏ `CAP_SYS_ADMIN` để giữ mô hình tách biệt an toàn.
 
 ### Cặp `veth` (Virtual Ethernet)
 
