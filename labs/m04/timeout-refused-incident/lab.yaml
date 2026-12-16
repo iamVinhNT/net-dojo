@@ -1,0 +1,122 @@
+id: timeout-refused-incident
+title: "Sự cố kết nối timeout và connection refused tới dịch vụ"
+module: 4
+competencies:
+  - net.4.timeout-refused
+kind: incident
+level: 3
+minutes: 20
+order: 3
+env: sandbox
+objectives:
+  - "Phân biệt hiện tượng timeout và connection refused dựa trên phản hồi gói tin và trạng thái socket"
+  - "Dùng ss, tcpdump và kiểm tra cấu hình hệ thống để khoanh vùng nguyên nhân ở tầng vận chuyển và ứng dụng"
+  - "Khôi phục kết nối tới hai dịch vụ cổng 9001, 9002 và quan sát trạng thái TIME_WAIT"
+topology:
+  nodes:
+    - client
+    - server
+  links:
+    - a: "client:eth0"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.40.3.10/24"
+    "server:eth0":
+      - "10.40.3.20/24"
+setup:
+  steps:
+    - node: server
+      argv:
+        - /bin/bash
+        - -c
+        - "nohup /usr/bin/socat TCP-LISTEN:9001,fork,reuseaddr EXEC:/bin/cat </dev/null >/dev/null 2>&1 &"
+    - node: server
+      file: nftables.conf
+      content: |
+        table inet fw {
+          chain input {
+            type filter hook input priority filter; policy accept;
+            tcp dport 9001 counter drop
+          }
+        }
+    - node: server
+      argv:
+        - /usr/sbin/nft
+        - -f
+        - /srv/lab/server/nftables.conf
+    - node: server
+      file: nginx.conf
+      content: |
+        pid /srv/lab/server/nginx.pid;
+        error_log /srv/lab/server/error.log;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /srv/lab/server/tmp;
+          proxy_temp_path /srv/lab/server/tmp;
+          fastcgi_temp_path /srv/lab/server/tmp;
+          uwsgi_temp_path /srv/lab/server/tmp;
+          scgi_temp_path /srv/lab/server/tmp;
+          server {
+            listen 9002;
+            location / { return 200 "service-ok\n"; }
+          }
+        }
+    - node: server
+      argv:
+        - /usr/bin/mkdir
+        - -p
+        - /srv/lab/server/tmp
+checks:
+  - id: server-9001-listen
+    description: "Dịch vụ echo trên server vẫn lắng nghe ở cổng 9001"
+    failMessage: "Không thấy socket TCP lắng nghe ở cổng 9001 trên server"
+    atStart: pass
+    type: exec-output
+    node: server
+    argv:
+      - /usr/bin/ss
+      - -tln
+      - sport
+      - "= :9001"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.3\\.20|\\[::\\]):9001\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: tcp-9001-reachable
+    description: "Client kết nối TCP thành công tới 10.40.3.20:9001"
+    failMessage: "Client vẫn chưa kết nối TCP được tới 10.40.3.20:9001"
+    type: reachable
+    from: client
+    to: "10.40.3.20"
+    proto: tcp
+    port: 9001
+    expect: reachable
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: http-9002-ok
+    description: "Client gọi HTTP tới http://10.40.3.20:9002/ nhận mã 200 và service-ok"
+    failMessage: "Client chưa nhận được mã 200 với nội dung service-ok từ http://10.40.3.20:9002/"
+    type: http
+    from: client
+    url: "http://10.40.3.20:9002/"
+    status: 200
+    bodyContains: "service-ok"
+    timeoutMs: 2000
+    retryMs: 2000
+  - id: tcp-9001-timewait
+    description: "Sau khi client mở và chủ động đóng kết nối tới cổng 9001, socket chuyển vào trạng thái TIME-WAIT"
+    failMessage: "Không ghi nhận được trạng thái TIME-WAIT trên client khi đóng kết nối tới 10.40.3.20:9001"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "timeout 1 bash -c 'exec 3<>/dev/tcp/10.40.3.20/9001; echo ping >&3; read -t1 l <&3; exec 3>&-'; /usr/bin/ss -tan state time-wait"
+    regex: "10\\.40\\.3\\.10:\\d+\\s+10\\.40\\.3\\.20:9001\\b"
+    timeoutMs: 4000
+    retryMs: 3000
+hints:
+  - "Trên client, chạy nc -zv -w2 10.40.3.20 9001 (timeout) và nc -zv -w2 10.40.3.20 9002 (Connection refused). Trên server, chạy ss -tln để xem cổng nào đang LISTEN và cổng nào không."
+  - "Với cổng 9001 đã LISTEN nhưng vẫn timeout, kiểm tra tường lửa bằng nft list ruleset trên server: bạn sẽ thấy luật drop cho tcp dport 9001 trong bảng inet fw."
+  - "Xoá bảng hoặc luật chặn cổng 9001 (nft delete table inet fw) và khởi động dịch vụ cổng 9002 với tệp cấu hình có sẵn trong /srv/lab/server/ (nginx -c /srv/lab/server/nginx.conf)."

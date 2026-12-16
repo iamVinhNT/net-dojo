@@ -1,0 +1,14 @@
+steps:
+  - node: server
+    argv:
+      - /usr/sbin/nft
+      - delete
+      - table
+      - inet
+      - fw
+  - node: server
+    argv:
+      - /usr/sbin/nginx
+      - -c
+      - /srv/lab/server/nginx.conf
+explanation: "Cổng 9001 bị timeout do luật drop trong bảng inet fw của nftables dù dịch vụ echo vẫn đang lắng nghe; xoá bảng inet fw giúp gói SYN đi qua. Cổng 9002 bị Connection refused vì nginx chưa chạy; khởi động nginx bằng tệp cấu hình /srv/lab/server/nginx.conf khôi phục dịch vụ HTTP."

@@ -1,0 +1,81 @@
+id: ss-tcpdump
+title: "Quan sát socket bằng ss và bắt gói tin bằng tcpdump"
+module: 4
+competencies:
+  - net.4.ss-tcpdump
+kind: guided
+level: 2
+minutes: 15
+order: 2
+env: sandbox
+objectives:
+  - "Dùng ss -tln và ss -tan để kiểm tra dịch vụ đang lắng nghe và các kết nối hiện có"
+  - "Bắt gói tin trên giao diện mạng bằng tcpdump, lọc theo cổng TCP và ghi ra tệp .pcap"
+  - "Đọc lại tệp .pcap bằng tcpdump -nnr để phân tích các cờ bắt tay TCP ([S], [S.], [.])"
+topology:
+  nodes:
+    - client
+    - server
+  links:
+    - a: "client:eth0"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.40.2.10/24"
+    "server:eth0":
+      - "10.40.2.20/24"
+setup:
+  steps:
+    - node: server
+      argv:
+        - /bin/bash
+        - -c
+        - "nohup /usr/bin/socat TCP-LISTEN:9000,fork,reuseaddr EXEC:/bin/cat </dev/null >/dev/null 2>&1 &"
+    - node: client
+      argv:
+        - /bin/bash
+        - -c
+        - "setsid /bin/bash -c 'while :; do nc -z -w1 10.40.2.20 9000; sleep 1; done' </dev/null >/dev/null 2>&1 &"
+checks:
+  - id: server-listen-9000
+    description: "Server đang lắng nghe TCP ở cổng 9000"
+    failMessage: "Không thấy socket TCP lắng nghe cổng 9000 trên server"
+    atStart: pass
+    type: exec-output
+    node: server
+    argv:
+      - /usr/bin/ss
+      - -tln
+      - sport
+      - "= :9000"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.2\\.20|\\[::\\]):9000\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: pcap-has-syn
+    description: "Tệp /srv/lab/client/handshake.pcap ghi nhận gói SYN ([S]) từ client tới server:9000"
+    failMessage: "Chưa thấy gói SYN tới 10.40.2.20:9000 trong /srv/lab/client/handshake.pcap"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "/usr/bin/tcpdump -nr /srv/lab/client/handshake.pcap 2>/dev/null; true"
+    regex: "10\\.40\\.2\\.10\\.\\d+ > 10\\.40\\.2\\.20\\.9000: Flags \\[S\\]"
+    timeoutMs: 3000
+    retryMs: 2000
+  - id: pcap-has-synack
+    description: "Tệp /srv/lab/client/handshake.pcap ghi nhận gói SYN-ACK ([S.]) từ server:9000 về client"
+    failMessage: "Chưa thấy gói SYN-ACK từ 10.40.2.20:9000 trong /srv/lab/client/handshake.pcap"
+    type: exec-output
+    node: client
+    argv:
+      - /bin/bash
+      - -c
+      - "/usr/bin/tcpdump -nr /srv/lab/client/handshake.pcap 2>/dev/null; true"
+    regex: "10\\.40\\.2\\.20\\.9000 > 10\\.40\\.2\\.10\\.\\d+: Flags \\[S\\.\\]"
+    timeoutMs: 3000
+    retryMs: 2000
+hints:
+  - "Trên client, tcpdump có thể ghi gói tin ra tệp và tự dừng sau một số gói nhất định; hãy lưu tệp vào thư mục quy ước /srv/lab/client/ với đuôi .pcap."
+  - "Dùng các tùy chọn -i eth0, -w /srv/lab/client/handshake.pcap, -c 10 (hoặc -U rồi dừng bằng Ctrl-C trước khi bấm Check) cùng bộ lọc tcp port 9000."
+  - "Chạy trên client: tcpdump -ni eth0 -w /srv/lab/client/handshake.pcap -c 10 tcp port 9000, sau đó đọc lại bằng tcpdump -nr /srv/lab/client/handshake.pcap."

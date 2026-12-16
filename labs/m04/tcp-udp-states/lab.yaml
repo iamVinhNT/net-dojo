@@ -1,0 +1,93 @@
+id: tcp-udp-states
+title: "Phân biệt bắt tay TCP, UDP và các trạng thái kết nối"
+module: 4
+competencies:
+  - net.4.tcp-udp-states
+kind: guided
+level: 2
+minutes: 15
+order: 1
+env: sandbox
+objectives:
+  - "Hiểu quá trình bắt tay 3 bước TCP (SYN, SYN-ACK, ACK) và sự khác biệt với UDP phi kết nối"
+  - "Nhận diện các trạng thái socket LISTEN, ESTABLISHED của TCP và UNCONN của UDP qua lệnh ss"
+  - "Thiết lập kết nối TCP giữ trạng thái ESTABLISHED và mở socket UDP lắng nghe để đối chiếu"
+topology:
+  nodes:
+    - client
+    - server
+  links:
+    - a: "client:eth0"
+      b: "server:eth0"
+  addresses:
+    "client:eth0":
+      - "10.40.1.10/24"
+    "server:eth0":
+      - "10.40.1.20/24"
+setup:
+  steps:
+    - node: server
+      argv:
+        - /bin/bash
+        - -c
+        - "nohup /usr/bin/socat TCP-LISTEN:9000,fork,reuseaddr EXEC:/bin/cat </dev/null >/dev/null 2>&1 &"
+checks:
+  - id: server-tcp-listen
+    description: "Server đang lắng nghe TCP trên cổng 9000 ở trạng thái LISTEN"
+    failMessage: "Không thấy socket TCP lắng nghe cổng 9000 trên server"
+    atStart: pass
+    type: exec-output
+    node: server
+    argv:
+      - /usr/bin/ss
+      - -tln
+      - sport
+      - "= :9000"
+    regex: "LISTEN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.1\\.20|\\[::\\]):9000\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: tcp-established-client
+    description: "Client có kết nối TCP ở trạng thái ESTABLISHED tới 10.40.1.20:9000"
+    failMessage: "Chưa thấy kết nối TCP ESTABLISHED từ client tới 10.40.1.20:9000"
+    type: exec-output
+    node: client
+    argv:
+      - /usr/bin/ss
+      - -tan
+      - state
+      - established
+      - dport
+      - "= :9000"
+    regex: "10\\.40\\.1\\.10:\\d+\\s+10\\.40\\.1\\.20:9000\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: tcp-established-server
+    description: "Server ghi nhận phiên TCP ở trạng thái ESTABLISHED từ client 10.40.1.10"
+    failMessage: "Chưa thấy phiên TCP ESTABLISHED từ 10.40.1.10 trên cổng 9000 của server"
+    type: exec-output
+    node: server
+    argv:
+      - /usr/bin/ss
+      - -tan
+      - state
+      - established
+      - sport
+      - "= :9000"
+    regex: "10\\.40\\.1\\.20:9000\\s+10\\.40\\.1\\.10:\\d+\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+  - id: udp-unconn-server
+    description: "Server mở socket UDP trên cổng 9001 ở trạng thái UNCONN"
+    failMessage: "Chưa thấy socket UDP cổng 9001 ở trạng thái UNCONN trên server (lưu ý: OpenBSD nc -lu sẽ connect() tới bên gửi đầu tiên và hiện ESTAB thay vì UNCONN; hãy dùng socat UDP-LISTEN:9001)"
+    type: exec-output
+    node: server
+    argv:
+      - /usr/bin/ss
+      - -uan
+    regex: "UNCONN\\s+\\d+\\s+\\d+\\s+(?:0\\.0\\.0\\.0|\\*|10\\.40\\.1\\.20|\\[::\\]):9001\\b"
+    timeoutMs: 2000
+    retryMs: 1000
+hints:
+  - "Trên server, chạy ss -tln để kiểm tra dịch vụ TCP cổng 9000 đã sẵn sàng ở trạng thái LISTEN."
+  - "Trên client, giữ một kết nối TCP mở ở nền tới 10.40.1.20:9000, ví dụ: nohup bash -c 'sleep 600 | nc 10.40.1.20 9000' </dev/null >/dev/null 2>&1 &."
+  - "Trên server, mở socket UDP lắng nghe ở cổng 9001: nohup socat UDP-LISTEN:9001,fork EXEC:/bin/cat </dev/null >/dev/null 2>&1 &, rồi đối chiếu bằng ss -uan."
