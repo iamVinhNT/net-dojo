@@ -27,6 +27,7 @@ export interface CheckCommand {
 const DEFAULT_RETRY_INTERVAL_MS = 500;
 const DEFAULT_MAX_TOTAL_MS = 120_000;
 const TOOL_TIMEOUT_HEADROOM_MS = 2_000;
+const MAX_EXEC_REGEX_INPUT_CHARS = 64 * 1024;
 const DOCKER_CLIENT_ERROR_RE = /^(Error response from daemon:|Cannot connect to the Docker daemon|error during connect:)/im;
 
 /**
@@ -258,7 +259,7 @@ function evalExecOutput(
     );
   }
   const re = new RegExp(check.regex!);
-  const ok = re.test(trimmed);
+  const ok = re.test(trimmed.slice(0, MAX_EXEC_REGEX_INPUT_CHARS));
   return result(
     check,
     ok,
@@ -449,7 +450,7 @@ function sanitizeText(s: string): string {
 }
 
 function preview(s: string, max = 120): string {
-  const clean = sanitizeText(s);
+  const clean = sanitizeText(s.trimStart().slice(0, max * 8));
   return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
 }
 

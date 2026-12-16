@@ -1,0 +1,25 @@
+#!/bin/bash -p
+# ttyd-wrapper <ip> <port> <node>
+# Starts ttyd inside the sandbox container while reading the per-session Basic Auth
+# credential from NET_DOJO_TTYD_CREDENTIAL so the secret never appears in host docker exec argv.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset LD_PRELOAD LD_LIBRARY_PATH BASH_ENV ENV
+
+if [ "$#" -ne 3 ]; then
+  echo "ttyd-wrapper: expected <ip> <port> <node>" >&2
+  exit 64
+fi
+
+ip="$1"
+port="$2"
+node="$3"
+cred="${NET_DOJO_TTYD_CREDENTIAL:-}"
+unset NET_DOJO_TTYD_CREDENTIAL
+
+if [ -z "$cred" ]; then
+  echo "ttyd-wrapper: missing NET_DOJO_TTYD_CREDENTIAL" >&2
+  exit 64
+fi
+
+exec /usr/local/bin/ttyd -i "$ip" -p "$port" -c "$cred" -W /usr/local/bin/node-shell "$node"

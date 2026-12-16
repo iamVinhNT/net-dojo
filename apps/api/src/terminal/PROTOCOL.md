@@ -30,8 +30,9 @@ This document specifies the WebSocket sub-protocol contract between the Net Dojo
         | Raw TCP / WebSocket stream to container IPv4 : <session port>
         | (AuthToken: base64(user:pass) injected into initial JSON frame)
         v
-[Sandbox Container: ttyd]
-  - Fixed argv: /usr/local/bin/ttyd -i <ip> -p <port> -c <cred> -W /usr/local/bin/node-shell <node>
+[Sandbox Container: ttyd-wrapper -> ttyd]
+  - Wrapper argv: /usr/local/lib/net-dojo/ttyd-wrapper <ip> <port> <node> (credential passed via env NET_DOJO_TTYD_CREDENTIAL, never in host docker exec argv)
+  - Execs: /usr/local/bin/ttyd -i <ip> -p <port> -c <cred> -W /usr/local/bin/node-shell <node>
   - Authenticates AuthToken against per-session 128-bit credential
   - Enters node namespace via node-shell (drops CAP_SYS_ADMIN)
 ```
@@ -45,6 +46,8 @@ This document specifies the WebSocket sub-protocol contract between the Net Dojo
 - **Session ID**: 12 to 64 lowercase hexadecimal characters (`^[0-9a-f]{12,64}$`).
 - **Token**: 64-character lowercase hexadecimal string (`^[0-9a-f]{64}$`).
 - **Query Parameter Only**: Browsers cannot send custom HTTP headers during standard WebSocket establishment (`new WebSocket(...)`). The token **MUST** be supplied via the `token` query parameter using exact spelling `token=`.
+- **Session Creation Only**: Tokens are returned only in `POST /api/terminal/sessions`; `GET /api/terminal/sessions` never returns tokens.
+- **HTTP Route Guards**: All `/api/terminal/*` HTTP routes (including `GET`) enforce `Host`, `Sec-Fetch-Site`, and `Origin` guards.
 - **Log Scrubbing**: Any request path containing `/api/terminal/` (also with extra slashes or percent encoding) has its whole query string stripped in logs.
 
 ### 2.2 HTTP Upgrade Guards & Origin Policy

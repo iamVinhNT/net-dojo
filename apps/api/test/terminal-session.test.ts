@@ -85,24 +85,17 @@ describe('Terminal Session Manager', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe('buildTtydExecArgs (A5)', () => {
-    it('builds ttyd exec args without --sysadmin', () => {
+  describe('buildTtydExecArgs (AC16)', () => {
+    it('builds ttyd-wrapper exec args without credential or --sysadmin', () => {
       const argv = buildTtydExecArgs({
         ip: '172.18.0.2',
         port: 7681,
-        credential: 'netdojo:secret',
         node: 'router',
       });
       expect(argv).toEqual([
-        '/usr/local/bin/ttyd',
-        '-i',
+        '/usr/local/lib/net-dojo/ttyd-wrapper',
         '172.18.0.2',
-        '-p',
         '7681',
-        '-c',
-        'netdojo:secret',
-        '-W',
-        '/usr/local/bin/node-shell',
         'router',
       ]);
     });
@@ -112,7 +105,6 @@ describe('Terminal Session Manager', () => {
         buildTtydExecArgs({
           ip: '172.18.0.2',
           port: 7681,
-          credential: 'netdojo:s',
           node: 'sw-lan',
         }),
       ).toThrow();
@@ -120,10 +112,54 @@ describe('Terminal Session Manager', () => {
         buildTtydExecArgs({
           ip: 'not-an-ip',
           port: 7681,
-          credential: 'netdojo:s',
           node: 'client',
         }),
       ).toThrow();
+    });
+
+    it('AC16: default docker exec passes credential only via env (-e NET_DOJO_TTYD_CREDENTIAL), never in argv', async () => {
+      const lab = makeFixtureLab();
+      const runtime = new LabRuntime({
+        getLabs: () => [lab],
+        progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+        sandbox: { containerName: 'net-dojo-sandbox', startSandbox: async () => {} },
+      });
+      await runtime.startLab(lab.id);
+
+      const dockerCalls: Array<{ args: string[]; env?: Record<string, string> }> = [];
+      setDockerRunner(async (_cmd, args, options) => {
+        if (args.includes('inspect') && args.includes('{{.Name}} {{.State.Running}}')) {
+          return { stdout: '/net-dojo-sandbox true\n', stderr: '', exitCode: 0 };
+        }
+        if (args.includes('inspect')) {
+          return { stdout: '172.18.0.5\n', stderr: '', exitCode: 0 };
+        }
+        dockerCalls.push({ args, env: options?.env });
+        return { stdout: '', stderr: '', exitCode: 0 };
+      });
+
+      const session = await startSession('sandbox', 'client', {
+        runtime,
+        waitForTtyd: async () => true,
+      });
+
+      expect(dockerCalls).toHaveLength(1);
+      const call = dockerCalls[0]!;
+      expect(call.args).toEqual([
+        '--context',
+        'default',
+        'exec',
+        '-d',
+        '-e',
+        'NET_DOJO_TTYD_CREDENTIAL',
+        'net-dojo-sandbox',
+        '/usr/local/lib/net-dojo/ttyd-wrapper',
+        '172.18.0.5',
+        String(session.port),
+        'client',
+      ]);
+      expect(call.args.join(' ')).not.toContain(session.credential);
+      expect(call.env).toEqual({ NET_DOJO_TTYD_CREDENTIAL: session.credential });
     });
   });
 

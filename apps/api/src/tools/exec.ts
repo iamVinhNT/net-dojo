@@ -52,7 +52,12 @@ const ALLOWED_ENV_VARS = [
   'XDG_RUNTIME_DIR',
 ] as const;
 
-const ALLOWED_ENV_SET = new Set<string>(ALLOWED_ENV_VARS);
+const OVERRIDE_ONLY_ENV_VARS = ['NET_DOJO_TTYD_CREDENTIAL'] as const;
+
+const ALLOWED_OVERRIDE_ENV_SET = new Set<string>([
+  ...ALLOWED_ENV_VARS,
+  ...OVERRIDE_ONLY_ENV_VARS,
+]);
 
 /**
  * Note: Callers must filter stdout and stderr before displaying them to users
@@ -111,7 +116,8 @@ export interface StreamHandle extends Promise<number> {
 
 /**
  * Builds a strict child process environment.
- * Allows only: PATH, HOME, DOCKER_HOST, LANG, TMPDIR, DOCKER_CONFIG, XDG_RUNTIME_DIR.
+ * Allows only: PATH, HOME, DOCKER_HOST, LANG, TMPDIR, DOCKER_CONFIG, XDG_RUNTIME_DIR
+ * from parent process.env, plus NET_DOJO_TTYD_CREDENTIAL from explicit overrides only.
  * Strips KUBECONFIG and any variable starting with KUBE or HELM.
  * Any override key outside the allow-list throws, and any override key matching
  * KUBE or HELM case-insensitively throws.
@@ -138,9 +144,9 @@ export function buildChildEnv(overrides?: Record<string, string>): Record<string
           `Environment override "${key}" is forbidden: cannot set KUBE or HELM variables`
         );
       }
-      if (!ALLOWED_ENV_SET.has(key)) {
+      if (!ALLOWED_OVERRIDE_ENV_SET.has(key)) {
         throw new Error(
-          `Environment override "${key}" is not in the allowed list: ${ALLOWED_ENV_VARS.join(', ')}`
+          `Environment override "${key}" is not in the allowed list: ${[...ALLOWED_OVERRIDE_ENV_SET].join(', ')}`
         );
       }
       env[key] = val;

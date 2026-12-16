@@ -234,7 +234,7 @@ describe('NodeTerminalPanel', () => {
         const method = init?.method ?? 'GET';
         if (url.endsWith('/api/terminal/sessions') && method === 'GET') {
           return jsonResponse(200, [
-            { id: 'aaaaaaaaaaaa', env: 'sandbox', node: 'client', token: TOKEN, createdAt: '2026-12-16T08:00:00.000Z' },
+            { id: 'aaaaaaaaaaaa', env: 'sandbox', node: 'client', createdAt: '2026-12-16T08:00:00.000Z' },
           ]);
         }
         if (url.endsWith('/api/terminal/sessions') && method === 'POST') {
