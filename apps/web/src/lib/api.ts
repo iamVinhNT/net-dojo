@@ -13,7 +13,6 @@ import {
   LabStartResponse,
   ProgressResponse,
   TerminalSessionSummary,
-  TerminalSessionsResponse,
   TopologyResponse,
 } from '@net-dojo/shared';
 
@@ -108,8 +107,10 @@ export const getLabSolution = (id: string) =>
 export const getLabTopology = (id: string) => getJson(`/api/labs/${id}/topology`, TopologyResponse);
 export const getProgress = () => getJson('/api/progress', ProgressResponse);
 
+const TerminalSessionListItem = TerminalSessionSummary.omit({ token: true });
+const TerminalSessionsListResponse = z.array(TerminalSessionListItem);
 const DeleteTerminalSessionResponse = z.strictObject({ ok: z.literal(true) });
-export const getTerminalSessions = () => getJson('/api/terminal/sessions', TerminalSessionsResponse);
+export const getTerminalSessions = () => getJson('/api/terminal/sessions', TerminalSessionsListResponse);
 export const createTerminalSession = (node: string) =>
   requestJson('/api/terminal/sessions', TerminalSessionSummary, {
     method: 'POST',

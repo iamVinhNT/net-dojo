@@ -195,6 +195,33 @@ describe('evaluator: check types', () => {
     ).toBe(false);
   });
 
+  it('AC15: exec-output regex caps input to first 64 KiB and finishes >10 MB output within 100 ms', async () => {
+    const bigPad = 'x'.repeat(10 * 1024 * 1024);
+    const lookaheadCheck = parseCheck({
+      id: 'e-cap',
+      description: 'lookahead regex cap',
+      type: 'exec-output',
+      node: 'r1',
+      argv: ['/bin/cat'],
+      regex: '^(?=.*alpha)(?=.*beta)(?=.*gamma)',
+      retryMs: 0,
+    });
+
+    const matchEarly = `alpha beta gamma\n${bigPad}`;
+    const t0 = performance.now();
+    const resEarly = await evaluateCheck(lookaheadCheck, async () => ({ code: 0, stdout: matchEarly, stderr: '' }));
+    const elapsedMs = performance.now() - t0;
+    expect(resEarly.passed).toBe(true);
+    expect(elapsedMs).toBeLessThan(100);
+
+    const beyond64k = `${'y'.repeat(70 * 1024)}alpha beta gamma\n${bigPad}`;
+    const t1 = performance.now();
+    const resLate = await evaluateCheck(lookaheadCheck, async () => ({ code: 0, stdout: beyond64k, stderr: '' }));
+    const elapsedLateMs = performance.now() - t1;
+    expect(resLate.passed).toBe(false);
+    expect(elapsedLateMs).toBeLessThan(100);
+  });
+
   it('reachable handles icmp and tcp (reachable, refused, timeout)', async () => {
     const icmp = parseCheck({
       id: 'r-icmp',

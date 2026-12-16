@@ -62,9 +62,11 @@ describe('tools/exec', () => {
       const env = buildChildEnv({
         TMPDIR: '/custom/tmp',
         DOCKER_CONFIG: '/custom/docker',
+        NET_DOJO_TTYD_CREDENTIAL: 'netdojo:test-cred',
       });
       expect(env.TMPDIR).toBe('/custom/tmp');
       expect(env.DOCKER_CONFIG).toBe('/custom/docker');
+      expect(env.NET_DOJO_TTYD_CREDENTIAL).toBe('netdojo:test-cred');
     });
 
     it('throws when an override key is not in the allow-list', () => {

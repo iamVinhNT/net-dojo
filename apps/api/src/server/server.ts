@@ -17,6 +17,7 @@ import {
   isAllowedOrigin,
   isAllowedSecFetchSite,
   isAllowedContentType,
+  isTerminalPath,
   requestHasBody,
   scrubUrl,
   resolveAllowDevOrigins,
@@ -198,8 +199,8 @@ export function buildServer(options?: ServerOptions): FastifyInstance {
           (request.routeOptions.config as { mutating?: boolean }).mutating,
       );
       const method = request.method.toUpperCase();
-      // F1: guards apply to every route whose method is not GET or HEAD, or if flagged mutating: true
-      const isGuarded = configMutating || (method !== 'GET' && method !== 'HEAD');
+      // F1/AC14: guards apply to every non-GET/HEAD route, mutating: true routes, and all /api/terminal/* routes
+      const isGuarded = configMutating || (method !== 'GET' && method !== 'HEAD') || isTerminalPath(request.url);
 
       if (isGuarded) {
         // F2/F3 Guard: Sec-Fetch-Site (pass only same-origin or none; reject same-site or cross-site)

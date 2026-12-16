@@ -120,6 +120,36 @@ describe('Terminal Routes (apps/api/src/routes/terminal.ts)', () => {
     expect(JSON.parse(resDel.body).error.code).toBe('FORBIDDEN_ORIGIN');
   });
 
+  it('AC14: GET /api/terminal/* rejects foreign Origin and cross-site Sec-Fetch-Site with 403', async () => {
+    const server = buildServer();
+    for (const url of [
+      '/api/terminal/sessions',
+      '/api/terminal/sessions/0123456789ab/ws?token=abcdef',
+    ]) {
+      const resOrigin = await server.inject({
+        method: 'GET',
+        url,
+        headers: {
+          host: '127.0.0.1:4100',
+          origin: 'https://evil.example',
+        },
+      });
+      expect(resOrigin.statusCode).toBe(403);
+      expect(JSON.parse(resOrigin.body).error.code).toBe('FORBIDDEN_ORIGIN');
+
+      const resCross = await server.inject({
+        method: 'GET',
+        url,
+        headers: {
+          host: '127.0.0.1:4100',
+          'sec-fetch-site': 'cross-site',
+        },
+      });
+      expect(resCross.statusCode).toBe(403);
+      expect(JSON.parse(resCross.body).error.code).toBe('FORBIDDEN_CROSS_SITE');
+    }
+  });
+
   it('GET /api/terminal/sessions returns [] when empty', async () => {
     const server = buildServer();
     const res = await injectLocal(server, {
@@ -219,7 +249,11 @@ describe('Terminal Routes (apps/api/src/routes/terminal.ts)', () => {
       url: '/api/terminal/sessions',
     });
     expect(listRes.statusCode).toBe(200);
-    expect(JSON.parse(listRes.body)).toHaveLength(4);
+    const listed = JSON.parse(listRes.body) as Array<Record<string, unknown>>;
+    expect(listed).toHaveLength(4);
+    for (const entry of listed) {
+      expect(entry).not.toHaveProperty('token');
+    }
 
     const delRes = await injectLocal(server, {
       method: 'DELETE',

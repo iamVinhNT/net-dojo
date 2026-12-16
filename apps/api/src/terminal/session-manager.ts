@@ -32,7 +32,8 @@ const RUNNING_CACHE_TTL_MS = 5000;
 const TTYD_READY_TIMEOUT_MS = 5000;
 
 const TTYD_BIN = '/usr/local/bin/ttyd';
-const NODE_SHELL_BIN = '/usr/local/bin/node-shell';
+const TTYD_WRAPPER_BIN = '/usr/local/lib/net-dojo/ttyd-wrapper';
+const TTYD_CREDENTIAL_ENV = 'NET_DOJO_TTYD_CREDENTIAL';
 const PKILL_BIN = '/usr/bin/pkill';
 
 export interface TerminalSession {
@@ -57,6 +58,8 @@ export interface TerminalSession {
   lastRunningStatus?: 'running' | 'stopped';
 }
 
+export type TerminalSessionListItem = Omit<TerminalSessionSummary, 'token'>;
+
 export interface StartSessionOptions {
   runtime?: LabRuntime;
   networkName?: string;
@@ -68,7 +71,7 @@ export interface StartSessionOptions {
 export interface DockerTerminalOps {
   containerState: (containerName: string) => Promise<ContainerState>;
   containerIp: (containerName: string, networkName: string) => Promise<string>;
-  execDetached: (containerName: string, argv: string[]) => Promise<void>;
+  execDetached: (containerName: string, argv: string[], env?: Record<string, string>) => Promise<void>;
   killTtyd: (containerName: string, ip: string, port: number) => Promise<void>;
 }
 
@@ -91,9 +94,17 @@ async function defaultContainerIp(containerName: string, networkName: string): P
   return ip;
 }
 
-async function defaultExecDetached(containerName: string, argv: string[]): Promise<void> {
+async function defaultExecDetached(
+  containerName: string,
+  argv: string[],
+  env?: Record<string, string>,
+): Promise<void> {
   assertOwnedName(containerName);
-  await executeDocker(['exec', '-d', containerName, ...argv], { timeoutMs: 15_000 });
+  const envFlags = env ? Object.keys(env).flatMap((key) => ['-e', key]) : [];
+  await executeDocker(['exec', '-d', ...envFlags, containerName, ...argv], {
+    timeoutMs: 15_000,
+    env,
+  });
 }
 
 async function defaultKillTtyd(containerName: string, ip: string, port: number): Promise<void> {
@@ -152,12 +163,12 @@ export function _resetSessionManagerForTesting(): void {
 }
 
 /**
- * Builds the fixed argv for starting ttyd inside net-dojo-sandbox (ARCHITECTURE "Terminal").
+ * Builds the fixed argv for starting ttyd via ttyd-wrapper inside net-dojo-sandbox (AC16).
+ * The credential is passed via NET_DOJO_TTYD_CREDENTIAL in the environment, never in argv.
  */
 export function buildTtydExecArgs(opts: {
   ip: string;
   port: number;
-  credential: string;
   node: string;
 }): string[] {
   NodeName.parse(opts.node);
@@ -168,15 +179,9 @@ export function buildTtydExecArgs(opts: {
     throw new Error(`Invalid ttyd port: ${opts.port}`);
   }
   return [
-    TTYD_BIN,
-    '-i',
+    TTYD_WRAPPER_BIN,
     opts.ip,
-    '-p',
     String(opts.port),
-    '-c',
-    opts.credential,
-    '-W',
-    NODE_SHELL_BIN,
     opts.node,
   ];
 }
@@ -367,11 +372,12 @@ export async function startSession(
     const argv = buildTtydExecArgs({
       ip,
       port,
-      credential,
       node,
     });
 
-    await activeDockerOps.execDetached(containerName, argv);
+    await activeDockerOps.execDetached(containerName, argv, {
+      [TTYD_CREDENTIAL_ENV]: credential,
+    });
 
     const ready = await waitForTtyd(ip, port);
     if (!ready) {
@@ -424,15 +430,14 @@ export function getSession(id: string): TerminalSession | undefined {
   return session;
 }
 
-export function listSessions(): TerminalSessionSummary[] {
-  const result: TerminalSessionSummary[] = [];
+export function listSessions(): TerminalSessionListItem[] {
+  const result: TerminalSessionListItem[] = [];
   for (const session of sessions.values()) {
     if (session.closed) continue;
     result.push({
       id: session.id,
       env: session.env,
       node: session.node,
-      token: session.token,
       createdAt: session.createdAt,
     });
   }

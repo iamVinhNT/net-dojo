@@ -183,7 +183,19 @@ function safeDecode(value: string): string {
   }
 }
 
-const TERMINAL_PATH_REGEX = /\/api\/terminal\//i;
+const TERMINAL_PATH_REGEX = /\/api\/terminal(?:\/|$)/i;
+
+/**
+ * Returns true if the URL path targets /api/terminal/* (including extra slashes or percent-encoding).
+ */
+export function isTerminalPath(url: string | undefined): boolean {
+  if (!url || typeof url !== 'string') {
+    return false;
+  }
+  const qIndex = url.indexOf('?');
+  const pathPart = qIndex === -1 ? url : url.slice(0, qIndex);
+  return TERMINAL_PATH_REGEX.test(pathPart) || TERMINAL_PATH_REGEX.test(safeDecode(pathPart));
+}
 
 /**
  * Removes the session token from URLs before they reach logs or error messages.

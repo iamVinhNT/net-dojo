@@ -50,6 +50,7 @@ const ALLOWED_ENV_VARS = [
   'TMPDIR',
   'DOCKER_CONFIG',
   'XDG_RUNTIME_DIR',
+  'NET_DOJO_TTYD_CREDENTIAL',
 ] as const;
 
 const ALLOWED_ENV_SET = new Set<string>(ALLOWED_ENV_VARS);
@@ -111,7 +112,8 @@ export interface StreamHandle extends Promise<number> {
 
 /**
  * Builds a strict child process environment.
- * Allows only: PATH, HOME, DOCKER_HOST, LANG, TMPDIR, DOCKER_CONFIG, XDG_RUNTIME_DIR.
+ * Allows only: PATH, HOME, DOCKER_HOST, LANG, TMPDIR, DOCKER_CONFIG, XDG_RUNTIME_DIR,
+ * NET_DOJO_TTYD_CREDENTIAL.
  * Strips KUBECONFIG and any variable starting with KUBE or HELM.
  * Any override key outside the allow-list throws, and any override key matching
  * KUBE or HELM case-insensitively throws.
