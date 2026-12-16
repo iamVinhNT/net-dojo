@@ -148,5 +148,5 @@ checks:
     retryMs: 1000
 hints:
   - "Đi theo đúng thứ tự link -> IP -> route -> port: bắt đầu kiểm tra trạng thái cổng mạng trên cả ba node bằng ip link, rồi đối chiếu địa chỉ bằng ip addr và bảng định tuyến bằng ip route."
-  - "Kiểm tra eth1 trên router (đang DOWN), default route trên client (đang thiếu đường đi tới 10.10.2.0/24), và cổng lắng nghe của nginx trên server bằng ss -ltn."
+  - "Chạy ip link trên router, ip route trên client và ss -ltn trên server để đối chiếu từng tầng với cấu hình mong đợi."
   - "Bật eth1 trên router (ip link set eth1 up), thêm default route trên client (ip route add default via 10.10.1.1 dev eth0), rồi sửa listen 127.0.0.1:8080 thành 10.10.2.2:8080 trong /srv/lab/server/nginx.conf và chạy nginx -c /srv/lab/server/nginx.conf -s reload."
