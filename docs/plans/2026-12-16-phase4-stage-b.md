@@ -145,7 +145,8 @@ Status: in progress. Theo module:
 - m04 ACCEPT (`ee88fcb`; review r1 BLOCK, r2 PASS; harness trên nhánh chính 5/5).
 - m06 ACCEPT (`df58499`; r1 BLOCK, r2 PASS; harness 5/5).
 - m07 ACCEPT (`76a363e`; r1 BLOCK, r2 PASS).
-- m05, m08, m09, m10: review r1 BLOCK, worker đang sửa.
+- m08 ACCEPT (`03fa2e6`; r1 BLOCK, r2 PASS).
+- m05, m09, m10: review r1 BLOCK, worker đang sửa.
 
 Báo cáo review ở `livrables/reviews/2026-12-16-labs-mNN-rN.md`.
 

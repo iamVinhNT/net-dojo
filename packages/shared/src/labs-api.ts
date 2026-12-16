@@ -21,6 +21,8 @@ export const CheckResult = z.strictObject({
   id: z.string(),
   passed: z.boolean(),
   weight: z.number(),
+  /** The check's description from lab.yaml; absent in results saved before it was added. */
+  description: z.string().optional(),
   /** What was expected and what was seen, already redacted. */
   message: z.string(),
   /** The check could not run (sandbox gone, timeout of the runner); not a learner failure. */

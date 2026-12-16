@@ -158,7 +158,10 @@ describe('evaluator: check types', () => {
       retryMs: 0,
     });
     const passRunner: NodeRunner = async () => ({ code: 0, stdout: '  1 \n', stderr: '' });
-    expect((await evaluateCheck(eqCheck, passRunner)).passed).toBe(true);
+    const passed = await evaluateCheck(eqCheck, passRunner);
+    expect(passed.passed).toBe(true);
+    // Exam pages show the lab's words, not the raw id.
+    expect(passed.description).toBe('equals');
 
     const failRunner: NodeRunner = async () => ({ code: 0, stdout: '0\n', stderr: '' });
     expect((await evaluateCheck(eqCheck, failRunner)).passed).toBe(false);
