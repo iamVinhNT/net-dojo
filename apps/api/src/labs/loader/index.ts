@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ENV_TARGETS,
   Lab,
   LabSolution,
   MockDefinition,
@@ -380,6 +381,17 @@ export function validateLab(
               message: `Node '${check.from}' does not have interface '${check.dev}' in topology`,
             });
           }
+        }
+      });
+    } else if (validLab.env !== 'sandbox' && validSolution) {
+      const targets: readonly string[] = ENV_TARGETS[validLab.env];
+      validSolution.steps.forEach((step, i) => {
+        if (!targets.includes(step.node)) {
+          problems.push({
+            file: solutionYamlFile,
+            field: `steps.${i}.node`,
+            message: `Solution step target '${step.node}' is not valid in env ${validLab.env} (expected ${targets.join(', ')})`,
+          });
         }
       });
     }

@@ -1,0 +1,6 @@
+steps:
+  - node: dind
+    argv:
+      - /usr/local/bin/docker
+      - ps
+explanation: "Run docker ps."

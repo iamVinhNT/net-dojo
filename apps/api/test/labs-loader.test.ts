@@ -400,4 +400,152 @@ describe('labs loader & validator', () => {
       res.problems.some((p) => p.file.endsWith('solution.yaml') && p.field === 'steps.0.argv.0' && /absolute/i.test(p.message)),
     ).toBe(true);
   });
+
+  it('validates targets per env in setup, checks, and solution.yaml for dind and k8s', () => {
+    const writeEnvLab = (
+      root: string,
+      opts: {
+        moduleDir: string;
+        id: string;
+        env: 'dind' | 'k8s';
+        setupNode: string;
+        solutionNode: string;
+        checkNode: string;
+      },
+    ) => {
+      const dir = path.join(root, opts.moduleDir, opts.id);
+      fs.mkdirSync(dir, { recursive: true });
+      const modNum = Number(opts.moduleDir.slice(1));
+      const nsBlock = opts.env === 'k8s' ? 'namespaces:\n  - lab-app\n' : '';
+      const bin = opts.env === 'dind' ? '/usr/local/bin/docker' : '/usr/local/bin/kubectl';
+      fs.writeFileSync(
+        path.join(dir, 'lab.yaml'),
+        `id: ${opts.id}
+title: "Env lab"
+module: ${modNum}
+competencies:
+  - net.${modNum}.test
+kind: guided
+level: 1
+minutes: 5
+env: ${opts.env}
+${nsBlock}objectives:
+  - "Test"
+setup:
+  steps:
+    - node: ${opts.setupNode}
+      argv:
+        - ${bin}
+        - version
+checks:
+  - id: chk-1
+    description: "exec"
+    type: exec-output
+    node: ${opts.checkNode}
+    argv:
+      - ${bin}
+      - version
+    contains: "v"
+hints:
+  - "h1"
+  - "h2"
+  - "h3"
+`,
+      );
+      fs.writeFileSync(path.join(dir, 'lesson.md'), '# Lesson\n');
+      fs.writeFileSync(
+        path.join(dir, 'solution.yaml'),
+        `steps:
+  - node: ${opts.solutionNode}
+    argv:
+      - ${bin}
+      - version
+explanation: "Done."
+`,
+      );
+    };
+
+    const validRoot = makeTempLabsTree();
+    writeEnvLab(validRoot, {
+      moduleDir: 'm11',
+      id: 'dind-ok',
+      env: 'dind',
+      setupNode: 'dind',
+      solutionNode: 'dind',
+      checkNode: 'dind',
+    });
+    writeEnvLab(validRoot, {
+      moduleDir: 'm12',
+      id: 'k8s-ok',
+      env: 'k8s',
+      setupNode: 'workstation',
+      solutionNode: 'workstation',
+      checkNode: 'workstation',
+    });
+    expect(validateLabs(validRoot).problems).toEqual([]);
+
+    const badSolutionRoot = makeTempLabsTree();
+    writeEnvLab(badSolutionRoot, {
+      moduleDir: 'm11',
+      id: 'dind-bad-sol',
+      env: 'dind',
+      setupNode: 'dind',
+      solutionNode: 'workstation',
+      checkNode: 'dind',
+    });
+    writeEnvLab(badSolutionRoot, {
+      moduleDir: 'm12',
+      id: 'k8s-bad-sol',
+      env: 'k8s',
+      setupNode: 'workstation',
+      solutionNode: 'dind',
+      checkNode: 'workstation',
+    });
+    const badSolRes = validateLabs(badSolutionRoot);
+    expect(
+      badSolRes.problems.some(
+        (p) => p.file.includes('dind-bad-sol/solution.yaml') && p.field === 'steps.0.node' && p.message.includes('workstation'),
+      ),
+    ).toBe(true);
+    expect(
+      badSolRes.problems.some(
+        (p) => p.file.includes('k8s-bad-sol/solution.yaml') && p.field === 'steps.0.node' && p.message.includes('dind'),
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects resource checks in sandbox labs', () => {
+    const root = makeTempLabsTree();
+    const dir = copyFixtureLab(root);
+    const orig = fs.readFileSync(path.join(dir, 'lab.yaml'), 'utf8');
+    fs.writeFileSync(
+      path.join(dir, 'lab.yaml'),
+      orig.replace(
+        'checks:',
+        `checks:\n  - id: bad-res\n    description: "resource in sandbox"\n    type: resource\n    resource:\n      kind: Pod\n      name: web\n      namespace: lab-app\n    exists: true\n`,
+      ),
+    );
+    const res = validateLabs(root);
+    expect(
+      res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === 'checks.0.type' && p.message.includes('resource')),
+    ).toBe(true);
+  });
+
+  it('rejects all invalid stage-C fixtures via validateLabs and labs:validate CLI', () => {
+    const invalidRoot = path.resolve(import.meta.dirname, 'fixtures/labs-invalid');
+    const fixtures = [
+      { dir: 'm11/wrong-target', field: 'setup.steps.0.node' },
+      { dir: 'm11/probe-in-dind', field: 'checks.0.type' },
+      { dir: 'm11/resource-outside-k8s', field: 'checks.0.type' },
+      { dir: 'm12/resource-ns-not-owned', field: 'checks.0.resource.namespace' },
+    ];
+
+    for (const fx of fixtures) {
+      const fxDir = path.join(invalidRoot, fx.dir);
+      const res = validateLabs(fxDir);
+      expect(res.problems.length).toBeGreaterThan(0);
+      expect(res.problems.some((p) => p.file.endsWith('lab.yaml') && p.field === fx.field)).toBe(true);
+      expect(runLabsValidate(['--dir', fxDir])).toBe(1);
+    }
+  });
 });

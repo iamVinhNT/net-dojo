@@ -1,0 +1,30 @@
+id: wrong-target
+title: "Fixture: wrong target in dind"
+module: 11
+competencies:
+  - net.11.docker
+kind: guided
+level: 1
+minutes: 5
+env: dind
+objectives:
+  - "Test invalid target"
+setup:
+  steps:
+    - node: workstation
+      argv:
+        - /usr/local/bin/docker
+        - ps
+checks:
+  - id: chk-dind
+    description: "docker ps"
+    type: exec-output
+    node: dind
+    argv:
+      - /usr/local/bin/docker
+      - ps
+    contains: "CONTAINER"
+hints:
+  - "h1"
+  - "h2"
+  - "h3"

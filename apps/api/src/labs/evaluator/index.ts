@@ -1,5 +1,11 @@
-import { NodeName, type Check, type CheckResult, type Lab } from '@net-dojo/shared';
+import { NodeName, type Check, type CheckResult, type Lab, type ResourceCheck } from '@net-dojo/shared';
 import { assertOwnedName, executeDocker, ProcessError } from '../../docker/index.js';
+import {
+  evaluate as evaluateJsonPath,
+  evaluateStrict,
+  formatKubectlScalar,
+  validateJsonPath,
+} from '../jsonpath/index.js';
 
 export type NodeRunner = (
   node: string,
@@ -28,7 +34,33 @@ const DEFAULT_RETRY_INTERVAL_MS = 500;
 const DEFAULT_MAX_TOTAL_MS = 120_000;
 const TOOL_TIMEOUT_HEADROOM_MS = 2_000;
 const MAX_EXEC_REGEX_INPUT_CHARS = 64 * 1024;
+const MAX_RESOURCE_REGEX_PATTERN_CHARS = 200;
 const DOCKER_CLIENT_ERROR_RE = /^(Error response from daemon:|Cannot connect to the Docker daemon|error during connect:)/im;
+
+export const KUBECTL_BIN = '/usr/local/bin/kubectl';
+export const WORKSTATION_KUBECONFIG_PATH = '/etc/net-dojo/kubeconfig';
+export const WORKSTATION_USER = '1000:1000';
+export const DEFAULT_DIND_CONTAINER = 'net-dojo-dind';
+export const DEFAULT_WORKSTATION_CONTAINER = 'net-dojo-workstation';
+
+function handleDockerExecError(
+  err: unknown,
+  containerLabel: string,
+): { code: number; stdout: string; stderr: string } {
+  if (err instanceof ProcessError) {
+    if (err.timedOut || err.exitCode === 124 || err.exitCode === 137) {
+      throw new Error('Check runner timed out', { cause: err });
+    }
+    if (err.signal) {
+      throw new Error(`Check runner terminated by signal ${err.signal}`, { cause: err });
+    }
+    if (err.exitCode === 125 || DOCKER_CLIENT_ERROR_RE.test(err.stderr)) {
+      throw new Error(`${containerLabel} is unavailable`, { cause: err });
+    }
+    return { code: err.exitCode, stdout: err.stdout, stderr: err.stderr };
+  }
+  throw err;
+}
 
 /**
  * Production NodeRunner that executes commands inside a lab node via `node-shell`.
@@ -61,21 +93,41 @@ export function createDockerNodeRunner(containerName: string): NodeRunner {
       );
       return { code: res.exitCode, stdout: res.stdout, stderr: res.stderr };
     } catch (err) {
-      if (err instanceof ProcessError) {
-        if (err.timedOut || err.exitCode === 124 || err.exitCode === 137) {
-          throw new Error('Check runner timed out', { cause: err });
-        }
-        if (err.signal) {
-          throw new Error(`Check runner terminated by signal ${err.signal}`, { cause: err });
-        }
-        if (err.exitCode === 125 || DOCKER_CLIENT_ERROR_RE.test(err.stderr)) {
-          throw new Error('Sandbox container is unavailable', { cause: err });
-        }
-        return { code: err.exitCode, stdout: err.stdout, stderr: err.stderr };
-      }
-      throw err;
+      return handleDockerExecError(err, 'Sandbox container');
     }
   };
+}
+
+function createContainerTargetRunner(
+  containerName: string,
+  expectedTarget: 'dind' | 'workstation',
+  user?: string,
+): NodeRunner {
+  assertOwnedName(containerName);
+  return async (node, argv, opts) => {
+    if (node !== expectedTarget) {
+      throw new Error(`Invalid target '${node}' for ${expectedTarget} runner`);
+    }
+    const dockerArgs = user
+      ? ['exec', '--user', user, containerName, ...argv]
+      : ['exec', containerName, ...argv];
+    try {
+      const res = await executeDocker(dockerArgs, { timeoutMs: opts.timeoutMs });
+      return { code: res.exitCode, stdout: res.stdout, stderr: res.stderr };
+    } catch (err) {
+      return handleDockerExecError(err, `Target container ${containerName}`);
+    }
+  };
+}
+
+/** NodeRunner for `env: dind` labs (`docker exec <containerName> <argv>`). */
+export function createDindRunner(containerName = DEFAULT_DIND_CONTAINER): NodeRunner {
+  return createContainerTargetRunner(containerName, 'dind');
+}
+
+/** NodeRunner for `env: k8s` labs (`docker exec --user 1000:1000 <containerName> <argv>`). */
+export function createWorkstationRunner(containerName = DEFAULT_WORKSTATION_CONTAINER): NodeRunner {
+  return createContainerTargetRunner(containerName, 'workstation', WORKSTATION_USER);
 }
 
 /** Builds the fixed argv and target node for a schema-validated check. */
@@ -84,9 +136,35 @@ export function buildCheckCommand(check: Check): CheckCommand {
   const toolTimeoutMs = Math.max(check.timeoutMs, waitSec * 1000 + TOOL_TIMEOUT_HEADROOM_MS);
 
   switch (check.type) {
-    case 'resource':
-      // Placeholder until task T5 of the stage C plan: resource checks read kubectl in the workstation.
-      throw new Error('resource checks are not supported yet');
+    case 'resource': {
+      const argv: string[] = [
+        KUBECTL_BIN,
+        '--kubeconfig',
+        WORKSTATION_KUBECONFIG_PATH,
+        'get',
+        check.resource.kind,
+      ];
+      if (check.resource.name !== undefined) {
+        argv.push(check.resource.name);
+      }
+      if (check.resource.namespace !== undefined) {
+        argv.push('-n', check.resource.namespace);
+      }
+      if (check.resource.selector !== undefined) {
+        const pairs = Object.entries(check.resource.selector)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}=${v}`);
+        if (pairs.length > 0) {
+          argv.push('-l', pairs.join(','));
+        }
+      }
+      argv.push('-o', 'json');
+      return {
+        node: 'workstation',
+        argv,
+        runnerTimeoutMs: check.timeoutMs,
+      };
+    }
     case 'exec-output':
       return {
         node: check.node,
@@ -201,7 +279,6 @@ export async function evaluateCheck(
 }
 
 async function runSingleAttempt(check: Check, runner: NodeRunner): Promise<CheckResult> {
-  if (check.type === 'resource') return infraErrorResult(check, 'Check could not run: resource checks are not supported yet');
   const cmd = buildCheckCommand(check);
   let res: { code: number; stdout: string; stderr: string };
   try {
@@ -229,6 +306,8 @@ async function runSingleAttempt(check: Check, runner: NodeRunner): Promise<Check
       return evalHttp(check, res);
     case 'route-via':
       return evalRouteVia(check, res);
+    case 'resource':
+      return evalResource(check, res);
   }
 }
 
@@ -426,6 +505,274 @@ function evalRouteVia(
   }
 
   return result(check, true, `Route to ${check.to} from ${check.from} matched`);
+}
+
+function evalResource(
+  check: ResourceCheck,
+  res: { code: number; stdout: string; stderr: string },
+): CheckResult {
+  if (res.code === 126 || res.code === 127) {
+    return infraErrorResult(check, `Check could not run: kubectl exited with code ${res.code}`);
+  }
+
+  const { kind, name, namespace, selector } = check.resource;
+  const targetDesc = `${kind}${name ? `/${name}` : ''}${namespace ? ` in namespace '${namespace}'` : ''}`;
+
+  if (name !== undefined) {
+    let resource: unknown | null;
+    if (res.code !== 0) {
+      if (/(\(NotFound\)|not found)/i.test(res.stderr)) {
+        resource = null;
+      } else {
+        return infraErrorResult(check, `Check could not run: kubectl get ${targetDesc} exited with code ${res.code}`);
+      }
+    } else {
+      try {
+        resource = JSON.parse(res.stdout) as unknown;
+      } catch {
+        return infraErrorResult(check, `Check could not run: unreadable JSON from kubectl for ${targetDesc}`);
+      }
+      if (resource === undefined) {
+        resource = null;
+      }
+    }
+
+    if (check.jsonpath !== undefined) {
+      const validation = validateJsonPath(check.jsonpath);
+      if (!validation.valid) {
+        return infraErrorResult(check, `Invalid JSONPath expression '${check.jsonpath}': ${validation.error}`);
+      }
+
+      if (!resource) {
+        if (check.absent) {
+          return result(check, true, `Resource ${targetDesc} is absent as expected`);
+        }
+        return result(check, false, `Resource ${targetDesc} was not found`);
+      }
+
+      const values = evaluateJsonPath(check.jsonpath, resource);
+
+      if (check.exists) {
+        const passed = values.length > 0;
+        return result(
+          check,
+          passed,
+          passed
+            ? `Field at '${check.jsonpath}' exists on ${targetDesc}`
+            : `Expected field at '${check.jsonpath}' on ${targetDesc} to exist, but none found`,
+        );
+      }
+
+      if (check.absent) {
+        const passed = values.length === 0;
+        return result(
+          check,
+          passed,
+          passed
+            ? `Field at '${check.jsonpath}' is absent on ${targetDesc}`
+            : `Expected field at '${check.jsonpath}' on ${targetDesc} to be absent, but found: ${values.join(', ')}`,
+        );
+      }
+
+      if (check.equals !== undefined) {
+        const expectedStr = String(check.equals);
+        if (values.length === 0) {
+          return result(
+            check,
+            false,
+            `Expected field '${check.jsonpath}' on ${targetDesc} to equal '${expectedStr}', but field was not found`,
+          );
+        }
+        const failingValue = values.find((val) => val !== expectedStr);
+        const passed = failingValue === undefined;
+        return result(
+          check,
+          passed,
+          passed
+            ? `Field '${check.jsonpath}' on ${targetDesc} equals '${expectedStr}'`
+            : `Expected field '${check.jsonpath}' on ${targetDesc} to equal '${expectedStr}', got '${failingValue}'`,
+        );
+      }
+
+      if (check.matches !== undefined) {
+        const compiled = compileMatches(check);
+        if ('id' in compiled) return compiled;
+
+        if (values.length === 0) {
+          return result(
+            check,
+            false,
+            `Expected field '${check.jsonpath}' on ${targetDesc} to match pattern '${check.matches}', but field was not found`,
+          );
+        }
+        const failingValue = values.find((val) => !compiled.test(val.slice(0, MAX_EXEC_REGEX_INPUT_CHARS)));
+        const passed = failingValue === undefined;
+        return result(
+          check,
+          passed,
+          passed
+            ? `Field '${check.jsonpath}' on ${targetDesc} matches pattern '${check.matches}'`
+            : `Expected field '${check.jsonpath}' on ${targetDesc} to match pattern '${check.matches}', got '${failingValue}'`,
+        );
+      }
+    } else {
+      if (check.exists) {
+        const passed = resource !== null;
+        return result(
+          check,
+          passed,
+          passed ? `Resource ${targetDesc} exists` : `Resource ${targetDesc} does not exist`,
+        );
+      }
+
+      if (check.absent) {
+        const passed = resource === null;
+        return result(
+          check,
+          passed,
+          passed
+            ? `Resource ${targetDesc} is absent as expected`
+            : `Expected resource ${targetDesc} to be absent, but it exists`,
+        );
+      }
+    }
+  } else if (selector !== undefined) {
+    let items: unknown[];
+    if (res.code !== 0) {
+      if (/no resources found/i.test(res.stderr)) {
+        items = [];
+      } else {
+        return infraErrorResult(check, `Check could not run: kubectl get ${targetDesc} exited with code ${res.code}`);
+      }
+    } else {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(res.stdout) as unknown;
+      } catch {
+        return infraErrorResult(check, `Check could not run: unreadable JSON from kubectl for ${targetDesc}`);
+      }
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { items?: unknown }).items)) {
+        return infraErrorResult(check, `Check could not run: unexpected list JSON from kubectl for ${targetDesc}`);
+      }
+      items = (parsed as { items: unknown[] }).items;
+    }
+
+    if (check.jsonpath !== undefined) {
+      return evaluateEachItem(check, kind, selector, items);
+    }
+
+    if (check.exists) {
+      const passed = items.length > 0;
+      return result(
+        check,
+        passed,
+        passed
+          ? `Found ${items.length} ${kind} matching selector ${JSON.stringify(selector)}`
+          : `No ${kind} matching selector ${JSON.stringify(selector)} found`,
+      );
+    }
+
+    if (check.absent) {
+      const passed = items.length === 0;
+      return result(
+        check,
+        passed,
+        passed
+          ? `No ${kind} matching selector found as expected`
+          : `Expected no ${kind} matching selector, but found ${items.length}`,
+      );
+    }
+  }
+
+  return infraErrorResult(check, `Resource check on ${targetDesc} lacked matching assertion criteria`);
+}
+
+function compileMatches(check: ResourceCheck): RegExp | CheckResult {
+  const pattern = check.matches ?? '';
+  if (pattern.length > MAX_RESOURCE_REGEX_PATTERN_CHARS) {
+    return infraErrorResult(
+      check,
+      `Regular expression pattern exceeds ${MAX_RESOURCE_REGEX_PATTERN_CHARS} character limit (${pattern.length} chars)`,
+    );
+  }
+  try {
+    return new RegExp(pattern);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return infraErrorResult(check, `Invalid regular expression pattern "${pattern}": ${msg}`);
+  }
+}
+
+function evaluateEachItem(
+  check: ResourceCheck,
+  kind: string,
+  selector: Record<string, string>,
+  items: unknown[],
+): CheckResult {
+  const jsonpath = check.jsonpath ?? '';
+  const probe = evaluateStrict(jsonpath, {});
+  if (!probe.ok) {
+    return infraErrorResult(check, `Invalid JSONPath expression '${jsonpath}': ${probe.error}`);
+  }
+
+  let accepts: (value: string) => boolean;
+  let expectation: string;
+  if (check.equals !== undefined) {
+    const expected = String(check.equals);
+    accepts = (value) => value === expected;
+    expectation = `equal '${expected}'`;
+  } else if (check.matches !== undefined) {
+    const compiled = compileMatches(check);
+    if ('id' in compiled) return compiled;
+    accepts = (value) => compiled.test(value.slice(0, MAX_EXEC_REGEX_INPUT_CHARS));
+    expectation = `match pattern '${check.matches}'`;
+  } else {
+    return infraErrorResult(check, `Resource check on ${kind} with selector lacked equals or matches`);
+  }
+
+  const sel = JSON.stringify(selector);
+  if (items.length === 0) {
+    return result(check, false, `No ${kind} matching selector ${sel} found, so there is nothing to check`);
+  }
+
+  for (const [index, item] of items.entries()) {
+    const meta = (item as { metadata?: { name?: unknown } } | null)?.metadata;
+    const label = `${kind} ${typeof meta?.name === 'string' ? `'${meta.name}'` : `#${index + 1}`}`;
+    const found = evaluateStrict(jsonpath, item);
+    if (!found.ok) {
+      return infraErrorResult(check, `Invalid JSONPath expression '${jsonpath}': ${found.error}`);
+    }
+    if (found.missing > 0 || found.values.length === 0) {
+      return result(
+        check,
+        false,
+        `Field '${jsonpath}' was not found on ${label} (${found.missing > 0 ? `${found.missing} value(s) missing` : 'no value'})`,
+      );
+    }
+    for (const raw of found.values) {
+      if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') {
+        return result(
+          check,
+          false,
+          `Field '${jsonpath}' on ${label} is not a single value (it is an object, a list or null)`,
+        );
+      }
+      const value = formatKubectlScalar(raw);
+      if (!accepts(value)) {
+        return result(
+          check,
+          false,
+          `Expected field '${jsonpath}' on ${label} to ${expectation}, got '${value}'`,
+        );
+      }
+    }
+  }
+
+  return result(
+    check,
+    true,
+    `Field '${jsonpath}' on all ${items.length} ${kind} matching selector ${sel} satisfies ${check.equals !== undefined ? 'equals' : 'matches'}`,
+  );
 }
 
 function result(check: Check, passed: boolean, message: string): CheckResult {
