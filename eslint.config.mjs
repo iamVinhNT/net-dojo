@@ -249,7 +249,7 @@ export default tseslint.config(
   {
     // API-wide boundary (including tools/exec.ts): builtin allow-list, process/globalThis/global allow-lists,
     // eval/Function/.constructor bans, and net-dojo/process-call-args on child_process calls (AC26).
-    files: ['apps/api/src/**/*.{ts,mts,cts}'],
+    files: ['apps/api/src/**/*.{ts,tsx,mts,cts}'],
     plugins: {
       'net-dojo': processCallArgsPlugin,
     },

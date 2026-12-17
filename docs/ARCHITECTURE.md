@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v6.1    Updated: 2026-12-17 20:40 +0700
+Doc: NETDOJO-ARC-001    Version: v6.2    Updated: 2026-12-17 22:05 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v6.2: lint quanh `child_process` (AC26) là hàng rào chống code lỡ tay, không phải biên bảo mật (người dùng quyết 2026-12-17). Không đổi thiết kế.
 
 v6.1: C-D7, kubectl chỉ chạy trong workstation; kubeconfig nội bộ.
 
@@ -240,7 +242,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
   | Mối đe dọa | Biện pháp |
   |---|---|
   | Trang web lạ gọi API (CSRF, DNS rebinding) | Chỉ bind loopback; guard Host/Origin/Sec-Fetch-Site; token terminal so sánh timing-safe |
-  | Giá trị từ request chui vào argv | Regex allow-list; node phải thuộc topology; chỉ `spawn` với argv qua `tools/exec.ts` (lint chặn chỗ khác) |
+  | Giá trị từ request chui vào argv | Regex allow-list; node phải thuộc topology; chỉ `spawn` với argv qua `tools/exec.ts` (lint chặn chỗ khác: allow-list module builtin, cấm `eval`/`Function`/`.constructor`, options của `spawn` phải là object literal; `apps/api/src` chỉ chứa `.ts`). Lint chỉ bắt code lỡ tay; code cố tình né (ví dụ `Reflect.construct(Function, …)`, import URL `data:`) vẫn qua, nên mọi thay đổi về chạy tiến trình vẫn cần review sandbox-isolation |
   | Shell người học sửa kernel host | Bỏ `SYS_ADMIN` và các cap nguy hiểm; chỉ mở rw `/proc/sys/net` |
   | Shell người học giữ `CAP_SYS_ADMIN` | Đã bỏ `learner.sysAdmin` (2026-12-16, E1); mọi shell người học luôn drop `CAP_SYS_ADMIN` |
   | Shell người học (`CAP_NET_ADMIN`) tạo macvlan/ipvlan trên `eth0` qua `link-netnsid` để ra bridge host | Bộ lọc nftables ở netns gốc của container (`arp output` gắn mark ngẫu nhiên 32-bit mỗi lần Start, `netdev egress` trên `eth0` `policy drop`, kiểm MAC của container, ARP phải khớp mark + IPv4, IPv4 phải khớp IP + `meta skuid 0`; D14) |
