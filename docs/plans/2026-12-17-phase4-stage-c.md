@@ -404,7 +404,7 @@ Depends on: T9, T10, T11
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/`, test tương ứng, `tests/int/k8s-runtime.int.test.ts`
 Off limits: `env/*.ts` (chỉ gọi), `exam/`
 Shared interface/resource: Docker host, test_RAM 3 GiB
-Status: REPAIR. Vòng 1 (`75b948a`): correctness BLOCK và sandbox-isolation BLOCK cùng một lỗi: hai `POST /api/env/k8s` đồng thời đều 202, job thứ hai rollback xóa cluster đang dựng; `DELETE` cùng kiểu. Sửa bằng `startEnvJob` nguyên tử. Kèm: trạng thái `creating` chỉ cho `k8s:create`, lỗi job create hiện jobId; view node `maxBuffer` → truncated. Follow-up chưa giao: loader chưa cấm hai lab khai trùng namespace `lab-*` (giao T15); setup của lab chạy kubectl tùy ý, chỉ review nội dung kiểm; int chỉ phủ view `nft-ruleset`.
+Status: ACCEPT. Gộp `28d7300`. Vòng 1: correctness BLOCK và sandbox-isolation BLOCK (POST/DELETE đồng thời chạy hai job k8s, rollback xóa cluster đang dựng); vòng 2: cả hai PASS. Sau gộp, lead sửa test `GET /api/env` phụ thuộc binary kind trong `.data/bin` (`19f9eaa`); `verify changed` PASSED tree `c9144297edcd` (807 test). Follow-up (T17): rollback của createCluster xóa cluster kể cả khi `kind create` lỗi vì cluster đã có (cửa sổ chỉ mở với tác nhân ngoài); tràn stderr cũng báo `truncated`; chưa có test DELETE+DELETE; loader chưa cấm trùng namespace (giao T15); int chỉ phủ view `nft-ruleset`.
 
 ### Task 12b (`sc-gateway`): Cài Envoy Gateway vào cluster khi tạo
 Type: implement    Size: S
@@ -420,7 +420,7 @@ Depends on: T12
 Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, bước job trong `apps/api/src/routes/env.ts` (hoặc nơi T12 ghép job), test tương ứng
 Off limits: `exam/`, `packages/shared/`
 Shared interface/resource: Docker host, test_RAM 4 GiB (cluster cộng controller)
-Status: todo
+Status: dispatched `ctx_e0655dd3eb16`
 
 ### Task 13 (`sc-m11`): Lab module 11
 Type: implement    Size: M
@@ -476,7 +476,7 @@ Depends on: T12
 Write scope (sole owner): `labs/m12/pod-network-cni/`, `labs/m12/service-kube-proxy/`
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 3 GiB; harness m12 chạy mọi lab m12 nên lab của T16 phải hợp lệ hoặc chưa có
-Status: todo
+Status: dispatched `ctx_7db84057a448` (thêm: nối nhánh k8s của harness, kiểm namespace `lab-*` không trùng giữa các lab)
 
 ### Task 16 (`sc-m12b`): Lab module 12: CoreDNS và ndots (sự cố), Gateway API và NetworkPolicy
 Type: implement    Size: M
@@ -586,3 +586,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 22:45 | Start T13 sớm (T11 đang review) | 22 | 0,83 | 18,2 GiB | 4 | 2 |
 | 2026-12-17 23:05 | Gộp T11; start T12 | 22 | 4,93 | 16,1 GiB | 4 (RAM_free 8,1 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 2 |
 | 2026-12-17 23:55 | Gộp T13; T12 vòng 2 review | 22 | - | - | - | 1 |
+| 2026-12-17 23:58 | Gộp T12; start T12b, T15 | 22 | 5,35 | 17,7 GiB | 4 (RAM_free 6,7 GiB sau test kind 4 + 3 GiB) | 2 |
