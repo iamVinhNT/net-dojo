@@ -21,6 +21,7 @@ import {
   sandboxState,
   startSandbox,
 } from '../src/env/sandbox.js';
+import { resetKindRunner, setKindRunner } from '../src/env/k8s.js';
 import { buildServer } from '../src/server/index.js';
 import { injectLocal } from './helpers/inject.js';
 
@@ -452,6 +453,9 @@ describe('env/sandbox', () => {
 
   describe('/api/env routes', () => {
     it('GET /api/env returns sandbox state and absent for dind/k8s', async () => {
+      // The kind binary may exist in .data/bin on a developer machine; pin it absent so
+      // the k8s state does not depend on local tools.
+      setKindRunner({ toolBinaryAbsent: () => true });
       installFakeDocker(() => ({
         exitCode: 0,
         stdout: '/net-dojo-sandbox\ttrue\tnet-dojo-sandbox:abc\t2026-12-15T10:00:00Z\n',
@@ -471,6 +475,7 @@ describe('env/sandbox', () => {
         });
       } finally {
         await server.close();
+        resetKindRunner();
       }
     });
 
