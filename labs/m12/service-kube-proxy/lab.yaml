@@ -1,0 +1,145 @@
+id: service-kube-proxy
+title: "Service ClusterIP và định tuyến qua kube-proxy (nftables)"
+module: 12
+competencies:
+  - net.12.service-kube-proxy
+kind: guided
+level: 2
+minutes: 15
+order: 2
+env: k8s
+namespaces:
+  - lab-svc-kp
+objectives:
+  - "Hiểu cách Service ClusterIP ánh xạ tới các Pod qua selector và EndpointSlice"
+  - "Chẩn đoán và sửa Service có selector sai để lưu lượng đi tới các Pod backend"
+  - "(Quan sát) Đọc rule nftables của kube-proxy trong bảng xem node nft-ruleset"
+setup:
+  steps:
+    - node: workstation
+      argv:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+          cat <<'EOF' | $K -n lab-svc-kp apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: backend
+          spec:
+            replicas: 2
+            selector:
+              matchLabels:
+                app: backend
+            template:
+              metadata:
+                labels:
+                  app: backend
+              spec:
+                containers:
+                  - name: nginx
+                    image: nginx:1.30.9-alpine
+                    imagePullPolicy: IfNotPresent
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: web-svc
+          spec:
+            type: ClusterIP
+            selector:
+              app: wrong-app
+            ports:
+              - name: http
+                port: 80
+                targetPort: 80
+          ---
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: client
+          spec:
+            containers:
+              - name: busybox
+                image: busybox:1.37
+                imagePullPolicy: IfNotPresent
+                command: ["sleep", "3600"]
+          EOF
+          $K -n lab-svc-kp wait --for=condition=Available deployment/backend --timeout=90s
+          $K -n lab-svc-kp wait --for=condition=Ready pod/client --timeout=90s
+checks:
+  - id: svc-has-clusterip
+    description: "Service web-svc trong lab-svc-kp có địa chỉ ClusterIP (không phải Headless None hay ExternalName)"
+    failMessage: "Service web-svc phải là ClusterIP có địa chỉ IP hợp lệ, không dùng clusterIP: None"
+    type: resource
+    resource:
+      kind: Service
+      name: web-svc
+      namespace: lab-svc-kp
+    jsonpath: "{.spec.clusterIP}"
+    matches: "^[0-9]"
+    atStart: pass
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: svc-selector-backend
+    description: "Service web-svc trong lab-svc-kp có spec.selector.app bằng backend"
+    failMessage: "Service web-svc chưa có selector app=backend"
+    type: resource
+    resource:
+      kind: Service
+      name: web-svc
+      namespace: lab-svc-kp
+    jsonpath: "{.spec.selector.app}"
+    equals: "backend"
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: svc-has-endpoints
+    description: "EndpointSlice của Service web-svc đã có ít nhất một địa chỉ Pod backend"
+    failMessage: "Service web-svc vẫn chưa có endpoint nào trong EndpointSlice"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-svc-kp
+      - get
+      - endpointslices
+      - -l
+      - kubernetes.io/service-name=web-svc
+      - -o
+      - jsonpath={.items[0].endpoints[0].addresses[0]}
+    regex: "^10\\."
+    timeoutMs: 5000
+    retryMs: 3000
+  - id: svc-http-reachable
+    description: "Pod client gọi HTTP qua tên Service web-svc nhận được trang chào mừng của nginx"
+    failMessage: "Chưa truy cập được http://web-svc/ từ Pod client"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-svc-kp
+      - exec
+      - client
+      - --
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - http://web-svc/
+    contains: "Welcome to nginx!"
+    timeoutMs: 10000
+    retryMs: 3000
+hints:
+  - "Kiểm tra nhãn của các Pod backend bằng kubectl -n lab-svc-kp get pods --show-labels và so sánh với selector của Service bằng kubectl -n lab-svc-kp describe service web-svc."
+  - "Kiểm tra EndpointSlice bằng kubectl -n lab-svc-kp get endpointslices -l kubernetes.io/service-name=web-svc: hiện tại danh sách endpoints bị rỗng do selector đang là app=wrong-app."
+  - "Sửa selector của web-svc thành app=backend bằng lệnh: kubectl -n lab-svc-kp patch service web-svc --type=merge -p '{\"spec\":{\"selector\":{\"app\":\"backend\"}}}', rồi mở bảng xem node nft-ruleset để xem rule của kube-proxy."

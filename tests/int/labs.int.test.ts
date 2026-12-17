@@ -6,9 +6,11 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { LabCheckResponse } from '@net-dojo/shared';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
 import { deleteDind, dindState, ensureDind, resetDindWorkload, type DindNames } from '../../apps/api/src/env/dind.js';
+import { clusterState, loadImagesLock, makeCreateClusterRunner, makeDeleteClusterRunner } from '../../apps/api/src/env/k8s.js';
 import { deleteSandbox, runSteps, startSandbox } from '../../apps/api/src/env/sandbox.js';
+import { buildWorkstationImage, deleteWorkstation, ensureWorkstation, workstationState } from '../../apps/api/src/env/workstation.js';
 import { loadAllLabs, validateLabs, type LoadedLab } from '../../apps/api/src/labs/loader/index.js';
-import { LabRuntime, clearSandboxLock, runDindSteps } from '../../apps/api/src/labs/runtime/index.js';
+import { LabRuntime, clearSandboxLock, runDindSteps, runWorkstationSteps } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
 import {
   assertHostSnapshotUnchanged,
@@ -92,6 +94,59 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
   const cleanupTargets: Array<{ containerName: string; networkName: string }> = [];
   const cleanupDirs: string[] = [];
   let sharedDindNames: DindNames | undefined;
+  interface SharedK8s {
+    clusterName: string;
+    networkName: string;
+    workstationContainer: string;
+    dataDir: string;
+    kubeconfigPath: string;
+  }
+  let sharedK8s: SharedK8s | undefined;
+  let sharedK8sPromise: Promise<SharedK8s> | undefined;
+
+  function ensureSharedK8s(): Promise<SharedK8s> {
+    if (sharedK8sPromise) return sharedK8sPromise;
+    sharedK8sPromise = (async () => {
+      const clusterName = `net-dojo-test-k8s-${randomBytes(3).toString('hex')}`;
+      const networkName = testName('harness-k8s-net');
+      const workstationContainer = testName('harness-ws');
+      const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-harness-k8s-'));
+      const kubeconfigPath = path.join(dataDir, 'kubeconfig');
+      sharedK8s = { clusterName, networkName, workstationContainer, dataDir, kubeconfigPath };
+
+      const ctx = {
+        jobId: 'harness-k8s-create',
+        signal: new AbortController().signal,
+        emit: () => {},
+        emitStatus: () => {},
+        emitLine: () => {},
+      };
+      // ponytail: preloads busybox and nginx only until T12b fixes the default envoy preload; T16 switches to the default list
+      const lock = loadImagesLock();
+      const images = (['busybox', 'nginx'] as const).map((key) => {
+        const entry = lock[key];
+        if (!entry) throw new Error(`Missing "${key}" in versions/images.lock.json`);
+        return entry;
+      });
+      const createRunner = makeCreateClusterRunner({
+        clusterName,
+        networkName,
+        kubeconfigPath,
+        dataDir,
+        images,
+      });
+      await createRunner(ctx);
+      await buildWorkstationImage({ dataDir });
+      await ensureWorkstation({
+        container: workstationContainer,
+        network: networkName,
+        kubeconfigPath,
+        baseDataDir: dataDir,
+      });
+      return sharedK8s;
+    })();
+    return sharedK8sPromise;
+  }
 
   function getSharedDindNames(): DindNames {
     if (!sharedDindNames) {
@@ -123,7 +178,26 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
       await deleteDind(sharedDindNames).catch(() => {});
       sharedDindNames = undefined;
     }
-  });
+    if (sharedK8s) {
+      const k8s = sharedK8s;
+      sharedK8s = undefined;
+      sharedK8sPromise = undefined;
+      await deleteWorkstation(k8s.workstationContainer).catch(() => {});
+      await makeDeleteClusterRunner({
+        clusterName: k8s.clusterName,
+        networkName: k8s.networkName,
+        kubeconfigPath: k8s.kubeconfigPath,
+        dataDir: k8s.dataDir,
+      })({
+        jobId: 'harness-k8s-cleanup',
+        signal: new AbortController().signal,
+        emit: () => {},
+        emitStatus: () => {},
+        emitLine: () => {},
+      }).catch(() => {});
+      fs.rmSync(k8s.dataDir, { recursive: true, force: true });
+    }
+  }, 180_000);
 
   it('discovers at least the fixture lab', () => {
     expect(HARNESS_LABS.length).toBeGreaterThanOrEqual(1);
@@ -161,7 +235,63 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
 
   for (const lab of HARNESS_LABS) {
     if (lab.env === 'k8s') {
-      it.skip(`skips k8s lab ${lab.id} (module 12 harness wiring pending)`, () => {});
+      it(
+        `runs lifecycle for ${lab.id} (kind=${lab.kind}): Start -> Check fail -> wait -> Check fail -> Solution -> Check pass -> Reset -> Check fail`,
+        async () => {
+          const k8s = await ensureSharedK8s();
+          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-harness-k8s-run-'));
+          cleanupDirs.push(tmpDir);
+
+          const runtime = new LabRuntime({
+            getLabs: () => [lab],
+            progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+            k8s: {
+              clusterName: k8s.clusterName,
+              networkName: k8s.networkName,
+              workstationContainer: k8s.workstationContainer,
+              clusterState: () =>
+                clusterState({
+                  clusterName: k8s.clusterName,
+                  networkName: k8s.networkName,
+                  kubeconfigPath: k8s.kubeconfigPath,
+                  dataDir: k8s.dataDir,
+                }),
+              workstationState: () => workstationState(k8s.workstationContainer),
+            },
+          });
+
+          const startBegin = performance.now();
+          const startRes = await runtime.startLab(lab.id);
+          const startMs = Math.round(performance.now() - startBegin);
+          console.log(`[harness] ${lab.id} startLab: ${startMs} ms`);
+          expect(startRes.attempt.started).toBe(true);
+
+          const initialCheck = await runtime.checkLab(lab.id);
+          assertStartChecks(lab, initialCheck);
+
+          const waitMs = resolveWaitMs();
+          if (waitMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+          }
+
+          const afterWaitCheck = await runtime.checkLab(lab.id);
+          assertStartChecks(lab, afterWaitCheck);
+
+          await runWorkstationSteps(k8s.workstationContainer, lab.solution.steps);
+
+          const solvedCheck = await runtime.checkLab(lab.id);
+          expect(solvedCheck.allPassed).toBe(true);
+          expect(solvedCheck.checks.every((c) => c.passed && !c.error)).toBe(true);
+
+          const resetRes = await runtime.resetLab(lab.id);
+          expect(resetRes.attempt.started).toBe(true);
+          expect(resetRes.attempt.passed).toBe(false);
+
+          const afterResetCheck = await runtime.checkLab(lab.id);
+          assertStartChecks(lab, afterResetCheck);
+        },
+        360_000,
+      );
       continue;
     }
 

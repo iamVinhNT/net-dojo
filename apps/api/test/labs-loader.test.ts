@@ -548,4 +548,68 @@ explanation: "Done."
       expect(runLabsValidate(['--dir', fxDir])).toBe(1);
     }
   });
+
+  it('rejects two k8s labs declaring the same lab-* namespace', () => {
+    const makeK8sLab = (root: string, id: string, order: number, ns: string) => {
+      const dir = path.join(root, 'm12', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'lab.yaml'),
+        `id: ${id}
+title: "K8s lab ${id}"
+module: 12
+competencies:
+  - net.12.pod-cni
+kind: guided
+level: 1
+minutes: 5
+order: ${order}
+env: k8s
+namespaces:
+  - ${ns}
+objectives:
+  - "Test namespace uniqueness"
+checks:
+  - id: chk-1
+    description: "exec"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - version
+    contains: "Client"
+hints:
+  - "h1"
+  - "h2"
+  - "h3"
+`,
+      );
+      fs.writeFileSync(path.join(dir, 'lesson.md'), '# Lesson\n');
+      fs.writeFileSync(
+        path.join(dir, 'solution.yaml'),
+        `steps:
+  - node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - version
+explanation: "Done."
+`,
+      );
+    };
+
+    const dupRoot = makeTempLabsTree();
+    makeK8sLab(dupRoot, 'k8s-a', 1, 'lab-shared');
+    makeK8sLab(dupRoot, 'k8s-b', 2, 'lab-shared');
+    const dupRes = validateLabs(dupRoot);
+    const nsProblems = dupRes.problems.filter((p) => p.field === 'namespaces');
+    expect(nsProblems).toHaveLength(2);
+    expect(nsProblems[0]?.message).toContain('lab-shared');
+    expect(runLabsValidate(['--dir', dupRoot])).toBe(1);
+
+    const okRoot = makeTempLabsTree();
+    makeK8sLab(okRoot, 'k8s-a', 1, 'lab-one');
+    makeK8sLab(okRoot, 'k8s-b', 2, 'lab-two');
+    expect(validateLabs(okRoot).problems).toEqual([]);
+    expect(runLabsValidate(['--dir', okRoot])).toBe(0);
+  });
 });

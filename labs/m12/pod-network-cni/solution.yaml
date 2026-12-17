@@ -1,0 +1,32 @@
+steps:
+  - node: workstation
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        web_node=$($K -n lab-pod-cni get pod web -o jsonpath='{.spec.nodeName}')
+        target=""
+        for n in $($K get nodes --selector='!node-role.kubernetes.io/control-plane' -o jsonpath='{.items[*].metadata.name}'); do
+          if [ "$n" != "$web_node" ]; then
+            target="$n"
+            break
+          fi
+        done
+        [ -n "$target" ]
+        cat <<EOF | $K -n lab-pod-cni apply -f -
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+        spec:
+          nodeName: $target
+          containers:
+            - name: busybox
+              image: busybox:1.37
+              imagePullPolicy: IfNotPresent
+              command: ["sleep", "3600"]
+        EOF
+        $K -n lab-pod-cni wait --for=condition=Ready pod/client --timeout=90s
+explanation: "Tạo Pod client (busybox:1.37) trên một node khác node của Pod web (không dùng hostNetwork). CNI kindnet cấp IP thuộc PodCIDR của node đó cho client và đã cài đặt route xuyên node qua eth0, giúp client gọi trực tiếp tới Pod IP của web."
