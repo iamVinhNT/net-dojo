@@ -471,14 +471,20 @@ describe('ExamEngine submit', () => {
   });
 
   it('keeps only the newest 100 results so the file stays readable', async () => {
-    const { e } = createEngine();
-    for (let i = 0; i < 101; i++) {
-      e.start(MOCK_ID);
-      await e.whenStarted();
-      await e.submit();
-    }
+    // Seed 100 results instead of 101 full exams: that loop took over 5 s under the parallel verify run.
+    const { e, file } = createEngine();
+    e.start(MOCK_ID);
+    await e.whenStarted();
+    await e.submit();
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const oldest = { ...data.results[0], startedAt: '2020-01-01T00:00:00.000Z' };
+    fs.writeFileSync(file, JSON.stringify({ ...data, results: [...Array.from({ length: 99 }, () => data.results[0]), oldest] }));
+    e.start(MOCK_ID);
+    await e.whenStarted();
+    await e.submit();
     const { results } = await e.results();
     expect(results).toHaveLength(100);
+    expect(results.some((r) => r.startedAt === oldest.startedAt)).toBe(false);
   });
 
   it('rejects submit with 409 EXAM_NOT_ACTIVE when no exam is active', async () => {
