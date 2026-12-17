@@ -187,7 +187,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/tools/` (trừ `exec.ts`), `apps/api/test/tools-install*.test.ts`
 Off limits: `exec.ts`, `packages/shared`, `versions/`
 Shared interface/resource: `versions/tools.lock.json` (chỉ đọc)
-Status: dispatched `ctx_6cc53699ae10`
+Status: candidate `16e98dc` (worker_done 20:47, `verify changed` PASSED tree `63b9964e75ea`); review correctness và security vòng 1 đang chạy
 
 ### Task 3 (`sc-jobs`): Job nền và SSE
 Type: implement    Size: S
@@ -202,7 +202,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/jobs/`, `apps/api/test/jobs.test.ts`
 Off limits: `routes/`
 Shared interface/resource: kiểu `Job` trong `packages/shared` (chỉ đọc)
-Status: candidate `75f5fa5` (worker_done 20:42); review correctness vòng 1 đang chạy
+Status: ACCEPT. Gộp `e587d92`; review correctness vòng 1 PASS; `verify changed` PASSED tree `0477c979a5dc`; worktree và nhánh đã xóa. Follow-up cho T10/T12 (route): đặt tên kind của job xóa khớp `NON_ABORTABLE_KINDS` (`manager.ts:19`); route SSE kiểm `after` là số nguyên ≥ 0; gửi `id: <seq>` hoặc client tự dừng khi idle; giới hạn số stream đồng thời. Follow-up nhỏ: `ctx.emit` nhận cả `done`/`error`; `job.error` chưa cắt theo byte.
 
 ### Task 4 (`sc-dind-env`): Vòng đời `net-dojo-dind`
 Type: implement    Size: L
@@ -242,7 +242,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, test và fixture tương ứng
 Off limits: `labs/runtime/`, `packages/shared`
 Shared interface/resource: none
-Status: dispatched `ctx_64b9eee85025`
+Status: candidate `5efdaf0` (worker_done 20:46); worker đang rebase và verify lại (`ctx_c83b61f0198f`); review correctness vòng 1 đang chạy
 
 ### Task 6 (`sc-web`): Trang Environment, trang lab module 11–12, AC24
 Type: implement    Size: L
@@ -281,7 +281,7 @@ Depends on: T1 (chỉ để tách nhánh sau hợp đồng)
 Write scope (sole owner): `labs/m03/`, `apps/api/test/lab-regex-budget.test.ts`
 Off limits: mọi mã
 Shared interface/resource: Docker host (khóa `flock`)
-Status: todo
+Status: dispatched (sc-m03)
 
 ### Task 8 (`sc-lint`): Luật ESLint cho spread và options qua biến
 Type: implement    Size: S
@@ -299,7 +299,7 @@ Depends on: T1
 Write scope (sole owner): `eslint.config.mjs`, `tests/unit/` (file của luật), comment trong `apps/api/src/tools/exec.ts` nếu cần
 Off limits: logic của `exec.ts`
 Shared interface/resource: `exec.ts`: T2 không sửa file này
-Status: todo
+Status: dispatched (sc-lint)
 
 ### Checkpoint 1 (sau wave 1)
 - [ ] T2–T8 đã gộp vào `phase4-stage-c`, mỗi task có review PASS
@@ -544,3 +544,5 @@ Không có câu nào chặn plan. OQ1 và OQ2 của spec được T0 trả lời
 | 2026-12-17 20:18 | Đo khi lập plan | 22 | 4,4 | 18 GiB | 4 | 0 |
 | 2026-12-17 20:41 | Start wave 1 lượt 1: T4, T2, T3, T5 (Run `run_ff21a188ef53`) | 22 | 6,16 | 18,9 GiB | 4 | 4 |
 | 2026-12-17 20:43 | T3 xong; start T6. Sửa `check-context.sh` (`2271108`) cho worktree thiếu `sources/` | 22 | 4,56 | 14,4 GiB | 4 (RAM_free 9,4 GiB sau khi trừ 1 GiB test dind của T4) | 4 |
+| 2026-12-17 20:48 | T2, T5 xong; start T7 | 22 | 13,50 | 14,3 GiB | 4 (CPU_free 8,5 → 4) | 4 |
+| 2026-12-17 20:52 | T3 gộp và dọn; start T8 | 22 | 13,37 | 15,6 GiB | 4 | 4 |
