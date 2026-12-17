@@ -440,7 +440,7 @@ Depends on: T11
 Write scope (sole owner): `labs/m11/`; thêm 2026-12-17: nhánh dind của `tests/int/labs.int.test.ts` (harness chưa nối env dind, thiếu sót của plan)
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 1 GiB
-Status: REPAIR. Lab-content vòng 1 BLOCK (check `nat-dnat-rule` nhận mọi container publish 8080; check `network-app-net` không kiểm container đã gắn); thêm: setup mỗi lab m11 flush `DOCKER-USER`. Harness chưa nối env dind: giao T13 sửa nhánh dind của `labs.int.test.ts`.
+Status: ACCEPT. Gộp `ee528e0`. Lab-content: vòng 1 BLOCK (2 check lỏng), vòng 2 PASS; review correctness harness vòng 1 PASS. Harness m11 5/5, m3 6/6; `verify changed` PASSED tree `d398125fc08c` (791 test). Follow-up (T17): `docker-bridge-ports/lesson.md:10` câu hairpin không nguồn và dễ hiểu sai (bỏ hoặc nói rule bỏ qua traffic từ `docker0`); regex `network-app-net` dùng `\b` nhận cả `api-x` (đổi `^bridge (?=(?:.* )?api(?: |$))(?=(?:.* )?client(?: |$))`); `container-ip-http` dùng `/usr/local/bin/docker`; nhánh dind của harness không chụp trạng thái host. Lưu ý T15: harness đang `it.skip` lab k8s nên module 12 chạy ra exit 0 dù không lab nào chạy, T15 phải thay bằng nối thật.
 
 ### Task 14 (`sc-isolation`): Test cô lập cho dind, workstation và node kind
 Type: implement    Size: M
@@ -585,3 +585,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 21:55 | Gộp T8b, T14; `verify changed` PASSED tree `6b71a78ea28f` (781 test). Chờ T11 | 22 | – | – | – | 1 |
 | 2026-12-17 22:45 | Start T13 sớm (T11 đang review) | 22 | 0,83 | 18,2 GiB | 4 | 2 |
 | 2026-12-17 23:05 | Gộp T11; start T12 | 22 | 4,93 | 16,1 GiB | 4 (RAM_free 8,1 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 2 |
+| 2026-12-17 23:55 | Gộp T13; T12 vòng 2 review | 22 | - | - | - | 1 |
