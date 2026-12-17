@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink } from 'react-router-dom';
-import { Server, Trash2 } from 'lucide-react';
+import { AlertCircle, Box, Layers, Play, Server, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { EnvName, EnvState, JobEvent } from '@net-dojo/shared';
 import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
 import { PageHeader } from '@/components/layout/PageHeader.js';
 import { PageState } from '@/components/layout/PageState.js';
@@ -12,12 +13,14 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { tone } from '@/components/lab/tokens.js';
-import { deleteEnv, getEnv, getPreflight } from '@/lib/api.js';
+import { ApiRequestError, createK8sEnv, deleteEnv, getEnv, getPreflight } from '@/lib/api.js';
+import { describeApiError } from '@/lib/errors.js';
 import { queryKeys } from '@/lib/query-keys.js';
+import { openJobStream } from '@/lib/sse.js';
 import { cn } from '@/lib/utils.js';
-import type { EnvState } from '@net-dojo/shared';
 import { useExamSession } from '@/pages/Exam/use-exam-session.js';
 import { EnvironmentChecksPanel } from './EnvironmentChecksPanel.js';
+import { JobProgressPanel } from './JobProgressPanel.js';
 
 function formatStartedAt(iso: string | null): string {
   if (!iso) return '—';
@@ -26,24 +29,41 @@ function formatStartedAt(iso: string | null): string {
   return date.toLocaleString();
 }
 
-const SandboxStatusBadge: React.FC<{ state: EnvState['state'] }> = ({ state }) => {
-  if (state === 'running') {
-    return (
-      <Badge variant="secondary" className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', tone('badgeCompleted'))}>
-        Running
-      </Badge>
-    );
-  }
+const ENV_BADGE_MAP: Record<EnvState['state'], { label: string; className: string }> = {
+  running: { label: 'Running', className: tone('badgeCompleted') },
+  creating: { label: 'Creating', className: tone('badgeInProgress') },
+  stopped: { label: 'Stopped', className: tone('badgeNotStarted') },
+  absent: { label: 'Not created', className: tone('badgeNotStarted') },
+  error: { label: 'Error', className: tone('resultBadgeFailed') },
+};
+
+const EnvStatusBadge: React.FC<{ state: EnvState['state']; testId?: string }> = ({ state, testId }) => {
+  const cfg = ENV_BADGE_MAP[state];
   return (
-    <Badge variant="secondary" className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', tone('badgeNotStarted'))}>
-      {state === 'stopped' ? 'Stopped' : 'Not created'}
+    <Badge
+      variant="secondary"
+      data-testid={testId}
+      className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', cfg.className)}
+    >
+      {cfg.label}
     </Badge>
   );
 };
 
+interface ActiveJobState {
+  jobId: string;
+  startedAt: number;
+  status: string;
+  events: JobEvent[];
+  isComplete: boolean;
+  isError: boolean;
+  errorMessage?: string;
+}
+
 export const EnvironmentPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmEnv, setConfirmEnv] = useState<EnvName | null>(null);
+  const [activeJob, setActiveJob] = useState<ActiveJobState | null>(null);
 
   const preflightQuery = useQuery({
     queryKey: queryKeys.preflight.status(),
@@ -62,22 +82,106 @@ export const EnvironmentPage: React.FC = () => {
   const examRunning =
     examQuery.data?.starting?.state === 'running' || examQuery.data?.session?.status === 'active';
 
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteEnv('sandbox'),
-    onSuccess: async () => {
-      setConfirmOpen(false);
+  const startJobTracking = useCallback((jobId: string) => {
+    setActiveJob({
+      jobId,
+      startedAt: Date.now(),
+      status: 'Starting cluster creation...',
+      events: [],
+      isComplete: false,
+      isError: false,
+    });
+  }, []);
+
+  const createK8sMutation = useMutation({
+    mutationFn: createK8sEnv,
+    onSuccess: async (res) => {
+      startJobTracking(res.jobId);
       await queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
-      toast.success('Sandbox deleted.');
+    },
+    onError: (err) => {
+      if (err instanceof ApiRequestError && err.code === 'JOB_RUNNING' && err.jobId) {
+        startJobTracking(err.jobId);
+      }
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (env: EnvName) => deleteEnv(env),
+    onSuccess: async (_res, env) => {
+      setConfirmEnv(null);
+      if (env === 'k8s') setActiveJob(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+      const labels: Record<EnvName, string> = {
+        sandbox: 'Sandbox deleted.',
+        dind: 'Docker-in-Docker deleted.',
+        k8s: 'Kubernetes cluster deleted.',
+      };
+      toast.success(labels[env]);
+    },
+  });
+
+  const k8s = envQuery.data?.k8s;
+
+  // Auto-attach to a running k8s creation job on reload
+  useEffect(() => {
+    if (k8s?.state === 'creating' && k8s.jobId && activeJob?.jobId !== k8s.jobId) {
+      startJobTracking(k8s.jobId);
+    }
+  }, [k8s?.state, k8s?.jobId, activeJob?.jobId, startJobTracking]);
+
+  // Stream SSE job events while activeJob is running
+  const activeJobId = activeJob && !activeJob.isComplete && !activeJob.isError ? activeJob.jobId : null;
+  useEffect(() => {
+    if (!activeJobId) return;
+
+    const handle = openJobStream({
+      jobId: activeJobId,
+      queryClient,
+      onEvent: (ev) => {
+        setActiveJob((prev) => {
+          if (!prev || prev.jobId !== activeJobId) return prev;
+          if (prev.events.some((e) => e.seq === ev.seq)) return prev;
+          return { ...prev, events: [...prev.events, ev] };
+        });
+      },
+      onStatus: (status) => {
+        setActiveJob((prev) => (prev && prev.jobId === activeJobId ? { ...prev, status } : prev));
+      },
+      onDone: () => {
+        setActiveJob((prev) =>
+          prev && prev.jobId === activeJobId
+            ? { ...prev, isComplete: true, status: 'Cluster ready.' }
+            : prev
+        );
+        void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+      },
+      onError: (err) => {
+        setActiveJob((prev) =>
+          prev && prev.jobId === activeJobId
+            ? { ...prev, isError: true, errorMessage: err.message, status: 'Failed' }
+            : prev
+        );
+        void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+      },
+    });
+
+    return () => handle.close();
+  }, [activeJobId, queryClient]);
+
   const sandbox = envQuery.data?.sandbox;
+  const dind = envQuery.data?.dind;
+
+  const openDeleteDialog = (env: EnvName) => {
+    deleteMutation.reset();
+    setConfirmEnv(env);
+  };
 
   return (
     <div data-testid="environment-page" className="space-y-6 p-4 sm:py-6">
       <PageHeader
         title="Environment"
-        description="Host readiness checks and the network sandbox container."
+        description="Host readiness checks and the sandbox, Docker-in-Docker, and Kubernetes environments."
       />
 
       <EnvironmentChecksPanel
@@ -88,6 +192,7 @@ export const EnvironmentPage: React.FC = () => {
         onRetry={() => void preflightQuery.refetch()}
       />
 
+      {/* 1. Network sandbox */}
       <section aria-labelledby="sandbox-section-heading" className="space-y-3" data-testid="sandbox-section">
         <h2 id="sandbox-section-heading" className="text-base font-semibold text-foreground">
           Network sandbox
@@ -129,27 +234,45 @@ export const EnvironmentPage: React.FC = () => {
                 <Server className="size-4 text-muted-foreground" aria-hidden="true" />
                 <CardTitle className="text-base font-semibold">Network Sandbox</CardTitle>
               </div>
-              <SandboxStatusBadge state={sandbox.state} />
+              <EnvStatusBadge state={sandbox.state} testId="sandbox-status-badge" />
             </CardHeader>
 
-            <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-              <div className="space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">Container</p>
-                <p className="font-mono text-xs text-foreground">net-dojo-sandbox</p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">Network</p>
-                <p className="font-mono text-xs text-foreground">net-dojo-net</p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">Image</p>
-                <p className="font-mono text-xs text-foreground [overflow-wrap:anywhere]">
-                  {sandbox.imageTag ?? '—'}
-                </p>
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">Started</p>
-                <p className="font-mono text-xs text-foreground">{formatStartedAt(sandbox.startedAt)}</p>
+            <CardContent className="space-y-4 text-sm">
+              {sandbox.state === 'error' && (
+                <div
+                  role="alert"
+                  data-testid="sandbox-error-banner"
+                  className={cn('flex items-start gap-2 rounded-md border border-danger/30 p-3 text-xs', tone('dangerCardPanel'))}
+                >
+                  <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium">{sandbox.error ?? 'The network sandbox entered an error state.'}</p>
+                    <p className="text-muted-foreground">
+                      Check Docker and Environment checks, delete the sandbox, then start a lab again.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Container</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-sandbox</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Network</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-net</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Image</p>
+                  <p className="font-mono text-xs text-foreground [overflow-wrap:anywhere]">
+                    {sandbox.imageTag ?? '—'}
+                  </p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Started</p>
+                  <p className="font-mono text-xs text-foreground">{formatStartedAt(sandbox.startedAt)}</p>
+                </div>
               </div>
             </CardContent>
 
@@ -161,10 +284,7 @@ export const EnvironmentPage: React.FC = () => {
                   size="sm"
                   disabled={examRunning}
                   data-testid="delete-sandbox-button"
-                  onClick={() => {
-                    deleteMutation.reset();
-                    setConfirmOpen(true);
-                  }}
+                  onClick={() => openDeleteDialog('sandbox')}
                   className="gap-1.5"
                 >
                   <Trash2 className="size-3.5" aria-hidden="true" />
@@ -176,11 +296,294 @@ export const EnvironmentPage: React.FC = () => {
         )}
       </section>
 
+      {/* 2. Docker-in-Docker (Module 11) */}
+      <section aria-labelledby="dind-section-heading" className="space-y-3" data-testid="dind-section">
+        <h2 id="dind-section-heading" className="text-base font-semibold text-foreground">
+          Docker-in-Docker (Module 11)
+        </h2>
+
+        {envQuery.isLoading && (
+          <PageState variant="loading" label="Loading Docker-in-Docker status">
+            <Skeleton className="h-44 w-full rounded-lg motion-reduce:animate-none" />
+          </PageState>
+        )}
+
+        {!envQuery.isLoading && envQuery.isError && (
+          <p className="text-xs text-muted-foreground" data-testid="dind-status-unavailable">
+            Status unavailable while environment status cannot be loaded.
+          </p>
+        )}
+
+        {!envQuery.isLoading && !envQuery.isError && dind?.state === 'absent' && (
+          <PageState
+            variant="empty"
+            icon={<Box className="size-5" aria-hidden="true" />}
+            title="Docker-in-Docker not created"
+            message="The dind environment is not created yet. Start a Module 11 lab to create it (~0.4 GB RAM)."
+            action={
+              <Button asChild size="sm">
+                <NavLink to="/labs#module-11">Go to Module 11 labs</NavLink>
+              </Button>
+            }
+          />
+        )}
+
+        {!envQuery.isLoading && !envQuery.isError && dind && dind.state !== 'absent' && (
+          <Card data-testid="dind-card" className="rounded-lg shadow-none">
+            <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
+              <div className="flex items-center gap-2.5">
+                <Box className="size-4 text-muted-foreground" aria-hidden="true" />
+                <CardTitle className="text-base font-semibold">Docker-in-Docker</CardTitle>
+              </div>
+              <EnvStatusBadge state={dind.state} testId="dind-status-badge" />
+            </CardHeader>
+
+            <CardContent className="space-y-4 text-sm">
+              {dind.state === 'error' && (
+                <div
+                  role="alert"
+                  data-testid="dind-error-banner"
+                  className={cn('flex items-start gap-2 rounded-md border border-danger/30 p-3 text-xs', tone('dangerCardPanel'))}
+                >
+                  <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium">{dind.error ?? 'Docker-in-Docker failed to start.'}</p>
+                    <p className="text-muted-foreground">
+                      Check Docker and Environment checks, delete dind, then start a Module 11 lab again.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Container</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-dind</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Network</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-dind-net</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Volume</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-dind-cache</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Image</p>
+                  <p className="font-mono text-xs text-foreground [overflow-wrap:anywhere]">
+                    {dind.imageTag ?? '—'}
+                  </p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Started</p>
+                  <p className="font-mono text-xs text-foreground">{formatStartedAt(dind.startedAt)}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Memory</p>
+                  <p className="font-mono text-xs text-foreground">~0.4 GB RAM</p>
+                </div>
+              </div>
+            </CardContent>
+
+            <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+              <ExamGatedControl gated={examRunning}>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={examRunning}
+                  data-testid="delete-dind-button"
+                  onClick={() => openDeleteDialog('dind')}
+                  className="gap-1.5"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  Delete dind
+                </Button>
+              </ExamGatedControl>
+            </CardFooter>
+          </Card>
+        )}
+      </section>
+
+      {/* 3. Kubernetes cluster (Module 12) */}
+      <section aria-labelledby="k8s-section-heading" className="space-y-3" data-testid="k8s-section">
+        <h2 id="k8s-section-heading" className="text-base font-semibold text-foreground">
+          Kubernetes cluster (Module 12)
+        </h2>
+
+        {envQuery.isLoading && (
+          <PageState variant="loading" label="Loading Kubernetes cluster status">
+            <Skeleton className="h-44 w-full rounded-lg motion-reduce:animate-none" />
+          </PageState>
+        )}
+
+        {!envQuery.isLoading && envQuery.isError && (
+          <p className="text-xs text-muted-foreground" data-testid="k8s-status-unavailable">
+            Status unavailable while environment status cannot be loaded.
+          </p>
+        )}
+
+        {!envQuery.isLoading && !envQuery.isError && k8s?.state === 'absent' && !activeJob && (
+          <PageState
+            variant="empty"
+            icon={<Layers className="size-5" aria-hidden="true" />}
+            title="Kubernetes cluster not created"
+            message="Create the kind cluster (1 control-plane, 2 workers) and workstation before starting Module 12 labs (~1.5 GB RAM)."
+            action={
+              <div className="flex flex-col items-center gap-2">
+                <ExamGatedControl gated={examRunning}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={examRunning || createK8sMutation.isPending}
+                    data-testid="create-cluster-button"
+                    onClick={() => {
+                      createK8sMutation.reset();
+                      createK8sMutation.mutate();
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Play className="size-3.5" aria-hidden="true" />
+                    {createK8sMutation.isPending ? 'Starting...' : 'Create cluster'}
+                  </Button>
+                </ExamGatedControl>
+                {createK8sMutation.isError && (
+                  <p role="alert" className={cn('text-xs', tone('dangerPageText'))} data-testid="create-cluster-error">
+                    {describeApiError(createK8sMutation.error).cause}{' '}
+                    {describeApiError(createK8sMutation.error).nextStep}
+                  </p>
+                )}
+              </div>
+            }
+          />
+        )}
+
+        {!envQuery.isLoading && !envQuery.isError && k8s && (k8s.state !== 'absent' || activeJob !== null) && (
+          <Card data-testid="k8s-card" className="rounded-lg shadow-none">
+            <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
+              <div className="flex items-center gap-2.5">
+                <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
+                <CardTitle className="text-base font-semibold">Kubernetes Cluster</CardTitle>
+              </div>
+              <EnvStatusBadge
+                state={activeJob && !activeJob.isComplete && !activeJob.isError ? 'creating' : k8s.state}
+                testId="k8s-status-badge"
+              />
+            </CardHeader>
+
+            <CardContent className="space-y-4 text-sm">
+              {k8s.state === 'error' && (
+                <div
+                  role="alert"
+                  data-testid="k8s-error-banner"
+                  className={cn('flex items-start gap-2 rounded-md border border-danger/30 p-3 text-xs', tone('dangerCardPanel'))}
+                >
+                  <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium">{k8s.error ?? 'Kubernetes cluster creation failed.'}</p>
+                    <p className="text-muted-foreground">
+                      Check Docker and Environment checks, delete any partial cluster, then click Create cluster again.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Cluster</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-k8s</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Workstation</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-workstation</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Network</p>
+                  <p className="font-mono text-xs text-foreground">net-dojo-kind</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Node image</p>
+                  <p className="font-mono text-xs text-foreground [overflow-wrap:anywhere]">
+                    {k8s.imageTag ?? '—'}
+                  </p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Started</p>
+                  <p className="font-mono text-xs text-foreground">{formatStartedAt(k8s.startedAt)}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground">Memory</p>
+                  <p className="font-mono text-xs text-foreground">~1.5 GB RAM</p>
+                </div>
+              </div>
+
+              {activeJob && (
+                <JobProgressPanel
+                  jobId={activeJob.jobId}
+                  label="Creating Kubernetes cluster"
+                  startedAt={activeJob.startedAt}
+                  events={activeJob.events}
+                  currentStatus={activeJob.status}
+                  isComplete={activeJob.isComplete}
+                  isError={activeJob.isError}
+                  errorMessage={activeJob.errorMessage}
+                  onDismiss={() => setActiveJob(null)}
+                  onRetry={() => {
+                    createK8sMutation.reset();
+                    createK8sMutation.mutate();
+                  }}
+                />
+              )}
+            </CardContent>
+
+            <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+              {(k8s.state === 'error' || (k8s.state === 'absent' && activeJob?.isError)) && (
+                <ExamGatedControl gated={examRunning}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={examRunning || createK8sMutation.isPending}
+                    data-testid="create-cluster-button"
+                    onClick={() => {
+                      createK8sMutation.reset();
+                      createK8sMutation.mutate();
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Play className="size-3.5" aria-hidden="true" />
+                    Create cluster
+                  </Button>
+                </ExamGatedControl>
+              )}
+
+              {k8s.state !== 'absent' && (
+                <ExamGatedControl gated={examRunning}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={examRunning || k8s.state === 'creating'}
+                    data-testid="delete-cluster-button"
+                    onClick={() => openDeleteDialog('k8s')}
+                    className="gap-1.5"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Delete cluster
+                  </Button>
+                </ExamGatedControl>
+              )}
+            </CardFooter>
+          </Card>
+        )}
+      </section>
+
       <ConfirmDialog
-        open={confirmOpen}
+        open={confirmEnv === 'sandbox'}
         onOpenChange={(open) => {
-          if (!open) deleteMutation.reset();
-          setConfirmOpen(open);
+          if (!open) {
+            deleteMutation.reset();
+            setConfirmEnv(null);
+          }
         }}
         title="Delete the sandbox?"
         description="This permanently removes the running sandbox container and its virtual network."
@@ -194,8 +597,56 @@ export const EnvironmentPage: React.FC = () => {
         pendingLabel="Deleting sandbox..."
         isPending={deleteMutation.isPending}
         error={deleteMutation.error}
-        onConfirm={() => deleteMutation.mutate()}
+        onConfirm={() => deleteMutation.mutate('sandbox')}
         testId="delete-sandbox-dialog"
+      />
+
+      <ConfirmDialog
+        open={confirmEnv === 'dind'}
+        onOpenChange={(open) => {
+          if (!open) {
+            deleteMutation.reset();
+            setConfirmEnv(null);
+          }
+        }}
+        title="Delete Docker-in-Docker?"
+        description="This permanently removes the Docker-in-Docker container, its internal network, and its image cache volume."
+        removed={[
+          <>Container <code className="font-mono text-foreground">net-dojo-dind</code></>,
+          <>Network <code className="font-mono text-foreground">net-dojo-dind-net</code></>,
+          <>Volume <code className="font-mono text-foreground">net-dojo-dind-cache</code></>,
+        ]}
+        kept={['Lab progress, hints, and attempt history']}
+        confirmLabel="Delete dind"
+        pendingLabel="Deleting dind..."
+        isPending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => deleteMutation.mutate('dind')}
+        testId="delete-dind-dialog"
+      />
+
+      <ConfirmDialog
+        open={confirmEnv === 'k8s'}
+        onOpenChange={(open) => {
+          if (!open) {
+            deleteMutation.reset();
+            setConfirmEnv(null);
+          }
+        }}
+        title="Delete the Kubernetes cluster?"
+        description="This permanently removes the kind cluster, the workstation container, and the cluster network."
+        removed={[
+          <>Cluster <code className="font-mono text-foreground">net-dojo-k8s</code></>,
+          <>Container <code className="font-mono text-foreground">net-dojo-workstation</code></>,
+          <>Network <code className="font-mono text-foreground">net-dojo-kind</code></>,
+        ]}
+        kept={['Lab progress, hints, and attempt history']}
+        confirmLabel="Delete cluster"
+        pendingLabel="Deleting cluster..."
+        isPending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onConfirm={() => deleteMutation.mutate('k8s')}
+        testId="delete-cluster-dialog"
       />
     </div>
   );

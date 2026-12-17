@@ -15,7 +15,14 @@ export const ExamGatedControl: React.FC<{ gated: boolean; children: React.ReactE
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <span tabIndex={0} role="group" aria-disabled="true" aria-describedby={reasonId} className="inline-flex rounded-md">
+          <span
+            tabIndex={0}
+            role="group"
+            aria-label={EXAM_GATED_TOOLTIP}
+            aria-disabled="true"
+            aria-describedby={reasonId}
+            className="inline-flex rounded-md"
+          >
             {children}
             <span id={reasonId} className="sr-only">
               {EXAM_GATED_TOOLTIP}

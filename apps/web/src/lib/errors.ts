@@ -160,6 +160,29 @@ export function describeApiError(error: unknown): DescribedError {
           code: error.code,
           status: error.status,
         };
+      case ERROR_CODES.JOB_RUNNING:
+        return {
+          cause: 'An environment creation job is already running.',
+          nextStep: 'Wait for the active job to finish.',
+          code: error.code,
+          status: error.status,
+        };
+      case ERROR_CODES.TOOL_CHECKSUM_MISMATCH:
+        return {
+          cause: 'A pinned tool binary failed its sha256 checksum check.',
+          nextStep: 'Remove the corrupt file in `.data/bin/` and retry.',
+          code: error.code,
+          status: error.status,
+          detail: error.message || undefined,
+        };
+      case ERROR_CODES.IMAGE_PRELOAD_FAILED:
+        return {
+          cause: 'Could not preload a required container image.',
+          nextStep: 'Ensure Docker has internet access for the first pull and retry.',
+          code: error.code,
+          status: error.status,
+          detail: error.message || undefined,
+        };
       case ERROR_CODES.FORBIDDEN_HOST:
       case ERROR_CODES.FORBIDDEN_ORIGIN:
       case ERROR_CODES.FORBIDDEN_CROSS_SITE:

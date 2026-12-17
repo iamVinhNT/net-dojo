@@ -8,11 +8,12 @@ import {
   Lightbulb,
   Loader2,
   Play,
+  Server,
   Timer,
   Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { LabKind } from '@net-dojo/shared';
+import type { EnvName, LabKind } from '@net-dojo/shared';
 import { ConfirmDialog } from '@/components/layout/ConfirmDialog.js';
 import { PageState } from '@/components/layout/PageState.js';
 import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
@@ -262,14 +263,40 @@ export const LabDetailPage: React.FC = () => {
   const hintButtonLabel =
     lab.attempt.hintLevel >= 3 ? 'All hints shown' : `Hint ${nextHintLevel} of 3`;
 
+  const labEnv: EnvName = lab.module === 11 ? 'dind' : lab.module === 12 ? 'k8s' : 'sandbox';
+  const terminalNodes =
+    lab.nodes.length > 0
+      ? lab.nodes
+      : labEnv === 'dind'
+        ? ['dind']
+        : labEnv === 'k8s'
+          ? ['workstation']
+          : [];
+
+  const envReady =
+    labEnv === 'k8s'
+      ? envQuery.data?.k8s.state === 'running'
+      : labEnv === 'dind'
+        ? envQuery.data?.dind.state !== 'error'
+        : true;
+  const startNeedsEnvSetup = !lab.attempt.started && envQuery.data !== undefined && !envReady;
+
   const sandboxRunning = envQuery.data?.sandbox.state === 'running';
-  const needsStartConfirm = lab.attempt.started || sandboxRunning;
+  const dindRunning = envQuery.data?.dind.state === 'running';
+  const needsStartConfirm =
+    lab.attempt.started ||
+    (labEnv === 'sandbox' && sandboxRunning) ||
+    (labEnv === 'dind' && dindRunning);
 
   const liveCheckStatusText = checkMutation.isPending
     ? 'Running checks...'
-    : lab.attempt.lastResult && lab.attempt.lastResult.length > 0
-      ? formatCheckSummary(lab.checks.length, lab.attempt.lastResult)
-      : '';
+    : startNeedsEnvSetup && !examRunning
+      ? labEnv === 'k8s'
+        ? 'Kubernetes cluster is not running. Create it on Environment first.'
+        : 'Docker-in-Docker is in an error state. Check Environment first.'
+      : lab.attempt.lastResult && lab.attempt.lastResult.length > 0
+        ? formatCheckSummary(lab.checks.length, lab.attempt.lastResult)
+        : '';
 
   return (
     <div
@@ -341,31 +368,40 @@ export const LabDetailPage: React.FC = () => {
             data-testid="lab-toolbar"
             className="-mx-4 flex flex-wrap items-center gap-1.5 border-y border-border bg-background px-4 py-2.5"
           >
-            <ExamGatedControl gated={examRunning}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={anyBusy || examRunning}
-                data-testid="lab-start-button"
-                onClick={() => {
-                  startMutation.reset();
-                  if (needsStartConfirm) {
-                    setStartConfirmOpen(true);
-                  } else {
-                    startMutation.mutate();
-                  }
-                }}
-                className="gap-1.5 px-2.5"
-              >
-                {startMutation.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                ) : (
-                  <Play className="size-3.5" aria-hidden="true" />
-                )}
-                <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
+            {startNeedsEnvSetup && !examRunning ? (
+              <Button asChild variant="outline" size="sm" data-testid="lab-start-env-link" className="gap-1.5 px-2.5">
+                <NavLink to="/environment">
+                  <Server className="size-3.5" aria-hidden="true" />
+                  <span>Go to Environment</span>
+                </NavLink>
               </Button>
-            </ExamGatedControl>
+            ) : (
+              <ExamGatedControl gated={examRunning}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={anyBusy || examRunning}
+                  data-testid="lab-start-button"
+                  onClick={() => {
+                    startMutation.reset();
+                    if (needsStartConfirm) {
+                      setStartConfirmOpen(true);
+                    } else {
+                      startMutation.mutate();
+                    }
+                  }}
+                  className="gap-1.5 px-2.5"
+                >
+                  {startMutation.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : (
+                    <Play className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
+                </Button>
+              </ExamGatedControl>
+            )}
 
             <Button
               type="button"
@@ -543,7 +579,8 @@ export const LabDetailPage: React.FC = () => {
             className={activeTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
           >
             <NodeTerminalPanel
-              nodes={lab.nodes}
+              nodes={terminalNodes}
+              env={labEnv}
               started={lab.attempt.started && !examRunning}
               examRunning={examRunning}
               resetEpoch={resetEpoch}
@@ -558,6 +595,7 @@ export const LabDetailPage: React.FC = () => {
             <TopologyPanel
               labId={lab.id}
               started={lab.attempt.started && !examRunning}
+              hasTopology={labEnv === 'sandbox'}
               examRunning={examRunning}
               active={activeTab === 'topology'}
               className="flex-1"
