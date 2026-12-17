@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import type { EnvName, EnvState, JobEvent } from '@net-dojo/shared';
 import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
 import { PageHeader } from '@/components/layout/PageHeader.js';
-import { PageState } from '@/components/layout/PageState.js';
+import { PageState, renderInlineCode } from '@/components/layout/PageState.js';
 import { ConfirmDialog } from '@/components/layout/ConfirmDialog.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
@@ -50,13 +50,32 @@ const EnvStatusBadge: React.FC<{ state: EnvState['state']; testId?: string }> = 
   );
 };
 
+const CreateClusterErrorAlert: React.FC<{ error: unknown }> = ({ error }) => {
+  const info = describeApiError(error);
+  return (
+    <div
+      role="alert"
+      data-testid="create-cluster-error"
+      className={cn('flex items-start gap-2 rounded-md border border-danger/30 p-3 text-left text-xs', tone('dangerCardPanel'))}
+    >
+      <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
+      <div className="space-y-0.5">
+        <p className="font-medium">{renderInlineCode(info.cause)}</p>
+        <p className="text-muted-foreground">{renderInlineCode(info.nextStep)}</p>
+      </div>
+    </div>
+  );
+};
+
 interface ActiveJobState {
   jobId: string;
   startedAt: number;
+  streamEpoch: number;
   status: string;
   events: JobEvent[];
   isComplete: boolean;
   isError: boolean;
+  isDisconnected: boolean;
   errorMessage?: string;
 }
 
@@ -86,10 +105,12 @@ export const EnvironmentPage: React.FC = () => {
     setActiveJob({
       jobId,
       startedAt: Date.now(),
+      streamEpoch: 0,
       status: 'Starting cluster creation...',
       events: [],
       isComplete: false,
       isError: false,
+      isDisconnected: false,
     });
   }, []);
 
@@ -130,14 +151,18 @@ export const EnvironmentPage: React.FC = () => {
     }
   }, [k8s?.state, k8s?.jobId, activeJob?.jobId, startJobTracking]);
 
-  // Stream SSE job events while activeJob is running
-  const activeJobId = activeJob && !activeJob.isComplete && !activeJob.isError ? activeJob.jobId : null;
+  // Stream SSE job events while activeJob is running and connected
+  const activeJobId =
+    activeJob && !activeJob.isComplete && !activeJob.isError && !activeJob.isDisconnected
+      ? activeJob.jobId
+      : null;
+  const activeStreamEpoch = activeJob?.streamEpoch ?? 0;
+
   useEffect(() => {
     if (!activeJobId) return;
 
     const handle = openJobStream({
       jobId: activeJobId,
-      queryClient,
       onEvent: (ev) => {
         setActiveJob((prev) => {
           if (!prev || prev.jobId !== activeJobId) return prev;
@@ -151,15 +176,23 @@ export const EnvironmentPage: React.FC = () => {
       onDone: () => {
         setActiveJob((prev) =>
           prev && prev.jobId === activeJobId
-            ? { ...prev, isComplete: true, status: 'Cluster ready.' }
+            ? { ...prev, isComplete: true, isDisconnected: false, status: 'Cluster ready.' }
             : prev
         );
         void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
       },
       onError: (err) => {
+        if (err.code === 'STREAM_ERROR') {
+          setActiveJob((prev) =>
+            prev && prev.jobId === activeJobId
+              ? { ...prev, isDisconnected: true, status: 'Stream disconnected' }
+              : prev
+          );
+          return;
+        }
         setActiveJob((prev) =>
           prev && prev.jobId === activeJobId
-            ? { ...prev, isError: true, errorMessage: err.message, status: 'Failed' }
+            ? { ...prev, isError: true, isDisconnected: false, errorMessage: err.message, status: 'Failed' }
             : prev
         );
         void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
@@ -167,14 +200,38 @@ export const EnvironmentPage: React.FC = () => {
     });
 
     return () => handle.close();
-  }, [activeJobId, queryClient]);
+  }, [activeJobId, activeStreamEpoch, queryClient]);
 
   const sandbox = envQuery.data?.sandbox;
   const dind = envQuery.data?.dind;
 
+  const isAttachedJobRunningError =
+    createK8sMutation.error instanceof ApiRequestError &&
+    createK8sMutation.error.code === 'JOB_RUNNING' &&
+    Boolean(createK8sMutation.error.jobId);
+  const showCreateError = createK8sMutation.isError && !isAttachedJobRunningError;
+
   const openDeleteDialog = (env: EnvName) => {
     deleteMutation.reset();
     setConfirmEnv(env);
+  };
+
+  const handleCreateCluster = () => {
+    createK8sMutation.reset();
+    createK8sMutation.mutate();
+  };
+
+  const handleReconnectJob = () => {
+    setActiveJob((prev) =>
+      prev
+        ? {
+            ...prev,
+            isDisconnected: false,
+            streamEpoch: prev.streamEpoch + 1,
+            status: 'Reconnecting to job stream...',
+          }
+        : prev
+    );
   };
 
   return (
@@ -207,6 +264,7 @@ export const EnvironmentPage: React.FC = () => {
         {!envQuery.isLoading && envQuery.isError && (
           <PageState
             variant="error"
+            headingLevel="h3"
             title="Could not load sandbox status"
             error={envQuery.error}
             onRetry={() => void envQuery.refetch()}
@@ -216,6 +274,7 @@ export const EnvironmentPage: React.FC = () => {
         {!envQuery.isLoading && !envQuery.isError && sandbox?.state === 'absent' && (
           <PageState
             variant="empty"
+            headingLevel="h3"
             icon={<Server className="size-5" aria-hidden="true" />}
             title="Sandbox not created"
             message="The sandbox is not created yet. Start a lab to create the network sandbox."
@@ -232,7 +291,7 @@ export const EnvironmentPage: React.FC = () => {
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <div className="flex items-center gap-2.5">
                 <Server className="size-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="text-base font-semibold">Network Sandbox</CardTitle>
+                <CardTitle className="text-base font-semibold">Network sandbox</CardTitle>
               </div>
               <EnvStatusBadge state={sandbox.state} testId="sandbox-status-badge" />
             </CardHeader>
@@ -310,13 +369,14 @@ export const EnvironmentPage: React.FC = () => {
 
         {!envQuery.isLoading && envQuery.isError && (
           <p className="text-xs text-muted-foreground" data-testid="dind-status-unavailable">
-            Status unavailable while environment status cannot be loaded.
+            Status unavailable while environment status cannot be loaded. Use Retry in Network sandbox above to reload.
           </p>
         )}
 
         {!envQuery.isLoading && !envQuery.isError && dind?.state === 'absent' && (
           <PageState
             variant="empty"
+            headingLevel="h3"
             icon={<Box className="size-5" aria-hidden="true" />}
             title="Docker-in-Docker not created"
             message="The dind environment is not created yet. Start a Module 11 lab to create it (~0.4 GB RAM)."
@@ -419,40 +479,33 @@ export const EnvironmentPage: React.FC = () => {
 
         {!envQuery.isLoading && envQuery.isError && (
           <p className="text-xs text-muted-foreground" data-testid="k8s-status-unavailable">
-            Status unavailable while environment status cannot be loaded.
+            Status unavailable while environment status cannot be loaded. Use Retry in Network sandbox above to reload.
           </p>
         )}
 
         {!envQuery.isLoading && !envQuery.isError && k8s?.state === 'absent' && !activeJob && (
           <PageState
             variant="empty"
+            headingLevel="h3"
             icon={<Layers className="size-5" aria-hidden="true" />}
             title="Kubernetes cluster not created"
             message="Create the kind cluster (1 control-plane, 2 workers) and workstation before starting Module 12 labs (~1.5 GB RAM)."
             action={
-              <div className="flex flex-col items-center gap-2">
+              <div className="flex flex-col items-center gap-3">
                 <ExamGatedControl gated={examRunning}>
                   <Button
                     type="button"
                     size="sm"
                     disabled={examRunning || createK8sMutation.isPending}
                     data-testid="create-cluster-button"
-                    onClick={() => {
-                      createK8sMutation.reset();
-                      createK8sMutation.mutate();
-                    }}
+                    onClick={handleCreateCluster}
                     className="gap-1.5"
                   >
                     <Play className="size-3.5" aria-hidden="true" />
                     {createK8sMutation.isPending ? 'Starting...' : 'Create cluster'}
                   </Button>
                 </ExamGatedControl>
-                {createK8sMutation.isError && (
-                  <p role="alert" className={cn('text-xs', tone('dangerPageText'))} data-testid="create-cluster-error">
-                    {describeApiError(createK8sMutation.error).cause}{' '}
-                    {describeApiError(createK8sMutation.error).nextStep}
-                  </p>
-                )}
+                {showCreateError && <CreateClusterErrorAlert error={createK8sMutation.error} />}
               </div>
             }
           />
@@ -463,7 +516,7 @@ export const EnvironmentPage: React.FC = () => {
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <div className="flex items-center gap-2.5">
                 <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="text-base font-semibold">Kubernetes Cluster</CardTitle>
+                <CardTitle className="text-base font-semibold">Kubernetes cluster</CardTitle>
               </div>
               <EnvStatusBadge
                 state={activeJob && !activeJob.isComplete && !activeJob.isError ? 'creating' : k8s.state}
@@ -487,6 +540,8 @@ export const EnvironmentPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {showCreateError && <CreateClusterErrorAlert error={createK8sMutation.error} />}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-0.5">
@@ -526,12 +581,11 @@ export const EnvironmentPage: React.FC = () => {
                   currentStatus={activeJob.status}
                   isComplete={activeJob.isComplete}
                   isError={activeJob.isError}
+                  isDisconnected={activeJob.isDisconnected}
                   errorMessage={activeJob.errorMessage}
                   onDismiss={() => setActiveJob(null)}
-                  onRetry={() => {
-                    createK8sMutation.reset();
-                    createK8sMutation.mutate();
-                  }}
+                  onRetry={handleCreateCluster}
+                  onReconnect={handleReconnectJob}
                 />
               )}
             </CardContent>
@@ -544,14 +598,11 @@ export const EnvironmentPage: React.FC = () => {
                     size="sm"
                     disabled={examRunning || createK8sMutation.isPending}
                     data-testid="create-cluster-button"
-                    onClick={() => {
-                      createK8sMutation.reset();
-                      createK8sMutation.mutate();
-                    }}
+                    onClick={handleCreateCluster}
                     className="gap-1.5"
                   >
                     <Play className="size-3.5" aria-hidden="true" />
-                    Create cluster
+                    {createK8sMutation.isPending ? 'Starting...' : 'Create cluster'}
                   </Button>
                 </ExamGatedControl>
               )}

@@ -17,6 +17,7 @@ export interface PageStateEmptyProps {
   variant: 'empty';
   icon?: React.ReactNode;
   title?: string;
+  headingLevel?: 'h2' | 'h3';
   message: string;
   action?: React.ReactNode;
   className?: string;
@@ -25,6 +26,7 @@ export interface PageStateEmptyProps {
 export interface PageStateErrorProps {
   variant: 'error';
   title: string;
+  headingLevel?: 'h2' | 'h3';
   error: unknown;
   onRetry?: () => void;
   retryLabel?: string;
@@ -33,7 +35,7 @@ export interface PageStateErrorProps {
 
 export type PageStateProps = PageStateLoadingProps | PageStateEmptyProps | PageStateErrorProps;
 
-function renderInlineCode(text: string): React.ReactNode {
+export function renderInlineCode(text: string): React.ReactNode {
   return text.split(/`([^`]+)`/).map((part, idx) =>
     idx % 2 === 1 ? (
       <code key={idx} className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
@@ -69,6 +71,7 @@ export const PageState: React.FC<PageStateProps> = (props) => {
   }
 
   if (props.variant === 'empty') {
+    const Heading = props.headingLevel ?? 'h2';
     return (
       <div
         data-testid="page-state-empty"
@@ -83,7 +86,7 @@ export const PageState: React.FC<PageStateProps> = (props) => {
           </div>
         )}
         <div className="max-w-md space-y-1">
-          {props.title && <h2 className="text-base font-semibold text-foreground">{props.title}</h2>}
+          {props.title && <Heading className="text-base font-semibold text-foreground">{props.title}</Heading>}
           <p className="text-sm text-muted-foreground">{renderInlineCode(props.message)}</p>
         </div>
         {props.action && <div className="pt-1">{props.action}</div>}
@@ -92,6 +95,7 @@ export const PageState: React.FC<PageStateProps> = (props) => {
   }
 
   const info = describeApiError(props.error);
+  const Heading = props.headingLevel ?? 'h2';
 
   return (
     <div
@@ -102,7 +106,7 @@ export const PageState: React.FC<PageStateProps> = (props) => {
       <div className="flex items-start gap-3">
         <AlertCircle className={cn('mt-0.5 size-5 shrink-0', tone('statusDangerIcon'))} aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-2">
-          <h2 className={cn('text-base font-semibold', tone('dangerText'))}>{props.title}</h2>
+          <Heading className={cn('text-base font-semibold', tone('dangerText'))}>{props.title}</Heading>
           <p className="text-sm text-foreground">{renderInlineCode(info.cause)}</p>
           <p className="text-sm text-muted-foreground">{renderInlineCode(info.nextStep)}</p>
 

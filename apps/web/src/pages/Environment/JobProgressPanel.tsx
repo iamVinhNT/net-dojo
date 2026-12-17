@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, Check, CheckCircle2, Loader2, RotateCw, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Check, CheckCircle2, Loader2, RotateCw, X, XCircle } from 'lucide-react';
 import type { JobEvent } from '@net-dojo/shared';
 import { Button } from '@/components/ui/button.js';
 import { IconButton } from '@/components/ui/icon-button.js';
@@ -14,9 +14,11 @@ export interface JobProgressPanelProps {
   currentStatus: string;
   isComplete: boolean;
   isError: boolean;
+  isDisconnected?: boolean;
   errorMessage?: string;
   onDismiss?: () => void;
   onRetry?: () => void;
+  onReconnect?: () => void;
 }
 
 function formatElapsed(sec: number): string {
@@ -33,9 +35,11 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
   currentStatus,
   isComplete,
   isError,
+  isDisconnected = false,
   errorMessage,
   onDismiss,
   onRetry,
+  onReconnect,
 }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState(
     Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
@@ -44,12 +48,12 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
 
   useEffect(() => {
-    if (isComplete || isError) return;
+    if (isComplete || isError || isDisconnected) return;
     const timer = setInterval(() => {
       setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
     }, 1000);
     return () => clearInterval(timer);
-  }, [startedAt, isComplete, isError]);
+  }, [startedAt, isComplete, isError, isDisconnected]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -80,8 +84,11 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {!isComplete && !isError && (
+          {!isComplete && !isError && !isDisconnected && (
             <Loader2 className="size-4 shrink-0 animate-spin text-link motion-reduce:animate-none" aria-hidden="true" />
+          )}
+          {isDisconnected && !isError && !isComplete && (
+            <AlertTriangle className={cn('size-4 shrink-0', tone('warningPanelIcon'))} aria-hidden="true" />
           )}
           {isComplete && !isError && (
             <CheckCircle2 className={cn('size-4 shrink-0', tone('statusSuccessIcon'))} aria-hidden="true" />
@@ -105,7 +112,7 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
           <div className="rounded bg-muted px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground">
             {formatElapsed(elapsedSeconds)}
           </div>
-          {(isComplete || isError) && onDismiss && (
+          {(isComplete || isError || isDisconnected) && onDismiss && (
             <Button
               type="button"
               variant="ghost"
@@ -177,16 +184,42 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
         </div>
       )}
 
+      {isDisconnected && !isError && !isComplete && (
+        <div
+          data-testid="job-disconnected-banner"
+          role="status"
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-2 border-t border-warning/40 px-4 py-2.5 text-xs',
+            tone('warningPanel')
+          )}
+        >
+          <span>Connection to the job stream was lost. Click Reconnect to resume.</span>
+          {onReconnect && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onReconnect}
+              className="shrink-0 gap-1.5"
+              data-testid="reconnect-job-button"
+            >
+              <RotateCw className="size-3.5" aria-hidden="true" />
+              Reconnect
+            </Button>
+          )}
+        </div>
+      )}
+
       {isError && (
         <div
           data-testid="job-failed-banner"
           role="alert"
           className={cn(
-            'flex items-center justify-between gap-2 border-t border-danger/30 px-4 py-2.5 text-xs',
+            'flex flex-wrap items-center justify-between gap-2 border-t border-danger/30 px-4 py-2.5 text-xs',
             tone('dangerCardPanel')
           )}
         >
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <span className="font-semibold">Operation failed: </span>
             <span className="break-words">{errorMessage || 'An error occurred during execution.'}</span>{' '}
             <span className="text-muted-foreground">
@@ -194,17 +227,17 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
             </span>
           </div>
           {onRetry && (
-            <IconButton
+            <Button
               type="button"
               variant="outline"
-              size="icon-xs"
-              label="Retry"
+              size="sm"
               onClick={onRetry}
-              className="shrink-0"
+              className="shrink-0 gap-1.5"
               data-testid="retry-job-button"
             >
-              <RotateCw aria-hidden="true" />
-            </IconButton>
+              <RotateCw className="size-3.5" aria-hidden="true" />
+              Retry
+            </Button>
           )}
         </div>
       )}

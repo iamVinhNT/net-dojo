@@ -272,13 +272,19 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   }
 
   if (!started) {
+    const startMessage =
+      env === 'dind'
+        ? 'Start the lab first to start the Docker-in-Docker container and open a shell.'
+        : env === 'k8s'
+          ? 'Start the lab first to prepare its namespaces and connect to the workstation shell.'
+          : 'Start the lab first to create its network namespaces and connect to node shells.';
     return (
       <div className={cn('p-4', className)} data-testid="terminal-not-started">
         <PageState
           variant="empty"
           icon={<TerminalIcon className="size-5" aria-hidden="true" />}
           title="Start the lab to open a shell"
-          message="Start the lab first to create its network namespaces and connect to node shells."
+          message={startMessage}
         />
       </div>
     );
@@ -373,7 +379,12 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
               className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm"
             >
               <p className="text-foreground">
-                The sandbox was reset or deleted, so the shell on <code className="font-mono">{activeNode}</code> closed.
+                {env === 'dind'
+                  ? 'The Docker-in-Docker environment was reset or deleted'
+                  : env === 'k8s'
+                    ? 'The lab environment was reset or deleted'
+                    : 'The sandbox was reset or deleted'}
+                , so the shell on <code className="font-mono">{activeNode}</code> closed.
               </p>
               <Button
                 type="button"

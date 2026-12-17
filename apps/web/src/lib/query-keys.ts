@@ -10,13 +10,8 @@ export const queryKeys = {
     all: ['env'] as const,
     status: () => [...queryKeys.env.all, 'status'] as const,
   },
-  jobs: {
-    all: ['jobs'] as const,
-    events: (jobId: string) => [...queryKeys.jobs.all, 'events', jobId] as const,
-  },
   k8s: {
     all: ['k8s'] as const,
-    nodes: () => [...queryKeys.k8s.all, 'nodes'] as const,
     nodeView: (node: string, view: string) => [...queryKeys.k8s.all, 'view', node, view] as const,
   },
   labs: {

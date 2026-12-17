@@ -3,14 +3,31 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 
 export const EXAM_GATED_TOOLTIP = 'Disabled while an exam is running.';
 
+function extractText(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join(' ');
+  if (React.isValidElement(node)) {
+    const props = node.props as { 'aria-label'?: string; children?: React.ReactNode };
+    if (props['aria-label']) return props['aria-label'];
+    if (props.children !== undefined) return extractText(props.children);
+  }
+  return '';
+}
+
 /**
  * Wraps a disabled lab/environment action while an exam is running so keyboard focus and hover
- * both reveal why the control is disabled. The focusable wrapper is a disabled group described by
- * the reason, so a screen reader announces both (AC12 of the stage B hardening spec).
+ * both reveal why the control is disabled. The focusable wrapper names the locked control and
+ * keeps the reason in `aria-describedby`, so a screen reader announces both without repeating.
  */
-export const ExamGatedControl: React.FC<{ gated: boolean; children: React.ReactElement }> = ({ gated, children }) => {
+export const ExamGatedControl: React.FC<{
+  gated: boolean;
+  label?: string;
+  children: React.ReactElement;
+}> = ({ gated, label, children }) => {
   const reasonId = useId();
   if (!gated) return children;
+  const controlLabel = (label ?? extractText(children)).replace(/\s+/g, ' ').trim();
+  const groupName = controlLabel ? `${controlLabel} (locked)` : 'Locked control';
   return (
     <TooltipProvider>
       <Tooltip>
@@ -18,7 +35,7 @@ export const ExamGatedControl: React.FC<{ gated: boolean; children: React.ReactE
           <span
             tabIndex={0}
             role="group"
-            aria-label={EXAM_GATED_TOOLTIP}
+            aria-label={groupName}
             aria-disabled="true"
             aria-describedby={reasonId}
             className="inline-flex rounded-md"
