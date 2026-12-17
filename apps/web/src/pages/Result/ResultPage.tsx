@@ -181,7 +181,9 @@ export const ResultPage: React.FC = () => {
                       )}
                       <span className="font-mono text-xs text-muted-foreground">{inc.slot}</span>
                       <span className="font-mono text-xs text-muted-foreground">M{inc.module}</span>
-                      <span className="truncate font-medium text-foreground">{inc.title}</span>
+                      <span title={inc.title} className="truncate font-medium text-foreground">
+                        {inc.title}
+                      </span>
                     </div>
                     <div className="flex items-center gap-3 text-xs">
                       <span className="font-mono text-muted-foreground">Weight {inc.weight}</span>

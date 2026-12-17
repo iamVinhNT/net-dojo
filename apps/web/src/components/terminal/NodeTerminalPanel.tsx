@@ -1,20 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, RotateCw, Terminal as TerminalIcon } from 'lucide-react';
-import { MAX_TERMINAL_SESSIONS, type TerminalSessionSummary } from '@net-dojo/shared';
+import { MAX_TERMINAL_SESSIONS, type EnvName, type TerminalSessionSummary } from '@net-dojo/shared';
 import { PageState } from '@/components/layout/PageState.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { IconButton } from '@/components/ui/icon-button.js';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group.js';
 import { tone } from '@/components/lab/tokens.js';
-import { createTerminalSession, deleteTerminalSession, getTerminalSessions } from '@/lib/api.js';
+import { createTerminalSession, deleteTerminalSession, getKindNodes, getTerminalSessions } from '@/lib/api.js';
 import { cn } from '@/lib/utils.js';
+import { KindNodeViewPanel } from './KindNodeViewPanel.js';
 import { TerminalView } from './TerminalView.js';
 import type { TerminalClosedInfo, TerminalConnectionState } from './types.js';
 import { ExamRunningState } from '@/components/lab/ExamRunningState.js';
 
 export interface NodeTerminalPanelProps {
   nodes: readonly string[];
+  env?: EnvName;
   started: boolean;
   /** An exam owns the sandbox: say so instead of "Start the lab first". */
   examRunning?: boolean;
@@ -52,6 +54,7 @@ function describeDisconnect(code: number): string {
 
 export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   nodes,
+  env = 'sandbox',
   started,
   examRunning = false,
   resetEpoch = 0,
@@ -99,7 +102,7 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
         });
         const existing = await Promise.race([getTerminalSessions(), timeout]);
         const ownedIds = new Set(Object.values(sessionsRef.current).map((e) => e.session.id));
-        const leftovers = existing.filter((s) => s.env === 'sandbox' && !ownedIds.has(s.id));
+        const leftovers = existing.filter((s) => s.env === env && !ownedIds.has(s.id));
         await Promise.all(leftovers.map((s) => deleteTerminalSession(s.id).catch(() => undefined)));
       } catch {
         // Best-effort cleanup; session creation will surface any real API error.
@@ -112,14 +115,38 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, []);
+  }, [env]);
 
-  // Keep activeNode valid if lab nodes change
+  const [kindNodes, setKindNodes] = useState<string[]>([]);
+
   useEffect(() => {
-    if (nodes.length > 0 && !nodes.includes(activeNode)) {
+    if (env !== 'k8s' || !started || examRunning) {
+      setKindNodes([]);
+      return;
+    }
+    let cancelled = false;
+    void getKindNodes()
+      .then((res) => {
+        if (!cancelled) setKindNodes(res.nodes);
+      })
+      .catch(() => {
+        if (!cancelled) setKindNodes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [env, started, examRunning]);
+
+  const isViewTarget = activeNode.startsWith('view:');
+  const selectedKindNode = isViewTarget ? activeNode.slice('view:'.length) : null;
+
+  // Keep activeNode valid if lab nodes or kind nodes change
+  useEffect(() => {
+    const validViewTargets = kindNodes.map((n) => `view:${n}`);
+    if (nodes.length > 0 && !nodes.includes(activeNode) && !validViewTargets.includes(activeNode)) {
       setActiveNode(nodes[0]!);
     }
-  }, [nodes, activeNode]);
+  }, [nodes, kindNodes, activeNode]);
 
   // Clear local session map on lab Start/Reset or when lab is not started
   useEffect(() => {
@@ -163,7 +190,7 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
         setEvictedNotice(`Closed oldest idle session (${evictNode}) to stay within ${MAX_TERMINAL_SESSIONS} sessions.`);
       }
 
-      const created = await createTerminalSession(node);
+      const created = await createTerminalSession(node, env);
       if (!mountedRef.current) {
         void deleteTerminalSession(created.id).catch(() => undefined);
         return;
@@ -182,11 +209,11 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
         setOpeningNode((cur) => (cur === node ? null : cur));
       }
     }
-  }, []);
+  }, [env]);
 
   // Automatically open session for activeNode when started, after leftover cleanup, and on resetEpoch
   useEffect(() => {
-    if (!started || !cleanedLeftovers || !activeNode) return;
+    if (!started || !cleanedLeftovers || !activeNode || activeNode.startsWith('view:')) return;
     if (!sessionsRef.current[activeNode] && openingNode !== activeNode && !openError && !resetNotice && endedNotice === null) {
       void openSessionForNode(activeNode);
     }
@@ -245,13 +272,19 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   }
 
   if (!started) {
+    const startMessage =
+      env === 'dind'
+        ? 'Start the lab first to start the Docker-in-Docker container and open a shell.'
+        : env === 'k8s'
+          ? 'Start the lab first to prepare its namespaces and connect to the workstation shell.'
+          : 'Start the lab first to create its network namespaces and connect to node shells.';
     return (
       <div className={cn('p-4', className)} data-testid="terminal-not-started">
         <PageState
           variant="empty"
           icon={<TerminalIcon className="size-5" aria-hidden="true" />}
           title="Start the lab to open a shell"
-          message="Start the lab first to create its network namespaces and connect to node shells."
+          message={startMessage}
         />
       </div>
     );
@@ -278,7 +311,9 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
             if (value) {
               setOpenError(null);
               setActiveNode(value);
-              void openSessionForNode(value);
+              if (!value.startsWith('view:')) {
+                void openSessionForNode(value);
+              }
             }
           }}
           aria-label="Lab nodes"
@@ -297,6 +332,18 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
               {node}
             </ToggleGroupItem>
           ))}
+          {kindNodes.map((kNode) => (
+            <ToggleGroupItem
+              key={`view:${kNode}`}
+              value={`view:${kNode}`}
+              variant="outline"
+              size="sm"
+              data-testid={`terminal-node-view-${kNode}`}
+              className="font-mono text-xs min-h-11 lg:min-h-8"
+            >
+              {kNode} (view)
+            </ToggleGroupItem>
+          ))}
         </ToggleGroup>
         {evictedNotice && (
           <p data-testid="terminal-evicted-notice" className="text-xs text-muted-foreground">
@@ -305,104 +352,115 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
         )}
       </div>
 
-      {openingNode === activeNode && (
-        <div role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground" data-testid="terminal-loading">
-          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          <span>Opening shell on <code className="font-mono">{activeNode}</code>...</span>
-        </div>
-      )}
-
-      {openingNode !== activeNode && Boolean(openError) && (
-        <PageState
-          variant="error"
-          title={`Could not open shell on ${activeNode}`}
-          error={openError}
-          onRetry={() => void openSessionForNode(activeNode, true)}
-        />
-      )}
-
-      {openingNode !== activeNode && !openError && resetNotice && !activeSession && (
-        <div
-          role="status"
-          data-testid="terminal-reset-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm"
-        >
-          <p className="text-foreground">
-            The sandbox was reset or deleted, so the shell on <code className="font-mono">{activeNode}</code> closed.
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            data-testid="terminal-reopen-button"
-            onClick={() => void openSessionForNode(activeNode, true)}
-          >
-            Reopen shell
-          </Button>
-        </div>
-      )}
-
-      {openingNode !== activeNode && !openError && endedNotice !== null && !activeSession && (
-        <div
-          role="status"
-          data-testid="terminal-disconnected-status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
-        >
-          <span>{describeDisconnect(endedNotice)}</span>
-          <Button
-            type="button"
-            size="sm"
-            data-testid="terminal-reconnect-button"
-            onClick={() => void openSessionForNode(activeNode, true)}
-          >
-            Reconnect
-          </Button>
-        </div>
-      )}
-
-      {openingNode !== activeNode && !openError && activeSession && (
+      {selectedKindNode ? (
+        <KindNodeViewPanel node={selectedKindNode} />
+      ) : (
         <>
-          {connectionState.kind === 'closed' && (
+          {openingNode === activeNode && (
+            <div role="status" className="flex items-center gap-2 py-8 text-sm text-muted-foreground" data-testid="terminal-loading">
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <span>Opening shell on <code className="font-mono">{activeNode}</code>...</span>
+            </div>
+          )}
+
+          {openingNode !== activeNode && Boolean(openError) && (
+            <PageState
+              variant="error"
+              title={`Could not open shell on ${activeNode}`}
+              error={openError}
+              onRetry={() => void openSessionForNode(activeNode, true)}
+            />
+          )}
+
+          {openingNode !== activeNode && !openError && resetNotice && !activeSession && (
+            <div
+              role="status"
+              data-testid="terminal-reset-banner"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm"
+            >
+              <p className="text-foreground">
+                {env === 'dind'
+                  ? 'The Docker-in-Docker environment was reset or deleted'
+                  : env === 'k8s'
+                    ? 'The lab environment was reset or deleted'
+                    : 'The sandbox was reset or deleted'}
+                , so the shell on <code className="font-mono">{activeNode}</code> closed.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                data-testid="terminal-reopen-button"
+                onClick={() => void openSessionForNode(activeNode, true)}
+              >
+                Reopen shell
+              </Button>
+            </div>
+          )}
+
+          {openingNode !== activeNode && !openError && endedNotice !== null && !activeSession && (
             <div
               role="status"
               data-testid="terminal-disconnected-status"
-              className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
             >
-              {describeDisconnect(connectionState.code)}
+              <span>{describeDisconnect(endedNotice)}</span>
+              <Button
+                type="button"
+                size="sm"
+                data-testid="terminal-reconnect-button"
+                onClick={() => void openSessionForNode(activeNode, true)}
+              >
+                Reconnect
+              </Button>
             </div>
           )}
-          <TerminalView
-            key={`${activeSession.id}-${connectionKey}`}
-            sessionId={activeSession.id}
-            token={activeSession.token}
-            connectionKey={connectionKey}
-            onStateChange={setConnectionState}
-            onClosed={handleClosed}
-            onLeave={onLeave}
-            heightClassName={heightClassName}
-            toolbarLeading={
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-semibold text-foreground">{activeNode}</span>
-                <Badge
-                  variant="secondary"
-                  data-testid="terminal-connection-badge"
-                  className={cn('rounded-full px-2 py-0.5 text-xs font-medium', connBadge.className)}
+
+          {openingNode !== activeNode && !openError && activeSession && (
+            <>
+              {connectionState.kind === 'closed' && (
+                <div
+                  role="status"
+                  data-testid="terminal-disconnected-status"
+                  className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
                 >
-                  {connBadge.label}
-                </Badge>
-              </div>
-            }
-            toolbarActions={
-              <IconButton
-                type="button"
-                variant="outline"
-                label="Reconnect"
-                data-testid="terminal-reconnect-button"
-                onClick={handleReconnect}
-              >
-                <RotateCw aria-hidden="true" />
-              </IconButton>
-            }
-          />
+                  {describeDisconnect(connectionState.code)}
+                </div>
+              )}
+              <TerminalView
+                key={`${activeSession.id}-${connectionKey}`}
+                sessionId={activeSession.id}
+                token={activeSession.token}
+                connectionKey={connectionKey}
+                onStateChange={setConnectionState}
+                onClosed={handleClosed}
+                onLeave={onLeave}
+                heightClassName={heightClassName}
+                toolbarLeading={
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-foreground">{activeNode}</span>
+                    <Badge
+                      variant="secondary"
+                      data-testid="terminal-connection-badge"
+                      className={cn('rounded-full px-2 py-0.5 text-xs font-medium', connBadge.className)}
+                    >
+                      {connBadge.label}
+                    </Badge>
+                  </div>
+                }
+                toolbarActions={
+                  <IconButton
+                    type="button"
+                    variant="outline"
+                    label="Reconnect"
+                    data-testid="terminal-reconnect-button"
+                    onClick={handleReconnect}
+                  >
+                    <RotateCw aria-hidden="true" />
+                  </IconButton>
+                }
+              />
+            </>
+          )}
         </>
       )}
     </div>

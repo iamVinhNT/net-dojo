@@ -10,6 +10,10 @@ export const queryKeys = {
     all: ['env'] as const,
     status: () => [...queryKeys.env.all, 'status'] as const,
   },
+  k8s: {
+    all: ['k8s'] as const,
+    nodeView: (node: string, view: string) => [...queryKeys.k8s.all, 'view', node, view] as const,
+  },
   labs: {
     all: ['labs'] as const,
     list: () => [...queryKeys.labs.all, 'list'] as const,

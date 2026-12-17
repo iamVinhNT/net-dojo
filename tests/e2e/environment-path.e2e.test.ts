@@ -255,9 +255,8 @@ test('Environment and Path show actionable page-level error states and recover o
   await expect(page.getByText('Docker is not reachable or not running.')).toBeVisible();
 
   failEnv = false;
-  const envRetries = page.getByRole('button', { name: 'Retry' });
-  await envRetries.nth(0).click();
-  await envRetries.nth(1).click();
+  await page.getByTestId('environment-checks-panel').getByRole('button', { name: 'Retry' }).click();
+  await page.getByTestId('sandbox-section').getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByTestId('sandbox-card')).toBeVisible();
 
   // Path error state + Retry recovery
