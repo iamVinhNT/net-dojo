@@ -1,0 +1,28 @@
+id: resource-ns-not-owned
+title: "Fixture: resource namespace not owned"
+module: 12
+competencies:
+  - net.12.k8s
+kind: guided
+level: 1
+minutes: 5
+env: k8s
+namespaces:
+  - lab-app
+objectives:
+  - "Test resource namespace not owned by lab"
+setup:
+  steps: []
+checks:
+  - id: chk-ns
+    description: "pod in unowned namespace"
+    type: resource
+    resource:
+      kind: Pod
+      name: web
+      namespace: lab-other
+    exists: true
+hints:
+  - "h1"
+  - "h2"
+  - "h3"

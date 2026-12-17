@@ -1,0 +1,25 @@
+id: probe-in-dind
+title: "Fixture: probe check in dind"
+module: 11
+competencies:
+  - net.11.docker
+kind: guided
+level: 1
+minutes: 5
+env: dind
+objectives:
+  - "Test probe check rejected in dind"
+setup:
+  steps: []
+checks:
+  - id: chk-probe
+    description: "reachable check"
+    type: reachable
+    from: dind
+    to: "10.0.0.2"
+    proto: icmp
+    expect: reachable
+hints:
+  - "h1"
+  - "h2"
+  - "h3"

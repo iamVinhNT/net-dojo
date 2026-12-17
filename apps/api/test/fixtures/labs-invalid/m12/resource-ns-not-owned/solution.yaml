@@ -1,0 +1,11 @@
+steps:
+  - node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - get
+      - pods
+      - -n
+      - lab-app
+explanation: "List pods."
