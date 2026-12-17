@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateCheck } from '../src/labs/evaluator/index.js';
-import { defaultLabsDir, loadAllLabs } from '../src/labs/loader/index.js';
+import { defaultLabsDir, loadAllLabs, validateLabs } from '../src/labs/loader/index.js';
 
 // AC15 of docs/specs/2026-12-16-stage-a-hardening.md: every shipped exec-output regex finishes within
 // 100 ms on the 64 KiB the evaluator feeds it. Generic payloads miss quadratic patterns such as
@@ -65,9 +65,12 @@ describe('lab regex budget (AC15)', () => {
     });
   }
 
-  it('every shipped lab exec-output regex stays within budget on 64 KiB of its own tokens', async () => {
+  it('every shipped lab and mock incident exec-output regex stays within budget on 64 KiB of its own tokens', async () => {
     const slow: string[] = [];
-    for (const lab of loadAllLabs(defaultLabsDir())) {
+    // Mock incidents are not in the lab catalog, so add them explicitly.
+    const mockLabs = validateLabs(defaultLabsDir()).mocks.flatMap((m) => m.labs);
+    expect(mockLabs.length).toBeGreaterThan(0);
+    for (const lab of [...loadAllLabs(defaultLabsDir()), ...mockLabs]) {
       for (const check of lab.checks) {
         if (check.type !== 'exec-output' || check.regex === undefined) continue;
         const once = { ...check, retryMs: 0 };

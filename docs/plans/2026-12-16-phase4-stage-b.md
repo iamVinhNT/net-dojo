@@ -166,7 +166,7 @@ Status: ACCEPT (worker `sb-i14`; review r1 BLOCK, r2 PASS: `livrables/reviews/20
 ### Task 17: Bộ đề v1, sự cố i5–i8 và chạy thử cả bài
 Type: implement    Size: M
 Covers: AC12, AC14, AC20, AC24
-Description: 4 sự cố còn lại; test tích hợp dựng cả 8 sự cố cùng lúc, áp lời giải của từng sự cố, Submit đạt 100%; không áp gì thì đạt 0% trừ các check `atStart: pass`.
+Description: 4 sự cố còn lại; test tích hợp dựng cả 8 sự cố cùng lúc, áp lời giải của từng sự cố, Submit đạt 100%; không áp gì thì đạt 0% (check `atStart: pass` không có điểm).
 Acceptance: - [ ] harness pass cho từng sự cố - [ ] cả bài: 100% sau lời giải, Start bài thi trong ngưỡng đo ở Task 7 - [ ] `lab-content-reviewer` PASS
 Verify: - [ ] `npm run test:int -- exam labs`
 Depends on: 16

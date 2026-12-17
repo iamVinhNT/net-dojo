@@ -1,7 +1,7 @@
 steps:
   - node: brnode
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - add
       - br0
@@ -9,7 +9,7 @@ steps:
       - bridge
   - node: brnode
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - eth0
@@ -17,7 +17,7 @@ steps:
       - br0
   - node: brnode
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - eth1
@@ -25,7 +25,7 @@ steps:
       - br0
   - node: brnode
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - eth2
@@ -33,14 +33,14 @@ steps:
       - br0
   - node: brnode
     argv:
-      - ip
+      - /usr/sbin/ip
       - link
       - set
       - br0
       - up
   - node: router
     argv:
-      - sysctl
+      - /usr/sbin/sysctl
       - -w
       - net.ipv4.ip_forward=1
 explanation: "Tạo bridge br0 trên brnode, gắn ba cổng eth0/eth1/eth2 vào br0 và bật br0 lên để các node trong mạng 10.20.1.0/24 thông nhau ở tầng 2; sau đó bật net.ipv4.ip_forward=1 trên router để chuyển tiếp gói tin sang mạng 10.20.2.0/24."

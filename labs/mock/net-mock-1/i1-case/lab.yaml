@@ -149,7 +149,8 @@ checks:
       - inet
       - filter
       - forward
-    regex: "type filter hook forward priority filter; policy drop;[^}]*ct state established,related accept"
+    # Anchored at the start of the chain listing so the regex runs once, in linear time.
+    regex: "^table inet filter \\{\\s*chain forward \\{\\s*type filter hook forward priority filter; policy drop;[^}]*ct state established,related accept"
     timeoutMs: 2000
     retryMs: 1000
 hints:

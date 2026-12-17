@@ -389,4 +389,15 @@ describe('labs loader & validator', () => {
       ),
     ).toBe(true);
   });
+
+  it('rejects relative argv[0] in solution steps', () => {
+    const root = makeTempLabsTree();
+    const dir = copyFixtureLab(root);
+    const orig = fs.readFileSync(path.join(dir, 'solution.yaml'), 'utf8');
+    fs.writeFileSync(path.join(dir, 'solution.yaml'), orig.replace('/usr/sbin/sysctl', 'sysctl'));
+    const res = validateLabs(root);
+    expect(
+      res.problems.some((p) => p.file.endsWith('solution.yaml') && p.field === 'steps.0.argv.0' && /absolute/i.test(p.message)),
+    ).toBe(true);
+  });
 });

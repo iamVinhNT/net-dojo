@@ -92,16 +92,16 @@ checks:
     equals: "200 0"
     timeoutMs: 4000
     retryMs: 2000
-  - id: cert-san-and-ca
-    description: "Chứng chỉ máy chủ trả về qua TLS có SAN DNS:app.example và được ký bởi Lab Root CA"
-    failMessage: "Chứng chỉ trên cổng 443 chưa có SAN DNS:app.example hoặc không phải do Lab Root CA ký"
+  - id: client-trusts-cert
+    description: "i4-client xác thực được chứng chỉ của https://app.example"
+    failMessage: "i4-client chưa xác thực được chứng chỉ khi truy cập https://app.example"
     type: exec-output
     node: i4-client
     argv:
       - /bin/bash
       - -c
       - "cert=$(mktemp); trap 'rm -f \"$cert\"' EXIT; echo | /usr/bin/openssl s_client -connect 10.40.1.20:443 -servername app.example -CAfile /srv/lab/i4-web/pki/ca.crt 2>/dev/null | /usr/bin/openssl x509 -out \"$cert\" && /usr/bin/openssl verify -CAfile /srv/lab/i4-web/pki/ca.crt \"$cert\" >/dev/null && /usr/bin/openssl x509 -in \"$cert\" -noout -issuer -ext subjectAltName"
-    regex: "issuer=.*CN\\s*=\\s*Lab Root CA[^\\n]*\\nX509v3 Subject Alternative Name: *\\n *DNS:app\\.example\\b"
+    regex: "^issuer=[^\\n]*CN\\s*=\\s*Lab Root CA[^\\n]*\\nX509v3 Subject Alternative Name: *\\n *DNS:app\\.example\\b"
     timeoutMs: 4000
     retryMs: 2000
 hints:

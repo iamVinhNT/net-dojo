@@ -266,8 +266,8 @@ export class ExamEngine {
       const mock = this.mockOf(session.mock);
       const runner = this.createRunner(this.containerName);
       // In parallel: a failing check retries up to its retryMs, so 8 incidents in a row could take minutes.
-      const incidents = await Promise.all(
-        mock.labs.map(async (lab, i): Promise<ExamIncidentResult> => {
+      const graded = await Promise.all(
+        mock.labs.map(async (lab, i): Promise<{ incident: ExamIncidentResult; raw: number }> => {
           let checks: CheckResult[];
           try {
             checks = (await this.evaluate(lab.checks, runner)).checks;
@@ -275,22 +275,34 @@ export class ExamEngine {
             this.logger.error({ err, lab: lab.id }, 'Final exam check failed to run');
             checks = lab.checks.map((c) => ({ id: c.id, passed: false, weight: c.weight, description: c.description, message: 'Could not run this check', error: true }));
           }
-          const total = checks.reduce((n, c) => n + c.weight, 0);
-          const earned = checks.reduce((n, c) => n + (c.passed && !c.error ? c.weight : 0), 0);
+          // Guard checks (atStart: pass) hold at start, so they earn nothing; breaking one zeroes the incident.
+          const guards = new Set(lab.checks.filter((c) => c.atStart === 'pass').map((c) => c.id));
+          const ok = (c: CheckResult) => c.passed && !c.error;
+          const guardBroken = checks.some((c) => guards.has(c.id) && !ok(c));
+          const scored = checks.filter((c) => !guards.has(c.id));
+          const total = scored.reduce((n, c) => n + c.weight, 0);
+          const earned = scored.reduce((n, c) => n + (ok(c) ? c.weight : 0), 0);
+          const raw = guardBroken || total === 0 ? 0 : (earned / total) * 100;
           return {
-            slot: i + 1,
-            lab: lab.id,
-            title: lab.title,
-            module: lab.module,
-            weight: mock.incidents[i]!.weight,
-            score: round2(total > 0 ? (earned / total) * 100 : 0),
-            passed: total > 0 && earned === total,
-            checks,
+            raw,
+            incident: {
+              slot: i + 1,
+              lab: lab.id,
+              title: lab.title,
+              module: lab.module,
+              weight: mock.incidents[i]!.weight,
+              score: round2(raw),
+              passed: !guardBroken && total > 0 && earned === total,
+              checks,
+            },
           };
         }),
       );
+      const incidents = graded.map((g) => g.incident);
       const weights = incidents.reduce((n, inc) => n + inc.weight, 0);
-      const score = round2(incidents.reduce((n, inc) => n + inc.weight * inc.score, 0) / weights);
+      // Compare the unrounded score: 69.996 must not pass a 70% threshold.
+      const rawScore = graded.reduce((n, g) => n + g.incident.weight * g.raw, 0) / weights;
+      const score = round2(rawScore);
       const result: ExamResult = {
         mock: mock.id,
         reason,
@@ -298,13 +310,13 @@ export class ExamEngine {
         finishedAt: reason === 'time' ? session.deadlineAt : this.now().toISOString(),
         score,
         passPercent: mock.passPercent,
-        pass: score >= mock.passPercent,
+        pass: rawScore >= mock.passPercent,
         incidents,
       };
       const latest = this.read();
       const fresh = latest.session;
       if (fresh?.id !== session.id || fresh.status !== 'active') return;
-      this.write({ ...latest, session: { ...fresh, status: 'locked', result }, results: [result, ...latest.results] });
+      this.write({ ...latest, session: { ...fresh, status: 'locked', result }, results: [result, ...latest.results].slice(0, MAX_RESULTS) });
       this.clearTimer();
     } finally {
       release();
@@ -426,6 +438,9 @@ export class ExamEngine {
     }
   }
 }
+
+// ponytail: keeps the newest attempts so the file stays far below the 5 MiB read limit; attempt numbers shift after 100, store an attempt id if history must be permanent.
+const MAX_RESULTS = 100;
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;

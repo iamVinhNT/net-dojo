@@ -315,6 +315,16 @@ export function validateLab(
       }
     });
 
+    validSolution?.steps.forEach((step, i) => {
+      if ('argv' in step && !step.argv[0]?.startsWith('/')) {
+        problems.push({
+          file: solutionYamlFile,
+          field: `steps.${i}.argv.0`,
+          message: `Solution step argv[0] must be an absolute path (got '${step.argv[0] ?? ''}')`,
+        });
+      }
+    });
+
     validLab.checks.forEach((check, i) => {
       if (check.type === 'exec-output' && !check.argv[0]?.startsWith('/')) {
         problems.push({

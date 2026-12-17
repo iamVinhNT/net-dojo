@@ -194,7 +194,7 @@ export const ExamIncidentResult = z.strictObject({
   title: z.string(),
   module: z.number().int(),
   weight: z.number(),
-  /** Share of this incident's check weight that passed. */
+  /** Share of the incident's non-guard check weight that passed; 0 when a guard check (`atStart: pass`) failed. */
   score: Percent,
   passed: z.boolean(),
   /** AC23: every check of the final grading; a check that could not run has `error` and counts as failed. */

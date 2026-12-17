@@ -337,7 +337,7 @@ describe('ExamEngine submit', () => {
     expect(res.session?.result?.pass).toBe(true);
   });
 
-  it('grades checks with atStart: pass normally as part of the incident weight', async () => {
+  it('gives guard checks (atStart: pass) no score: an untouched incident scores 0', async () => {
     const baseMock = mocks[0]!;
     const lab1 = baseMock.labs[0]!;
     const customMock: LoadedMock = {
@@ -358,7 +358,7 @@ describe('ExamEngine submit', () => {
       ],
     };
 
-    // Learner fixed nothing: only atStart: 'pass' check passes (50% of i1's weight 1 out of 9 = 5.56%).
+    // Learner fixed nothing: only the guard passes, and guards earn nothing.
     const { e } = createEngine({
       getMocks: () => [customMock],
       evaluateChecks: async (checks) => ({
@@ -376,10 +376,67 @@ describe('ExamEngine submit', () => {
     await e.whenStarted();
     const res = await e.submit();
     const inc1 = res.session?.result?.incidents[0];
-    expect(inc1?.score).toBe(50);
+    expect(inc1?.score).toBe(0);
     expect(inc1?.passed).toBe(false);
-    expect(res.session?.result?.score).toBe(5.56);
+    expect(inc1?.checks.find((c) => c.id === 'baseline-kept')?.passed).toBe(true);
+    expect(res.session?.result?.score).toBe(0);
     expect(res.session?.result?.pass).toBe(false);
+  });
+
+  it('zeroes an incident whose guard check fails, even when the fix checks pass', async () => {
+    const baseMock = mocks[0]!;
+    const lab1 = baseMock.labs[0]!;
+    const guardMock: LoadedMock = {
+      ...baseMock,
+      labs: [{ ...lab1, checks: [lab1.checks[0]!, { ...lab1.checks[0]!, id: 'baseline-kept', atStart: 'pass' }] }, ...baseMock.labs.slice(1)],
+    };
+    // Every fix check passes everywhere; i1's guard is broken (a shortcut such as opening the firewall).
+    const { e } = createEngine({
+      getMocks: () => [guardMock],
+      evaluateChecks: async (checks) => ({
+        allPassed: false,
+        checks: checks.map((c): CheckResult => ({ id: c.id, passed: c.id !== 'baseline-kept', weight: c.weight, message: 'x' })),
+      }),
+    });
+
+    e.start(guardMock.id);
+    await e.whenStarted();
+    const res = await e.submit();
+    const inc1 = res.session?.result?.incidents[0];
+    expect(inc1).toMatchObject({ score: 0, passed: false });
+    expect(res.session?.result?.incidents.slice(1).every((inc) => inc.score === 100 && inc.passed)).toBe(true);
+    // fixture weights [1,1,1,1,1,1,1,2]: 8 of 9 -> 88.89%
+    expect(res.session?.result?.score).toBe(88.89);
+  });
+
+  it('compares the unrounded score with passPercent: 69.9955% does not pass 70%', async () => {
+    const baseMock = mocks[0]!;
+    const lab6 = baseMock.labs[5]!;
+    // i1..i5 pass, i6 earns 14991/25000 = 59.964%, i7 and i8 fail: (500 + 59.964) / 8 = 69.9955.
+    const nearMock: LoadedMock = {
+      ...baseMock,
+      incidents: baseMock.incidents.map((inc) => ({ ...inc, weight: 1 })),
+      labs: baseMock.labs.map((lab, i) =>
+        i === 5 ? { ...lab6, checks: [{ ...lab6.checks[0]!, id: 'part-a', weight: 14991 }, { ...lab6.checks[0]!, id: 'part-b', weight: 10009 }] } : lab,
+      ),
+    };
+    const { e } = createEngine({
+      getMocks: () => [nearMock],
+      evaluateChecks: async (checks) => {
+        const from = (checks[0] as Check & { from?: string }).from ?? '';
+        const slot = Number(/^i(\d)-/.exec(from)?.[1] ?? 0);
+        return {
+          allPassed: false,
+          checks: checks.map((c): CheckResult => ({ id: c.id, passed: slot <= 5 || c.id === 'part-a', weight: c.weight, message: 'x' })),
+        };
+      },
+    });
+
+    e.start(nearMock.id);
+    await e.whenStarted();
+    const res = await e.submit();
+    expect(res.session?.result?.incidents.map((inc) => inc.score)).toEqual([100, 100, 100, 100, 100, 59.96, 0, 0]);
+    expect(res.session?.result).toMatchObject({ score: 70, pass: false });
   });
 
   it('passes when score lands exactly on passPercent (70%)', async () => {
@@ -410,6 +467,17 @@ describe('ExamEngine submit', () => {
       passPercent: 70,
       pass: true,
     });
+  });
+
+  it('keeps only the newest 100 results so the file stays readable', async () => {
+    const { e } = createEngine();
+    for (let i = 0; i < 101; i++) {
+      e.start(MOCK_ID);
+      await e.whenStarted();
+      await e.submit();
+    }
+    const { results } = await e.results();
+    expect(results).toHaveLength(100);
   });
 
   it('rejects submit with 409 EXAM_NOT_ACTIVE when no exam is active', async () => {

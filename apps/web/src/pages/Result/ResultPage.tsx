@@ -16,7 +16,7 @@ import { queryKeys } from '@/lib/query-keys.js';
 import { cn } from '@/lib/utils.js';
 import { ExamStartDialog } from '@/pages/Exam/ExamStartDialog.js';
 import { formatAttemptDate, formatDuration, formatScore } from '@/pages/Exam/format.js';
-import { resultByAttemptNumber, resultElapsedSeconds } from './helpers.js';
+import { incidentVerdict, resultByAttemptNumber, resultElapsedSeconds } from './helpers.js';
 
 export const ResultPage: React.FC = () => {
   const { n: rawN = '' } = useParams<{ n: string }>();
@@ -153,6 +153,10 @@ export const ResultPage: React.FC = () => {
         <h2 id="result-incidents-heading" className="text-base font-semibold text-foreground">
           Incidents
         </h2>
+        <p className="text-sm text-muted-foreground" data-testid="result-scoring-note">
+          An incident passes when every check passes. Its score counts only the checks that need a fix; checks
+          that guard what already worked earn nothing, and breaking one sets the incident to 0%.
+        </p>
         <div className="divide-y divide-border rounded-lg border border-border bg-card">
           {result.incidents.map((inc) => {
             const isOpen = Boolean(openSlots[inc.slot]);
@@ -188,10 +192,14 @@ export const ResultPage: React.FC = () => {
                         variant="secondary"
                         className={cn(
                           'rounded-full px-2 py-0.5 text-xs font-medium',
-                          inc.passed ? tone('badgeCompleted') : 'border border-danger/40 bg-danger/10 text-danger'
+                          {
+                            Passed: tone('badgeCompleted'),
+                            Partial: tone('badgeAssisted'),
+                            'Not fixed': 'border border-danger/40 bg-danger/10 text-danger',
+                          }[incidentVerdict(inc)]
                         )}
                       >
-                        {inc.passed ? 'Passed' : 'Failed'}
+                        {incidentVerdict(inc)}
                       </Badge>
                     </div>
                   </button>

@@ -1,7 +1,7 @@
 steps:
   - node: client
     argv:
-      - ip
+      - /usr/sbin/ip
       - route
       - add
       - default

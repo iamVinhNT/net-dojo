@@ -1,11 +1,11 @@
 # Net Dojo: thiết kế
 
 Doc: NETDOJO-DES-001
-Version: 1.1
-Updated: 2026-12-15 23:58 +0700
+Version: 1.2
+Updated: 2026-12-17 08:00 +0700
 Status: approved    Type: design
 Approved by: người dùng, 2026-12-15 (duyệt v0.2 không sửa; 1.0 chỉ đổi phần đầu)
-Lịch sử: 0.1 bản đầu (20:45); 0.2 thêm quyết định sau builder check, đánh dấu "Claude quyết"; 1.0 duyệt; 1.1 thêm đính chính mục 7.2 theo D8 và D11 (người dùng đồng ý 2026-12-15).
+Lịch sử: 0.1 bản đầu (20:45); 0.2 thêm quyết định sau builder check, đánh dấu "Claude quyết"; 1.0 duyệt; 1.1 thêm đính chính mục 7.2 theo D8 và D11 (người dùng đồng ý 2026-12-15); 1.2 đổi cách tính điểm thi: check giữ nền không có điểm (người dùng chọn 2026-12-17, review toàn giai đoạn B vòng 1).
 Owner: người dùng (người học duy nhất) · Tác giả: Claude (Opus 5.5)
 Căn cứ: trao đổi ngày 2026-12-15; mã và tài liệu `~/DEV/kube-dojo` (README, PRODUCT.md, DESIGN.md, AGENTS.md, `labs/networking/`); giáo trình nguồn `~/Downloads/a-to-z-of-networking source code/a-to-z-of-networking-main` (11 module, MIT).
 
@@ -179,7 +179,7 @@ Thi thử: đề xuất 60 phút, 8 sự cố, ngưỡng đạt 70%. Hint và l�
 
 Cách chạy bài thi (Claude quyết, sau builder check):
 
-- Cả 8 sự cố chạy cùng lúc trong một sandbox. Mỗi sự cố có tiền tố tên node riêng (`i1-`...`i8-`) và dải địa chỉ riêng, nên chuyển qua lại giữa các sự cố không mất phần đã làm. Chấm tất cả khi nộp bài hoặc hết giờ, điểm theo từng check.
+- Cả 8 sự cố chạy cùng lúc trong một sandbox. Mỗi sự cố có tiền tố tên node riêng (`i1-`...`i8-`) và dải địa chỉ riêng, nên chuyển qua lại giữa các sự cố không mất phần đã làm. Chấm tất cả khi nộp bài hoặc hết giờ, điểm theo từng check. Check giữ nền (`atStart: pass`, đạt sẵn lúc Start) không có điểm; nếu một check như vậy fail thì sự cố đó bằng 0%. Vì vậy bài thi để nguyên được 0%.
 - Bài thi v1 chỉ lấy sự cố từ module 1–10 (sandbox), không có Docker và Kubernetes, để không phải chạy dind và kind cùng lúc với sandbox. Phần mạng Docker và Kubernetes được kiểm qua lab incident của module 11–12.
 
 ### 7.6 Giao diện

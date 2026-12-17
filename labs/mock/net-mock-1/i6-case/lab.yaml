@@ -146,7 +146,8 @@ checks:
       - /bin/bash
       - -c
       - "curl -s http://10.60.1.1/; curl -s http://10.60.1.1/"
-    regex: "be1[^\\n]*\\nbe2|be2[^\\n]*\\nbe1"
+    # Each backend answers one line "beN xff=[...]"; anchored on the first line for linear time.
+    regex: "^be1 [^\\n]*\\nbe2 |^be2 [^\\n]*\\nbe1 "
     timeoutMs: 3000
     retryMs: 3000
   - id: haproxy-stats-up

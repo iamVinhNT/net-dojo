@@ -15,7 +15,7 @@ import {
   remainingSecondsAt,
   timerSeverity,
 } from '../src/pages/Exam/format.js';
-import { attemptNumber, resultByAttemptNumber, resultElapsedSeconds } from '../src/pages/Result/helpers.js';
+import { attemptNumber, incidentVerdict, resultByAttemptNumber, resultElapsedSeconds } from '../src/pages/Result/helpers.js';
 import { EnvironmentPage } from '../src/pages/Environment/index.js';
 import { LabDetailPage } from '../src/pages/LabDetail/index.js';
 
@@ -136,6 +136,12 @@ describe('Result helpers', () => {
     expect(resultByAttemptNumber(results, 3)?.score).toBe(75);
     expect(resultByAttemptNumber(results, 0)).toBeUndefined();
     expect(resultByAttemptNumber(results, 4)).toBeUndefined();
+  });
+
+  it('labels incidents Passed, Partial, or Not fixed', () => {
+    expect(incidentVerdict({ passed: true, score: 100 })).toBe('Passed');
+    expect(incidentVerdict({ passed: false, score: 66.67 })).toBe('Partial');
+    expect(incidentVerdict({ passed: false, score: 0 })).toBe('Not fixed');
   });
 
   it('formats duration and score', () => {

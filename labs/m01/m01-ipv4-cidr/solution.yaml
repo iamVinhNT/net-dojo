@@ -1,7 +1,7 @@
 steps:
   - node: pc2
     argv:
-      - ip
+      - /usr/sbin/ip
       - addr
       - add
       - "10.10.10.20/26"
@@ -9,7 +9,7 @@ steps:
       - eth0
   - node: pc4
     argv:
-      - ip
+      - /usr/sbin/ip
       - addr
       - add
       - "10.10.10.80/26"
