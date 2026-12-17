@@ -13,21 +13,23 @@ objectives:
   - "Tạo mạng bridge tự định nghĩa và gắn container vào mạng đó"
   - "Kiểm chứng máy chủ DNS nội bộ của Docker tại 127.0.0.11"
 setup:
-  steps: []
+  steps:
+    - node: dind
+      argv:
+        - /usr/sbin/iptables
+        - -F
+        - DOCKER-USER
 checks:
   - id: network-app-net
-    description: "Mạng bridge tự định nghĩa app-net đã được tạo"
-    failMessage: "Chưa thấy mạng app-net dùng driver bridge"
+    description: "Mạng bridge tự định nghĩa app-net đã được tạo và gắn cả api lẫn client"
+    failMessage: "Chưa thấy mạng app-net dùng driver bridge với cả hai container api và client"
     type: exec-output
     node: dind
     argv:
-      - /usr/local/bin/docker
-      - network
-      - inspect
-      - -f
-      - "{{.Driver}}"
-      - app-net
-    regex: "^bridge\\r?\\n?$"
+      - /bin/sh
+      - -c
+      - '/usr/local/bin/docker network inspect -f "{{.Driver}} {{range .Containers}}{{.Name}} {{end}}" app-net 2>/dev/null || true'
+    regex: "^bridge (?=.*\\bapi\\b)(?=.*\\bclient\\b)"
     timeoutMs: 3000
     retryMs: 1000
   - id: dns-127-0-0-11
@@ -36,11 +38,9 @@ checks:
     type: exec-output
     node: dind
     argv:
-      - /usr/local/bin/docker
-      - exec
-      - client
-      - nslookup
-      - api
+      - /bin/sh
+      - -c
+      - '/usr/local/bin/docker exec client nslookup api 2>/dev/null || true'
     regex: "^(?=[\\s\\S]*Server:\\s+127\\.0\\.0\\.11\\b)(?=[\\s\\S]*Name:\\s+api\\s+Address:\\s+[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)"
     timeoutMs: 5000
     retryMs: 2000
@@ -50,14 +50,9 @@ checks:
     type: exec-output
     node: dind
     argv:
-      - /usr/local/bin/docker
-      - exec
-      - client
-      - wget
-      - -qO-
-      - -T
-      - "3"
-      - "http://api/"
+      - /bin/sh
+      - -c
+      - '/usr/local/bin/docker exec client wget -qO- -T 3 http://api/ 2>/dev/null || true'
     contains: "Welcome to nginx!"
     timeoutMs: 5000
     retryMs: 2000

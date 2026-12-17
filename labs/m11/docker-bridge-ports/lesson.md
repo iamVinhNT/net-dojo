@@ -7,9 +7,7 @@ Khi bạn chạy một container mà không chỉ định `--network`, Docker En
 Hai điểm quan trọng về mạng `bridge` mặc định:
 
 - **Giao tiếp nội bộ**: các container cùng nằm trên `bridge` có thể kết nối trực tiếp tới nhau bằng **IP container** (ví dụ `172.17.0.2:80`), nhưng **không** tự phân giải tên container qua DNS.
-- **Truy cập từ bên ngoài (publish port)**: mặc định không ai từ bên ngoài host (hoặc từ mạng khác) truy cập được vào cổng bên trong container. Khi thêm cờ `-p <host_port>:<container_port>` (ví dụ `-p 8080:80`), Docker thực hiện hai việc:
-  1. Chèn rule **DNAT** vào bảng `nat` (chain `DOCKER`) của `iptables`/`nftables` để đổi đích gói tin từ cổng `8080` của host sang `<container_ip>:80`.
-  2. Mở tiến trình `docker-proxy` lắng nghe trên `0.0.0.0:8080` (và `[::]:8080`) để chuyển tiếp lưu lượng loopback (`127.0.0.1:8080`) hoặc các trường hợp hairpin.
+- **Truy cập từ bên ngoài (publish port)**: mặc định không ai từ bên ngoài host (hoặc từ mạng khác) truy cập được vào cổng bên trong container. Khi thêm cờ `-p <host_port>:<container_port>` (ví dụ `-p 8080:80`), Docker chèn rule **DNAT** vào bảng `nat` (chain `DOCKER`) của `iptables`/`nftables` để đổi đích gói tin từ cổng `8080` của host sang `<container_ip>:80` (đồng thời xử lý lưu lượng *hairpin* — khi container tự gọi ngược vào cổng publish của chính host rồi vòng lại container).
 
 ## 2. Cách quan sát
 
@@ -69,3 +67,4 @@ Kết quả mong đợi của `docker port web 80/tcp` có dòng `0.0.0.0:8080` 
 - Docker Docs — Networking overview: https://docs.docker.com/engine/network/
 - Docker Docs — Bridge network driver: https://docs.docker.com/engine/network/drivers/bridge/
 - Docker Docs — Publishing ports: https://docs.docker.com/engine/network/port-publishing/
+- Docker Docs — Docker with iptables: https://docs.docker.com/engine/network/firewall-iptables/

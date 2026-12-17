@@ -13,7 +13,7 @@ Khi gỡ lỗi đường đi gói tin của Docker trên Linux (`iptables-nft`),
 
 1. Gói tin từ `client` tới `10.11.3.1:8080` đi qua hook `PREROUTING` trong bảng `nat` -> vào chain `DOCKER` và được **DNAT** sang IP của `web` ở cổng `80`.
 2. Sau khi định tuyến sang bridge của `web-net`, gói tin đi qua hook `FORWARD` trong bảng `filter`.
-3. Trong chain `FORWARD`, Docker luôn nhảy vào chain **`DOCKER-USER`** *trước* khi đi qua các chain nội bộ của Docker (`DOCKER-FORWARD`, `DOCKER-CT`, `DOCKER-BRIDGE`, `DOCKER`). Đây là nơi quản trị viên đặt các rule lọc gói tuỳ chỉnh vì Docker không ghi đè chain này.
+3. Trong chain `FORWARD`, Docker luôn nhảy vào chain **`DOCKER-USER`** *trước* các chain lọc khác trong `FORWARD`. Đây là nơi quản trị viên đặt các rule lọc gói tuỳ chỉnh chạy trước các rule tự động của Docker.
 
 ## 2. Cách quan sát
 
@@ -60,5 +60,6 @@ Kết quả mong đợi: trả về HTML chứa `Welcome to nginx!`.
 ## Nguồn
 
 - Docker Docs — Packet filtering and firewalls: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+- Docker Docs — Docker with iptables: https://docs.docker.com/engine/network/firewall-iptables/
 - Docker Docs — Publishing ports: https://docs.docker.com/engine/network/port-publishing/
 - Docker Docs — Bridge network driver: https://docs.docker.com/engine/network/drivers/bridge/

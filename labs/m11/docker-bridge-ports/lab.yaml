@@ -13,7 +13,12 @@ objectives:
   - "Publish cổng container ra ngoài bằng cờ -p và kiểm tra bằng docker port, docker inspect"
   - "Quan sát rule DNAT mà Docker tạo trong bảng nat của iptables"
 setup:
-  steps: []
+  steps:
+    - node: dind
+      argv:
+        - /usr/sbin/iptables
+        - -F
+        - DOCKER-USER
 checks:
   - id: published-port-http
     description: "Truy cập HTTP tới 127.0.0.1:8080 trên host Docker nhận được trang chào mừng của nginx"
@@ -47,12 +52,10 @@ checks:
     type: exec-output
     node: dind
     argv:
-      - /usr/sbin/iptables
-      - -t
-      - nat
-      - -S
-      - DOCKER
-    regex: "--dport 8080 -j DNAT --to-destination [0-9.]+:80"
+      - /bin/sh
+      - -c
+      - 'ip=$(/usr/local/bin/docker inspect -f "{{.NetworkSettings.Networks.bridge.IPAddress}}" web) && [ -n "$ip" ] && /usr/sbin/iptables -t nat -S DOCKER | grep -F -e "--to-destination ${ip}:80"'
+    regex: "^(?=[\\s\\S]*--dport 8080 -j DNAT --to-destination [0-9.]+:80(?:\\r?\\n|$))"
     timeoutMs: 3000
     retryMs: 1000
 hints:
