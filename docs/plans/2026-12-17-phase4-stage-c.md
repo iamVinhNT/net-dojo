@@ -404,7 +404,23 @@ Depends on: T9, T10, T11
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/`, test tương ứng, `tests/int/k8s-runtime.int.test.ts`
 Off limits: `env/*.ts` (chỉ gọi), `exam/`
 Shared interface/resource: Docker host, test_RAM 3 GiB
-Status: dispatched `ctx_1e4108dfa766`
+Status: candidate `75b948a` (worker_done; `verify changed` PASSED tree `5776aab84227`, int `k8s-runtime dind-runtime terminal` 4/4). Review correctness và sandbox-isolation vòng 1 đang chạy.
+
+### Task 12b (`sc-gateway`): Cài Envoy Gateway vào cluster khi tạo
+Type: implement    Size: S
+Covers: AC9 (image và manifest offline), OQ2 (đã chọn Envoy Gateway ở T0), tiền đề của T16
+Description: Thiếu sót của plan, phát hiện 2026-12-17 khi soạn wave 4: lab `gateway-netpol` cần controller Gateway API nhưng chưa task nào cài. Lab không tự cài được vì AC13 giới hạn lab trong namespace `lab-*` đã khai, còn gói cài tạo CRD và namespace `envoy-gateway-system`; workstation chỉ có một mount (AC8) và `docker cp` không ghi vào tmpfs. Cách làm:
+- dựng image workstation kèm manifest `envoy-gateway-install` (tải một lần, kiểm sha256 theo `versions/images.lock.json`, nằm trong content hash) ở `/usr/local/share/net-dojo/envoy-gateway-install.yaml`;
+- job tạo cluster thêm bước cuối: `kubectl apply --server-side` manifest đó trong workstation (C-D7), chờ deployment `envoy-gateway` sẵn sàng; image của gói dùng bản đã nạp (D5), không kéo từ Internet.
+Acceptance:
+- [ ] int: sau job tạo cluster test, deployment `envoy-gateway` Ready và GatewayClass tạo được; pod không kéo image từ mạng
+- [ ] manifest sai sha256 thì build workstation lỗi, không tạo gì
+Verify: - [ ] `verify changed`  - [ ] `flock … npm run test:int -- workstation k8s-runtime`
+Depends on: T12
+Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, bước job trong `apps/api/src/routes/env.ts` (hoặc nơi T12 ghép job), test tương ứng
+Off limits: `exam/`, `packages/shared/`
+Shared interface/resource: Docker host, test_RAM 4 GiB (cluster cộng controller)
+Status: todo
 
 ### Task 13 (`sc-m11`): Lab module 11
 Type: implement    Size: M
@@ -451,7 +467,7 @@ Status: ACCEPT. Gộp `74b4e51`. Sandbox-isolation vòng 1 PASS (mutation contai
 ### Task 15 (`sc-m12a`): Lab module 12: Pod và CNI, Service và kube-proxy
 Type: implement    Size: M
 Covers: AC19 (m12), AC20 (m12), AC21 (m12)
-Description: Viết 2 lab guided: `pod-network-cni` và `service-kube-proxy`. Lab thứ hai dùng bảng xem node để đọc rule nftables của kube-proxy. Lesson dẫn kubernetes.io và kind.sigs.k8s.io; không nhắc Weave; không gọi iptables mode là "stateless".
+Description: (thêm 2026-12-17) T15 cũng nối nhánh `env: k8s` trong `tests/int/labs.int.test.ts` sau khi T13 gộp nhánh dind. Viết 2 lab guided: `pod-network-cni` và `service-kube-proxy`. Lab thứ hai dùng bảng xem node để đọc rule nftables của kube-proxy. Lesson dẫn kubernetes.io và kind.sigs.k8s.io; không nhắc Weave; không gọi iptables mode là "stateless".
 Acceptance:
 - [ ] `labs:validate` và harness m12 qua cho 2 lab
 - [ ] `lab-content-reviewer` PASS
@@ -474,7 +490,7 @@ Acceptance:
 - [ ] `labs:validate` và harness m12 qua cho 2 lab
 - [ ] `lab-content-reviewer` PASS
 Verify: - [ ] `verify changed`  - [ ] `flock … env NET_DOJO_HARNESS_MODULE=12 npm run test:int -- labs`
-Depends on: T12
+Depends on: T12, T12b
 Write scope (sole owner): `labs/m12/coredns-ndots-incident/`, `labs/m12/gateway-netpol/`
 Off limits: mã, `versions/`
 Shared interface/resource: như T15. Hai worker xếp hàng qua `flock`.
