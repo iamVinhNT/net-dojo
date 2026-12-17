@@ -321,6 +321,53 @@ export function isOnlyVethDiff(before: HostSnapshot, after: HostSnapshot): boole
   return true;
 }
 
+export function parseDockerNetworkNames(stdout: string): string[] {
+  const names = new Set<string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed) names.add(trimmed);
+  }
+  return [...names].sort();
+}
+
+/**
+ * Returns Docker network names present in `after` but not in `before` that do not start with `net-dojo-`.
+ */
+export function findNewForeignNetworks(before: readonly string[], after: readonly string[]): string[] {
+  const beforeSet = new Set(before);
+  const added = new Set<string>();
+  for (const name of after) {
+    if (!beforeSet.has(name) && !name.startsWith('net-dojo-')) {
+      added.add(name);
+    }
+  }
+  return [...added].sort();
+}
+
+export async function getDockerNetworkNames(): Promise<string[]> {
+  const res = await run('docker', ['network', 'ls', '--format', '{{.Name}}']);
+  expect(res.code, res.stderr).toBe(0);
+  return parseDockerNetworkNames(res.stdout);
+}
+
+/**
+ * Asserts no Docker network without the `net-dojo-` prefix appeared between `before` and `takeAfter()`.
+ * Takes no name-based allowlist; retries `takeAfter()` once on mismatch to rule out transient
+ * concurrent network churn from unrelated tools on the host.
+ */
+export async function assertNoNewForeignNetworks(
+  before: readonly string[],
+  takeAfter: () => Promise<readonly string[]>,
+): Promise<void> {
+  let added = findNewForeignNetworks(before, await takeAfter());
+  if (added.length > 0) {
+    added = findNewForeignNetworks(before, await takeAfter());
+  }
+  if (added.length > 0) {
+    throw new Error(`Unexpected non-net-dojo Docker network(s) created: ${added.join(', ')}`);
+  }
+}
+
 export async function assertHostSnapshotUnchanged(
   before: HostSnapshot,
   takeAfter: () => Promise<HostSnapshot>,

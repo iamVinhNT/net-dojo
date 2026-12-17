@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   buildHostSnapshot,
   filterIgnoredHostLinks,
+  findNewForeignNetworks,
+  parseDockerNetworkNames,
   parseForeignBridgeNames,
   withoutTransientForeignBridges,
   isDockerBridgeName,
@@ -202,6 +204,49 @@ describe('host-snapshot ignores foreign Docker networks and IPv6 temporary addre
     );
     expect(after).not.toEqual(before);
     expect(after.links).toContain('br-5555555555ab');
+  });
+});
+
+describe('host-snapshot foreign Docker network diff (AC22)', () => {
+  it('parses, deduplicates, and sorts Docker network names', () => {
+    const stdout = 'bridge\nhost\n\nnet-dojo-kind\nkind-decoy-1\nbridge\n  none  \n';
+    expect(parseDockerNetworkNames(stdout)).toEqual(['bridge', 'host', 'kind-decoy-1', 'net-dojo-kind', 'none']);
+  });
+
+  it('flags only newly appeared networks without the net-dojo- prefix', () => {
+    const before = ['bridge', 'host', 'none', 'preexisting-other'];
+    const after = [
+      'bridge',
+      'host',
+      'none',
+      'preexisting-other',
+      'net-dojo-kind',
+      'net-dojo-test-kind-abc123',
+      'net-dojo-dind',
+    ];
+    expect(findNewForeignNetworks(before, after)).toEqual([]);
+
+    expect(findNewForeignNetworks(before, [...after, 'kind-decoy-42', 'kind'])).toEqual([
+      'kind',
+      'kind-decoy-42',
+    ]);
+
+    // Removed pre-existing networks are not flagged as newly appeared.
+    expect(findNewForeignNetworks(before, ['bridge', 'host', 'none'])).toEqual([]);
+  });
+
+  it('ignores kind-node veths enslaved to a test kind bridge while keeping host links', () => {
+    const testBridges = new Set(['br-a1b2c3d4e5f6']);
+    const links: IpLinkEntry[] = [
+      { ifname: 'lo' },
+      { ifname: 'eth0' },
+      { ifname: 'br-a1b2c3d4e5f6' },
+      { ifname: 'veth-cp', master: 'br-a1b2c3d4e5f6' },
+      { ifname: 'veth-w1', master: 'br-a1b2c3d4e5f6' },
+      { ifname: 'veth-w2', master: 'br-a1b2c3d4e5f6' },
+    ];
+    const ignored = filterIgnoredHostLinks(links, { testBridges });
+    expect(links.map((l) => l.ifname).filter((n) => !ignored.has(n))).toEqual(['lo', 'eth0']);
   });
 });
 
