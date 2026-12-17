@@ -84,6 +84,20 @@ describe('tools/exec', () => {
       );
     });
 
+    it('allows KIND_EXPERIMENTAL_DOCKER_NETWORK only as an override naming a net-dojo network', () => {
+      process.env.KIND_EXPERIMENTAL_DOCKER_NETWORK = 'kind';
+      expect(buildChildEnv().KIND_EXPERIMENTAL_DOCKER_NETWORK).toBeUndefined();
+      expect(
+        buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: 'net-dojo-kind' }).KIND_EXPERIMENTAL_DOCKER_NETWORK
+      ).toBe('net-dojo-kind');
+      for (const bad of ['kind', 'kube-dojo-kind', 'net-dojo-', 'net-dojo-kind x', '']) {
+        expect(() => buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: bad })).toThrow(
+          /KIND_EXPERIMENTAL_DOCKER_NETWORK/
+        );
+      }
+      delete process.env.KIND_EXPERIMENTAL_DOCKER_NETWORK;
+    });
+
     it('throws when an override key matches KUBE or HELM case-insensitively', () => {
       expect(() => buildChildEnv({ KUBECONFIG: '/bad' })).toThrow(/forbidden.*KUBE|HELM/i);
       expect(() => buildChildEnv({ kubeconfig: '/bad' })).toThrow(/forbidden.*KUBE|HELM/i);

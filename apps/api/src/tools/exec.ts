@@ -52,7 +52,13 @@ const ALLOWED_ENV_VARS = [
   'XDG_RUNTIME_DIR',
 ] as const;
 
-const OVERRIDE_ONLY_ENV_VARS = ['NET_DOJO_TTYD_CREDENTIAL'] as const;
+const OVERRIDE_ONLY_ENV_VARS = [
+  'NET_DOJO_TTYD_CREDENTIAL',
+  'KIND_EXPERIMENTAL_DOCKER_NETWORK',
+] as const;
+
+// D7: kind must only ever join an app-owned network, never the shared `kind` network.
+const KIND_NETWORK_RE = /^net-dojo-[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 const ALLOWED_OVERRIDE_ENV_SET = new Set<string>([
   ...ALLOWED_ENV_VARS,
@@ -117,7 +123,8 @@ export interface StreamHandle extends Promise<number> {
 /**
  * Builds a strict child process environment.
  * Allows only: PATH, HOME, DOCKER_HOST, LANG, TMPDIR, DOCKER_CONFIG, XDG_RUNTIME_DIR
- * from parent process.env, plus NET_DOJO_TTYD_CREDENTIAL from explicit overrides only.
+ * from parent process.env, plus NET_DOJO_TTYD_CREDENTIAL and KIND_EXPERIMENTAL_DOCKER_NETWORK
+ * from explicit overrides only (the latter must name a net-dojo-* network).
  * Strips KUBECONFIG and any variable starting with KUBE or HELM.
  * Any override key outside the allow-list throws, and any override key matching
  * KUBE or HELM case-insensitively throws.
@@ -147,6 +154,11 @@ export function buildChildEnv(overrides?: Record<string, string>): Record<string
       if (!ALLOWED_OVERRIDE_ENV_SET.has(key)) {
         throw new Error(
           `Environment override "${key}" is not in the allowed list: ${[...ALLOWED_OVERRIDE_ENV_SET].join(', ')}`
+        );
+      }
+      if (key === 'KIND_EXPERIMENTAL_DOCKER_NETWORK' && !KIND_NETWORK_RE.test(val)) {
+        throw new Error(
+          `Environment override KIND_EXPERIMENTAL_DOCKER_NETWORK must name a net-dojo-* network`
         );
       }
       env[key] = val;
