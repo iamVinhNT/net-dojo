@@ -1,5 +1,4 @@
 export * from './schema.js';
-export * from './tar.js';
 export * from './resolver.js';
 export * from './installer.js';
 export {

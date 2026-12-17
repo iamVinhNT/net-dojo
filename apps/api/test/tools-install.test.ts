@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import zlib from 'node:zlib';
 import { ERROR_CODES } from '@net-dojo/shared';
 import {
   installTool,
@@ -17,30 +16,6 @@ import { setTestToolsLock, resetTestSeam } from '../src/tools/test-seam.js';
 
 function sha256Of(buf: Buffer | string): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
-}
-
-function createTestTarGz(memberName: string, content: Buffer): { archive: Buffer; hash: string } {
-  const header = Buffer.alloc(512);
-  header.write(memberName, 0, 100, 'utf8');
-  header.write('0000755\0', 100, 8, 'ascii');
-  header.write('0001750\0', 108, 8, 'ascii');
-  header.write('0001750\0', 116, 8, 'ascii');
-  header.write(content.length.toString(8).padStart(11, '0') + ' ', 124, 12, 'ascii');
-  header.write('14000000000 ', 136, 12, 'ascii');
-  header.write('        ', 148, 8, 'ascii');
-  header.write('0', 156, 1, 'ascii');
-  header.write('ustar\0', 257, 6, 'ascii');
-  header.write('00', 263, 2, 'ascii');
-
-  let chksum = 0;
-  for (let i = 0; i < 512; i++) chksum += header[i]!;
-  header.write(chksum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
-
-  const dataBlock = Buffer.alloc(Math.ceil(content.length / 512) * 512);
-  content.copy(dataBlock);
-  const tarData = Buffer.concat([header, dataBlock, Buffer.alloc(1024)]);
-  const archive = zlib.gzipSync(tarData);
-  return { archive, hash: sha256Of(archive) };
 }
 
 function makeFakeFetch(
@@ -359,21 +334,17 @@ describe('tools/installer (fake fetch, no network)', () => {
     expect(fs.readdirSync(tmpBinDir)).toEqual([]);
   });
 
-  it('extracts tar.gz member and rejects memberSha256 mismatch with TOOL_CHECKSUM_MISMATCH', async () => {
-    const memberBytes = Buffer.from('extracted-binary');
-    const { archive, hash: archiveHash } = createTestTarGz('linux-amd64/tool', memberBytes);
-
-    const badMemberLock: ToolsLock = {
+  it('rejects when writing temp file fails (bin dir not writable) and leaves no tool or marker', async () => {
+    const payload = Buffer.from('kind-binary-bytes');
+    const lock: ToolsLock = {
       tools: {
         kind: {
           'v0.33.0': {
             platforms: {
               'linux-amd64': {
-                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind.tar.gz',
-                sha256: archiveHash,
-                kind: 'tar.gz',
-                member: 'linux-amd64/tool',
-                memberSha256: 'b'.repeat(64),
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: sha256Of(payload),
+                kind: 'binary',
               },
             },
           },
@@ -381,25 +352,211 @@ describe('tools/installer (fake fetch, no network)', () => {
       },
     };
 
-    const { fetch: fakeFetch } = makeFakeFetch({
-      'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind.tar.gz': () =>
-        new Response(new Uint8Array(archive), { status: 200 }),
-    });
+    const failingFetch: typeof fetch = async () => {
+      fs.chmodSync(tmpBinDir, 0o500);
+      return new Response(new Uint8Array(payload), { status: 200 });
+    };
 
-    let caught: unknown;
-    try {
-      await installTool({
+    await expect(
+      installTool({
         tool: 'kind',
         version: 'v0.33.0',
         platform: 'linux-amd64',
-        lock: badMemberLock,
-        fetch: fakeFetch,
-      });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(ToolChecksumMismatchError);
-    expect((caught as ToolChecksumMismatchError).code).toBe(ERROR_CODES.TOOL_CHECKSUM_MISMATCH);
+        lock,
+        fetch: failingFetch,
+      })
+    ).rejects.toThrow();
+
+    fs.chmodSync(tmpBinDir, 0o700);
     expect(fs.readdirSync(tmpBinDir)).toEqual([]);
+  });
+
+  it('reinstalls when existing binary has same size but corrupted bytes', async () => {
+    const goodPayload = Buffer.from('good-kubectl-bytes');
+    const badPayload = Buffer.from('bad!-kubectl-bytes');
+    expect(badPayload.length).toBe(goodPayload.length);
+
+    const lock: ToolsLock = {
+      tools: {
+        kubectl: {
+          'v1.37.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl',
+                sha256: sha256Of(goodPayload),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const { fetch: fakeFetch, calls } = makeFakeFetch({
+      'https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl': () =>
+        new Response(new Uint8Array(goodPayload), { status: 200 }),
+    });
+
+    const first = await installTool({
+      tool: 'kubectl',
+      version: 'v1.37.0',
+      platform: 'linux-amd64',
+      lock,
+      fetch: fakeFetch,
+    });
+    expect(first.downloaded).toBe(true);
+
+    // Corrupt installed binary in-place with identical length
+    fs.writeFileSync(first.path, badPayload, { mode: 0o755 });
+
+    const second = await installTool({
+      tool: 'kubectl',
+      version: 'v1.37.0',
+      platform: 'linux-amd64',
+      lock,
+      fetch: fakeFetch,
+    });
+    expect(second.downloaded).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(fs.readFileSync(first.path)).toEqual(goodPayload);
+  });
+
+  it('aborts slow-drip download on overallTimeoutMs even when chunks arrive before stallTimeoutMs', async () => {
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: 'a'.repeat(64),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    let timer: NodeJS.Timeout | undefined;
+    const slowDripFetch: typeof fetch = async (_input, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          timer = setInterval(() => {
+            try {
+              controller.enqueue(new Uint8Array([1]));
+            } catch {
+              if (timer) clearInterval(timer);
+            }
+          }, 15);
+          init?.signal?.addEventListener('abort', () => {
+            if (timer) clearInterval(timer);
+            try {
+              controller.error(init.signal?.reason ?? new Error('Aborted'));
+            } catch {
+              // ignore
+            }
+          });
+        },
+        cancel() {
+          if (timer) clearInterval(timer);
+        },
+      });
+      return new Response(stream, { status: 200 });
+    };
+
+    await expect(
+      installTool({
+        tool: 'kind',
+        version: 'v0.33.0',
+        platform: 'linux-amd64',
+        lock,
+        stallTimeoutMs: 5000,
+        overallTimeoutMs: 50,
+        fetch: slowDripFetch,
+      })
+    ).rejects.toThrow(/timed out|aborted|deadline/i);
+
+    if (timer) clearInterval(timer);
+    expect(fs.readdirSync(tmpBinDir)).toEqual([]);
+  });
+
+  it('refuses to install when bin directory is a symlink', async () => {
+    const payload = Buffer.from('kind-binary-bytes');
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: sha256Of(payload),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const realTarget = path.join(tmpDataDir, 'symlink-target');
+    fs.mkdirSync(realTarget, { recursive: true, mode: 0o700 });
+    fs.symlinkSync(realTarget, tmpBinDir);
+
+    const { fetch: fakeFetch, calls } = makeFakeFetch({
+      'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64': () =>
+        new Response(new Uint8Array(payload), { status: 200 }),
+    });
+
+    await expect(
+      installTool({
+        tool: 'kind',
+        version: 'v0.33.0',
+        platform: 'linux-amd64',
+        lock,
+        fetch: fakeFetch,
+      })
+    ).rejects.toThrow(/symbolic link/i);
+
+    expect(calls).toHaveLength(0);
+    expect(fs.readdirSync(realTarget)).toEqual([]);
+  });
+
+  it('does not retry insecure http redirect (calls fetch only once)', async () => {
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: 'a'.repeat(64),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const { fetch: httpRedirectFetch, calls } = makeFakeFetch({
+      'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64': () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'http://objects.githubusercontent.com/kind-linux-amd64' },
+        }),
+    });
+
+    await expect(
+      installTool({
+        tool: 'kind',
+        version: 'v0.33.0',
+        platform: 'linux-amd64',
+        lock,
+        fetch: httpRedirectFetch,
+      })
+    ).rejects.toThrow(/insecure redirect/i);
+
+    expect(calls).toHaveLength(1);
   });
 });

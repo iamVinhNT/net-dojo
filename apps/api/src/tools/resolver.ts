@@ -60,27 +60,7 @@ export function getCurrentPlatform(): Platform {
   if (p === 'linux' && a === 'x64') {
     return 'linux-amd64';
   }
-  if (p === 'linux' && a === 'arm64') {
-    return 'linux-arm64';
-  }
-  throw new Error(`Unsupported host platform: ${p}-${a}. Only linux-amd64 (and linux-arm64) supported.`);
-}
-
-/**
- * The sha256 the installed file must have, taken from the lock entry only:
- * the member hash (memberSha256) for a tar.gz entry, the download hash (sha256) for a binary.
- * A tar.gz entry without memberSha256 fails closed.
- */
-export function expectedInstalledSha256(tool: string, version: string, entry: PlatformEntry): string {
-  if (entry.kind === 'tar.gz') {
-    if (!entry.memberSha256) {
-      throw new Error(
-        `Tool "${tool}" version "${version}" is a tar.gz entry without memberSha256 in the lock file; refusing to trust it. Add memberSha256 to versions/tools.lock.json.`
-      );
-    }
-    return entry.memberSha256;
-  }
-  return entry.sha256;
+  throw new Error(`Unsupported host platform: ${p}-${a}. Only linux-amd64 is supported.`);
 }
 
 function shortHash(hash: string): string {
@@ -110,41 +90,16 @@ export function toolBinaryAbsent(tool: string, version: string): boolean {
 }
 
 /**
- * Returns the absolute path to the pinned tool binary, or throws if missing or invalid.
- * NEVER checks PATH or runs `which`.
+ * Verifies an installed binary on disk against its .verified marker and the expected lock sha256.
+ * Shared by toolPath() and installTool() idempotency check.
  */
-export function toolPath(tool: string, version: string): string {
-  validateToolName(tool);
-  validateVersion(version);
-  const label = `Tool "${tool}" version "${version}"`;
+export function verifyInstalledBinary(
+  fullPath: string,
+  markerPath: string,
+  label: string,
+  entry: PlatformEntry
+): void {
   const fix = 'Run installTool() to install.';
-
-  const targetBinDir = effectiveBinDir();
-  let binDirStat: fs.BigIntStats;
-  try {
-    binDirStat = fs.lstatSync(targetBinDir, { bigint: true });
-  } catch {
-    throw new Error(`${label} is not installed: the tools bin directory is missing. ${fix}`);
-  }
-
-  if (binDirStat.isSymbolicLink()) {
-    throw new Error(`${label}: the tools bin directory is a symbolic link; it must be a real directory. ${fix}`);
-  }
-  if (!binDirStat.isDirectory()) {
-    throw new Error(`${label}: the tools bin directory is not a directory. ${fix}`);
-  }
-  if (typeof process.getuid === 'function' && binDirStat.uid !== BigInt(process.getuid())) {
-    throw new Error(`${label}: the tools bin directory is not owned by the current user. ${fix}`);
-  }
-  if ((binDirStat.mode & 0o777n) !== 0o700n) {
-    throw new Error(
-      `${label}: the tools bin directory has insecure mode 0${(binDirStat.mode & 0o777n).toString(8)}; it must be mode 0700. ${fix}`
-    );
-  }
-
-  const fullPath = path.join(targetBinDir, `${tool}-${version}`);
-  const markerPath = `${fullPath}.verified`;
-
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
   let fd: number;
   try {
@@ -196,16 +151,11 @@ export function toolPath(tool: string, version: string): string {
       throw new Error(`${label} size mismatch in marker. ${fix}`);
     }
 
-    const effectiveLock = getTestToolsLock() ?? loadToolsLock();
-    const entry = resolveTool(tool, version, getCurrentPlatform(), effectiveLock);
-
     if (typeof marker.sha256 !== 'string' || marker.sha256 !== entry.sha256) {
       throw new ToolChecksumMismatchError(
         `${label} checksum mismatch in marker (marker does not match the lock file). ${fix}`
       );
     }
-
-    const expectedHash = expectedInstalledSha256(tool, version, entry);
 
     const cacheKey = `${fullPath}:${stat.size}:${stat.ctimeNs}:${stat.mtimeNs}:${stat.ino}:${stat.dev}`;
     let actualHash = binaryHashCache.get(cacheKey);
@@ -214,16 +164,57 @@ export function toolPath(tool: string, version: string): string {
       binaryHashCache.set(cacheKey, actualHash);
     }
 
-    if (actualHash !== expectedHash) {
+    if (actualHash !== entry.sha256) {
       throw new ToolChecksumMismatchError(
-        `${label} checksum mismatch: expected ${shortHash(expectedHash)}, got ${shortHash(actualHash)}. ${fix}`
+        `${label} checksum mismatch: expected ${shortHash(entry.sha256)}, got ${shortHash(actualHash)}. ${fix}`
       );
     }
-
-    return fullPath;
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/**
+ * Returns the absolute path to the pinned tool binary, or throws if missing or invalid.
+ * NEVER checks PATH or runs `which`.
+ */
+export function toolPath(tool: string, version: string): string {
+  validateToolName(tool);
+  validateVersion(version);
+  const label = `Tool "${tool}" version "${version}"`;
+  const fix = 'Run installTool() to install.';
+
+  const targetBinDir = effectiveBinDir();
+  let binDirStat: fs.BigIntStats;
+  try {
+    binDirStat = fs.lstatSync(targetBinDir, { bigint: true });
+  } catch {
+    throw new Error(`${label} is not installed: the tools bin directory is missing. ${fix}`);
+  }
+
+  if (binDirStat.isSymbolicLink()) {
+    throw new Error(`${label}: the tools bin directory is a symbolic link; it must be a real directory. ${fix}`);
+  }
+  if (!binDirStat.isDirectory()) {
+    throw new Error(`${label}: the tools bin directory is not a directory. ${fix}`);
+  }
+  if (typeof process.getuid === 'function' && binDirStat.uid !== BigInt(process.getuid())) {
+    throw new Error(`${label}: the tools bin directory is not owned by the current user. ${fix}`);
+  }
+  if ((binDirStat.mode & 0o777n) !== 0o700n) {
+    throw new Error(
+      `${label}: the tools bin directory has insecure mode 0${(binDirStat.mode & 0o777n).toString(8)}; it must be mode 0700. ${fix}`
+    );
+  }
+
+  const effectiveLock = getTestToolsLock() ?? loadToolsLock();
+  const entry = resolveTool(tool, version, getCurrentPlatform(), effectiveLock);
+
+  const fullPath = path.join(targetBinDir, `${tool}-${version}`);
+  const markerPath = `${fullPath}.verified`;
+  verifyInstalledBinary(fullPath, markerPath, label, entry);
+
+  return fullPath;
 }
 
 export function resolveTool(

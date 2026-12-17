@@ -7,7 +7,7 @@ import { getTestToolsLock } from './test-seam.js';
 const SHA256_REGEX = /^[0-9a-f]{64}$/;
 const OFFICIAL_HOSTS = new Set(['github.com', 'dl.k8s.io']);
 
-export const Platform = z.enum(['linux-amd64', 'linux-arm64']);
+export const Platform = z.enum(['linux-amd64']);
 export type Platform = z.infer<typeof Platform>;
 
 function isValidOfficialUrl(urlStr: string): boolean {
@@ -31,7 +31,7 @@ function isValidOfficialUrl(urlStr: string): boolean {
   }
 }
 
-const BinaryPlatformEntry = z.strictObject({
+export const PlatformEntry = z.strictObject({
   url: z
     .string()
     .url()
@@ -44,36 +44,11 @@ const BinaryPlatformEntry = z.strictObject({
     .regex(SHA256_REGEX, 'sha256 must be exactly 64 lowercase hexadecimal characters'),
   kind: z.literal('binary'),
 });
-
-const TarGzPlatformEntry = z.strictObject({
-  url: z
-    .string()
-    .url()
-    .refine(isValidOfficialUrl, {
-      message:
-        'Download URL must use https, have no credentials, port or fragment, and be hosted on an official host (github.com, dl.k8s.io)',
-    }),
-  sha256: z
-    .string()
-    .regex(SHA256_REGEX, 'sha256 must be exactly 64 lowercase hexadecimal characters'),
-  kind: z.literal('tar.gz'),
-  member: z.string().min(1, 'Member path inside tar.gz must be specified'),
-  memberSha256: z
-    .string()
-    .regex(SHA256_REGEX, 'memberSha256 must be exactly 64 lowercase hexadecimal characters')
-    .optional(),
-});
-
-export const PlatformEntry = z.discriminatedUnion('kind', [
-  BinaryPlatformEntry,
-  TarGzPlatformEntry,
-]);
 export type PlatformEntry = z.infer<typeof PlatformEntry>;
 
 export const ToolVersionConfig = z.strictObject({
   platforms: z.strictObject({
     'linux-amd64': PlatformEntry.optional(),
-    'linux-arm64': PlatformEntry.optional(),
   }),
 });
 export type ToolVersionConfig = z.infer<typeof ToolVersionConfig>;

@@ -12,13 +12,12 @@ import {
 } from './schema.js';
 import {
   ToolChecksumMismatchError,
-  expectedInstalledSha256,
   getCurrentPlatform,
   resolveTool,
   validateToolName,
   validateVersion,
+  verifyInstalledBinary,
 } from './resolver.js';
-import { extractTarGzMember } from './tar.js';
 import { getTestDataDir } from './test-seam.js';
 
 export { loadToolsLock } from './schema.js';
@@ -34,6 +33,14 @@ function effectiveBinDir(): string {
 const MAX_DOWNLOAD_SIZE_BYTES = 200 * 1024 * 1024; // 200 MB
 const MAX_REDIRECTS = 5;
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+const DEFAULT_OVERALL_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+
+class NonRetryableDownloadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NonRetryableDownloadError';
+  }
+}
 
 export interface InstallToolOptions {
   tool: string;
@@ -41,6 +48,7 @@ export interface InstallToolOptions {
   platform?: Platform;
   lock?: ToolsLock;
   stallTimeoutMs?: number;
+  overallTimeoutMs?: number;
   fetch?: typeof fetch;
   onProgress?: (message: string) => void;
 }
@@ -79,31 +87,20 @@ export function cleanupTempFiles(directory: string): void {
   }
 }
 
-function writeTempFile(filePath: string, buffer: Buffer, mode: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const stream = fs.createWriteStream(filePath, { mode });
-    let settled = false;
-
-    const onError = (err: unknown) => {
-      if (settled) return;
-      settled = true;
-      stream.destroy();
-      try {
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-      } catch {
-        // ignore
-      }
-      reject(err);
-    };
-
-    stream.on('error', onError);
-    stream.end(buffer, () => {
-      settled = true;
-      resolve();
-    });
-  });
+function assertSafeBinDir(targetBinDir: string): void {
+  const existingStat = fs.lstatSync(targetBinDir, { throwIfNoEntry: false, bigint: true });
+  if (!existingStat) {
+    return;
+  }
+  if (existingStat.isSymbolicLink()) {
+    throw new Error('Tools bin directory is a symbolic link; refusing to use it.');
+  }
+  if (!existingStat.isDirectory()) {
+    throw new Error('Tools bin directory is not a directory.');
+  }
+  if (typeof process.getuid === 'function' && existingStat.uid !== BigInt(process.getuid())) {
+    throw new Error('Tools bin directory is not owned by the current user.');
+  }
 }
 
 function readChunkWithSignal<T>(
@@ -145,23 +142,22 @@ async function downloadAndVerify(
     targetBinDir,
     `.tmp-${options.tool}-${options.version}-download-${rand}`
   );
-  const tempMemberPath = path.join(
-    targetBinDir,
-    `.tmp-${options.tool}-${options.version}-member-${rand}`
-  );
   const tempMarkerPath = path.join(
     targetBinDir,
     `.tmp-${options.tool}-${options.version}-marker-${rand}`
   );
 
   const stallTimeoutMs = options.stallTimeoutMs ?? 60_000;
-  const abortController = new AbortController();
+  const overallTimeoutMs = options.overallTimeoutMs ?? DEFAULT_OVERALL_TIMEOUT_MS;
+  const stallController = new AbortController();
+  const overallSignal = AbortSignal.timeout(overallTimeoutMs);
+  const combinedSignal = AbortSignal.any([stallController.signal, overallSignal]);
   let stallTimer: NodeJS.Timeout | undefined;
 
   const resetStallTimer = () => {
     if (stallTimer) clearTimeout(stallTimer);
     stallTimer = setTimeout(() => {
-      abortController.abort(
+      stallController.abort(
         new Error(`Download stalled: no bytes received for ${stallTimeoutMs}ms`)
       );
     }, stallTimeoutMs);
@@ -175,12 +171,14 @@ async function downloadAndVerify(
     while (true) {
       const parsed = new URL(currentUrl);
       if (parsed.protocol !== 'https:') {
-        throw new Error(`Insecure download URL: "${currentUrl}". Must use https.`);
+        throw new NonRetryableDownloadError(
+          `Insecure download URL: "${currentUrl}". Must use https.`
+        );
       }
 
       resetStallTimer();
       const response = await fetchFn(currentUrl, {
-        signal: abortController.signal,
+        signal: combinedSignal,
         redirect: 'manual',
         headers: {
           'User-Agent': 'net-dojo/0.1.0 (Linux x86_64)',
@@ -191,18 +189,22 @@ async function downloadAndVerify(
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         redirectHops++;
         if (redirectHops > MAX_REDIRECTS) {
-          throw new Error(
+          throw new NonRetryableDownloadError(
             `Too many redirects: exceeded limit of ${MAX_REDIRECTS} hops downloading ${options.tool}`
           );
         }
         const location = response.headers.get('location');
         if (!location) {
-          throw new Error(`Redirect HTTP ${response.status} missing Location header`);
+          throw new NonRetryableDownloadError(
+            `Redirect HTTP ${response.status} missing Location header`
+          );
         }
         const nextUrl = new URL(location, currentUrl).toString();
         const nextParsed = new URL(nextUrl);
         if (nextParsed.protocol !== 'https:') {
-          throw new Error(`Insecure redirect to non-https URL: "${nextUrl}"`);
+          throw new NonRetryableDownloadError(
+            `Insecure redirect to non-https URL: "${nextUrl}"`
+          );
         }
         currentUrl = nextUrl;
         continue;
@@ -225,18 +227,16 @@ async function downloadAndVerify(
       throw new Error(`Empty response body from ${currentUrl}`);
     }
 
-    // Content-Length check
     const contentLengthHeader = res.headers.get('content-length');
     if (contentLengthHeader) {
       const contentLength = parseInt(contentLengthHeader, 10);
       if (!Number.isNaN(contentLength) && contentLength > MAX_DOWNLOAD_SIZE_BYTES) {
-        throw new Error(
+        throw new NonRetryableDownloadError(
           `Download of ${options.tool} exceeds 200 MB limit (${contentLength} bytes)`
         );
       }
     }
 
-    // Collect chunks in memory
     const chunks: Buffer[] = [];
     let totalBytes = 0;
     const reader = res.body.getReader();
@@ -244,12 +244,14 @@ async function downloadAndVerify(
     try {
       while (true) {
         resetStallTimer();
-        const { done, value } = await readChunkWithSignal(reader, abortController.signal);
+        const { done, value } = await readChunkWithSignal(reader, combinedSignal);
         if (done || !value) break;
         resetStallTimer();
         totalBytes += value.length;
         if (totalBytes > MAX_DOWNLOAD_SIZE_BYTES) {
-          throw new Error(`Download of ${options.tool} exceeds 200 MB limit`);
+          throw new NonRetryableDownloadError(
+            `Download of ${options.tool} exceeds 200 MB limit`
+          );
         }
         chunks.push(Buffer.from(value));
       }
@@ -269,30 +271,14 @@ async function downloadAndVerify(
       );
     }
 
-    let installedSize = 0;
-    if (entry.kind === 'binary') {
-      installedSize = downloadBuffer.length;
-      await writeTempFile(tempDownloadPath, downloadBuffer, 0o755);
-      fs.renameSync(tempDownloadPath, targetPath);
-    } else {
-      const expectedMemberSha256 = expectedInstalledSha256(options.tool, options.version, entry);
-      const memberBuf = extractTarGzMember(downloadBuffer, entry.member);
-      const actualMemberSha256 = crypto.createHash('sha256').update(memberBuf).digest('hex');
-      if (actualMemberSha256 !== expectedMemberSha256) {
-        throw new ToolChecksumMismatchError(
-          `Checksum mismatch for ${options.tool} ${options.version} member "${entry.member}": expected ${expectedMemberSha256}, got ${actualMemberSha256}`
-        );
-      }
-      installedSize = memberBuf.length;
-      await writeTempFile(tempMemberPath, memberBuf, 0o755);
-      fs.renameSync(tempMemberPath, targetPath);
-    }
+    await fs.promises.writeFile(tempDownloadPath, downloadBuffer, { mode: 0o755, flag: 'wx' });
+    fs.renameSync(tempDownloadPath, targetPath);
 
     const markerContent = Buffer.from(
-      JSON.stringify({ sha256: entry.sha256, size: installedSize }, null, 2) + '\n',
+      JSON.stringify({ sha256: entry.sha256, size: downloadBuffer.length }, null, 2) + '\n',
       'utf8'
     );
-    await writeTempFile(tempMarkerPath, markerContent, 0o644);
+    await fs.promises.writeFile(tempMarkerPath, markerContent, { mode: 0o644, flag: 'wx' });
     fs.renameSync(tempMarkerPath, markerPath);
 
     return {
@@ -305,7 +291,7 @@ async function downloadAndVerify(
     if (stallTimer) {
       clearTimeout(stallTimer);
     }
-    for (const p of [tempDownloadPath, tempMemberPath, tempMarkerPath]) {
+    for (const p of [tempDownloadPath, tempMarkerPath]) {
       if (fs.existsSync(p)) {
         try {
           fs.unlinkSync(p);
@@ -326,46 +312,30 @@ export async function installTool(options: InstallToolOptions): Promise<InstallT
   const lock = ToolsLockSchema.parse(rawLock);
   const platform = options.platform ?? getCurrentPlatform();
   const entry: PlatformEntry = resolveTool(options.tool, options.version, platform, lock);
-  // Fail fast, before any download: a tar.gz entry must pin its member hash (memberSha256).
-  expectedInstalledSha256(options.tool, options.version, entry);
 
   const targetBinDir = effectiveBinDir();
+  assertSafeBinDir(targetBinDir);
   fs.mkdirSync(targetBinDir, { recursive: true, mode: 0o700 });
-  try {
-    fs.chmodSync(targetBinDir, 0o700);
-  } catch {
-    // ignore
-  }
+  fs.chmodSync(targetBinDir, 0o700);
 
   cleanupTempFiles(targetBinDir);
 
   const targetPath = path.join(targetBinDir, `${options.tool}-${options.version}`);
   const markerPath = `${targetPath}.verified`;
+  const label = `Tool "${options.tool}" version "${options.version}"`;
 
-  // Idempotent: valid only if binary is a regular file (not symlink), size > 0,
-  // and marker is valid JSON matching the file size and lock sha256
+  // Idempotent: reuse only when full binary verification (including sha256) passes
   if (fs.existsSync(targetPath) && fs.existsSync(markerPath)) {
     try {
-      const lstat = fs.lstatSync(targetPath);
-      if (!lstat.isSymbolicLink() && lstat.isFile() && lstat.size > 0) {
-        const markerRaw = fs.readFileSync(markerPath, 'utf8');
-        const marker = JSON.parse(markerRaw);
-        if (
-          marker &&
-          typeof marker === 'object' &&
-          marker.size === lstat.size &&
-          marker.sha256 === entry.sha256
-        ) {
-          return {
-            tool: options.tool,
-            version: options.version,
-            path: targetPath,
-            downloaded: false,
-          };
-        }
-      }
+      verifyInstalledBinary(targetPath, markerPath, label, entry);
+      return {
+        tool: options.tool,
+        version: options.version,
+        path: targetPath,
+        downloaded: false,
+      };
     } catch {
-      // on read/parse error, proceed to reinstall and repair
+      // On verification failure, proceed to reinstall and repair
     }
   }
 
@@ -375,7 +345,7 @@ export async function installTool(options: InstallToolOptions): Promise<InstallT
       return await downloadAndVerify(options, entry, targetPath, markerPath);
     } catch (err) {
       lastError = err;
-      if (err instanceof ToolChecksumMismatchError) {
+      if (err instanceof ToolChecksumMismatchError || err instanceof NonRetryableDownloadError) {
         throw err;
       }
       if (attempt < 3) {
@@ -391,6 +361,7 @@ export async function installAllTools(options: {
   lock?: ToolsLock;
   platform?: Platform;
   stallTimeoutMs?: number;
+  overallTimeoutMs?: number;
   fetch?: typeof fetch;
   onToolInstalled?: (result: InstallToolResult) => void;
 } = {}): Promise<InstallToolResult[]> {
@@ -407,6 +378,7 @@ export async function installAllTools(options: {
         platform,
         lock,
         stallTimeoutMs: options.stallTimeoutMs,
+        overallTimeoutMs: options.overallTimeoutMs,
         fetch: options.fetch,
       });
       if (options.onToolInstalled) {

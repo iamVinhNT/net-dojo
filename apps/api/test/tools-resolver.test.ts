@@ -11,7 +11,6 @@ import {
   toolPath,
   toolBinaryAbsent,
   resolveTool,
-  expectedInstalledSha256,
   ToolChecksumMismatchError,
   clearBinaryHashCacheForTesting,
 } from '../src/tools/index.js';
@@ -229,7 +228,7 @@ describe('tools/schema and resolver', () => {
       expect(() => toolPath('kind', 'v0.33.0')).toThrow(/symbolic link/i);
     });
 
-    it('rejects prototype property names in resolveTool and fails closed on tar.gz without memberSha256', () => {
+    it('rejects prototype property names in resolveTool', () => {
       const lock: ToolsLock = {
         tools: {
           kind: {
@@ -251,15 +250,6 @@ describe('tools/schema and resolver', () => {
       expect(() => resolveTool('constructor', 'v0.33.0', 'linux-amd64', lock)).toThrow(
         /not found in lockfile/i
       );
-
-      expect(() =>
-        expectedInstalledSha256('kind', 'v0.33.0', {
-          url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind.tar.gz',
-          sha256: 'a'.repeat(64),
-          kind: 'tar.gz',
-          member: 'kind',
-        })
-      ).toThrow(/memberSha256/i);
     });
   });
 });
