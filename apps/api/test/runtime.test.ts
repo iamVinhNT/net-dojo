@@ -4,6 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES, LAB_ERROR_CODES, type CheckResult } from '@net-dojo/shared';
 import type { LoadedLab } from '../src/labs/loader/index.js';
+import { DindError } from '../src/env/dind.js';
+import { resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
 import {
   EnvNotReadyError,
   InvalidHintLevelError,
@@ -13,6 +15,7 @@ import {
   LabRuntime,
   LabSetupFailedError,
   clearSandboxLock,
+  runDindSteps,
   withSandboxLock,
   type EvaluateChecksFn,
   type SandboxOps,
@@ -83,6 +86,7 @@ describe('LabRuntime', () => {
   });
 
   afterEach(() => {
+    resetDockerRunner();
     clearSandboxLock();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
@@ -389,9 +393,19 @@ describe('LabRuntime', () => {
     });
     labs = [dindLab, makeLab({ id: 'sandbox-lab' })];
 
-    const ensureDindMock = vi.fn(async () => {});
-    const resetDindWorkloadMock = vi.fn(async () => {});
-    const runDindStepsMock = vi.fn(async () => {});
+    const callOrder: string[] = [];
+    const ensureDindMock = vi.fn(async () => {
+      callOrder.push('ensureDind');
+    });
+    const resetDindWorkloadMock = vi.fn(async () => {
+      callOrder.push('resetDindWorkload');
+    });
+    const runDindStepsMock = vi.fn(async () => {
+      callOrder.push('runDindSteps');
+    });
+    const onBeforeRecreateMock = vi.fn(async () => {
+      callOrder.push('onBeforeSandboxRecreate');
+    });
     const createDindRunnerSpy = vi.fn(() => async () => ({ code: 0, stdout: 'ok', stderr: '' }));
 
     const rt = new LabRuntime({
@@ -411,20 +425,24 @@ describe('LabRuntime', () => {
       },
       evaluateChecks: evaluateChecksMock,
       createDindRunner: createDindRunnerSpy,
+      onBeforeSandboxRecreate: onBeforeRecreateMock,
       logger: { error: vi.fn() },
     });
 
     const startRes = await rt.startLab('fixture-dind');
     expect(startRes.attempt.started).toBe(true);
-    expect(ensureDindMock).toHaveBeenCalledTimes(1);
-    expect(runDindStepsMock).toHaveBeenCalledWith('net-dojo-test-dind-c', dindLab.setup.steps);
+    expect(callOrder).toEqual(['onBeforeSandboxRecreate', 'ensureDind', 'resetDindWorkload', 'runDindSteps']);
     expect(startSandboxMock).not.toHaveBeenCalled();
+
+    // onSandboxDeleted must NOT clear an active dind lab
+    rt.onSandboxDeleted();
+    expect(rt.getActiveLab()?.id).toBe('fixture-dind');
 
     await rt.checkLab('fixture-dind');
     expect(createDindRunnerSpy).toHaveBeenCalledWith('net-dojo-test-dind-c');
 
     await rt.resetLab('fixture-dind');
-    expect(resetDindWorkloadMock).toHaveBeenCalledTimes(1);
+    expect(resetDindWorkloadMock).toHaveBeenCalledTimes(2);
     expect(runDindStepsMock).toHaveBeenCalledTimes(2);
     expect(startSandboxMock).not.toHaveBeenCalled();
 
@@ -435,5 +453,60 @@ describe('LabRuntime', () => {
     await rt.startLab('sandbox-lab');
     rt.onDindDeleted();
     expect(rt.getActiveLab()?.id).toBe('sandbox-lab');
+  });
+
+  it.each([
+    [ERROR_CODES.IMAGE_PRELOAD_FAILED, 'Failed to preload image "busybox"'],
+    [ERROR_CODES.TOOL_CHECKSUM_MISMATCH, 'ttyd sha256 mismatch'],
+  ] as const)('maps DindError(%s) from ensureDind to LabRuntimeError with preserved code', async (code, message) => {
+    const dindLab = makeLab({
+      id: 'fixture-dind',
+      module: 11,
+      competencies: ['net.11.docker-bridge-ports'],
+      env: 'dind',
+      topology: undefined,
+    });
+    labs = [dindLab];
+    const rt = new LabRuntime({
+      getLabs: () => labs,
+      progress,
+      dind: {
+        names: {
+          container: 'net-dojo-test-dind-c',
+          network: 'net-dojo-test-dind-n',
+          volume: 'net-dojo-test-dind-v',
+        },
+        ensureDind: async () => {
+          throw new DindError(code, message);
+        },
+        resetDindWorkload: async () => {},
+        dindState: async () => ({ state: 'error', imageTag: null, startedAt: null, error: message }),
+      },
+      logger: { error: vi.fn() },
+    });
+
+    await expect(rt.startLab('fixture-dind')).rejects.toMatchObject({
+      name: 'LabRuntimeError',
+      code,
+      message,
+      statusCode: 500,
+    });
+  });
+
+  it('runDindSteps invokes executeDocker with exact exec <dind> <argv>', async () => {
+    const calls: string[][] = [];
+    setDockerRunner(async (_cmd, fullArgs) => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      calls.push(args);
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+
+    await runDindSteps('net-dojo-test-dind-c', [
+      { node: 'dind', argv: ['/usr/local/bin/docker', 'ps', '-a'] },
+    ]);
+
+    expect(calls).toEqual([
+      ['exec', 'net-dojo-test-dind-c', '/usr/local/bin/docker', 'ps', '-a'],
+    ]);
   });
 });

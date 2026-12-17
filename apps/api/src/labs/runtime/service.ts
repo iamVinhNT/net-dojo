@@ -181,7 +181,10 @@ export class LabRuntime {
   }
 
   onSandboxDeleted(): void {
-    this.attempts.onSandboxDeleted();
+    const env = this.getActiveLab()?.env;
+    if (!env || env === 'sandbox') {
+      this.attempts.onSandboxDeleted();
+    }
   }
 
   onDindDeleted(): void {
@@ -221,7 +224,9 @@ export class LabRuntime {
   private async startDindLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
     return withSandboxLock(async () => {
       try {
+        await this.onBeforeSandboxRecreate();
         await this.dind.ensureDind(this.dind.names);
+        await this.dind.resetDindWorkload(this.dind.names);
         const runStepsFn = this.dind.runDindSteps ?? runDindSteps;
         await runStepsFn(this.dind.names.container, lab.setup.steps);
       } catch (err) {

@@ -14,6 +14,20 @@ const ABSENT_ENV: EnvState = {
   startedAt: null,
 };
 
+async function safeEnvState(fn: () => Promise<EnvState>): Promise<EnvState> {
+  try {
+    return await fn();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      state: 'error',
+      imageTag: null,
+      startedAt: null,
+      error: message.slice(0, 2000) || 'Environment check failed',
+    };
+  }
+}
+
 export const getEnvRoute: RouteDefinition<unknown, unknown, unknown, EnvStatusResponse> = {
   method: 'GET',
   path: '/api/env',
@@ -22,7 +36,10 @@ export const getEnvRoute: RouteDefinition<unknown, unknown, unknown, EnvStatusRe
     response: EnvStatusResponse,
   },
   handler: async () => {
-    const [sandbox, dind] = await Promise.all([sandboxState(), dindState()]);
+    const [sandbox, dind] = await Promise.all([
+      safeEnvState(() => sandboxState()),
+      safeEnvState(() => dindState()),
+    ]);
     return {
       sandbox,
       dind,

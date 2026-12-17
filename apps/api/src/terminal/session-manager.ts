@@ -205,7 +205,7 @@ export function buildDindTtydExecArgs(opts: {
   return [
     '/bin/sh',
     '-c',
-    `exec ${TTYD_BIN} -i "$1" -p "$2" -c "$${TTYD_CREDENTIAL_ENV}" -W sh`,
+    `c="$${TTYD_CREDENTIAL_ENV}"; unset ${TTYD_CREDENTIAL_ENV}; exec ${TTYD_BIN} -i "$1" -p "$2" -c "$c" -W sh`,
     '_',
     opts.ip,
     String(opts.port),
@@ -587,13 +587,13 @@ export async function markSessionDeadAndScheduleTeardown(
  * callers already hold it.
  */
 export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
-  const toClose = [...sessions.values()].filter((s) => s.env === 'sandbox');
+  const toClose = [...sessions.values()];
   await Promise.all(
     toClose.map((session) =>
       teardownSession(session, {
         killProcess: opts.killProcesses ?? true,
         closeCode: 1001,
-        closeReason: 'Sandbox environment reset',
+        closeReason: session.env === 'dind' ? 'Dind environment reset' : 'Sandbox environment reset',
       }),
     ),
   );

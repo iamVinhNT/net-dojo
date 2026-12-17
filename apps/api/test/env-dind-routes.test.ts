@@ -113,7 +113,49 @@ describe('/api/env dind routes and exam gate (T11)', () => {
     }
   });
 
+  it('GET /api/env catches per-env Docker errors and reports state error without losing sandbox status', async () => {
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      if (args[0] === 'container' && args[1] === 'inspect' && args[4] === 'net-dojo-sandbox') {
+        return {
+          exitCode: 0,
+          stdout: '/net-dojo-sandbox\ttrue\tnet-dojo-sandbox:abc\t2026-12-17T10:00:00Z\n',
+          stderr: '',
+        };
+      }
+      if (args[0] === 'container' && args[1] === 'inspect' && args[4] === 'net-dojo-dind') {
+        throw new Error('dind inspect boom');
+      }
+      return { exitCode: 1, stdout: '', stderr: 'No such container' };
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const res = await injectLocal(server, { method: 'GET', url: '/api/env' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({
+        sandbox: {
+          state: 'running',
+          imageTag: 'net-dojo-sandbox:abc',
+          startedAt: '2026-12-17T10:00:00Z',
+        },
+        dind: {
+          state: 'error',
+          imageTag: null,
+          startedAt: null,
+          error: 'dind inspect boom',
+        },
+        k8s: { state: 'absent', imageTag: null, startedAt: null },
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
   it('returns 409 EXAM_IN_PROGRESS for DELETE /api/env/dind and Start of a dind lab while an exam is active', async () => {
+    setDockerRunner(async () => {
+      throw new Error('Docker must not be called when exam gate is closed');
+    });
     setExamEngine(fakeEngine(true));
     const server = buildServer({ logger: false });
     try {

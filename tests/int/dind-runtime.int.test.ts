@@ -227,9 +227,45 @@ describe.skipIf(skipDocker)('dind-runtime integration (AC3, AC11, AC15)', () => 
         expect(out).toContain('lab-setup-box');
         expect(out).not.toContain('lab-worker');
         expect(out).not.toContain(decoyContainer);
+
+        client.sendInput('echo "CRED=x${NET_DOJO_TTYD_CREDENTIAL}y"; echo __CRED_DONE__\n');
+        const credOut = await client.waitForOutput('__CRED_DONE__', 10_000);
+        expect(credOut).toContain('CRED=xy');
       } finally {
         client.close();
       }
+
+      // 7. Second Start of the same dind lab and Start with a leftover container both reset workload cleanly
+      const leftoverRes = await run('docker', [
+        'exec',
+        dindNames.container,
+        'docker',
+        'run',
+        '-d',
+        '--name',
+        'leftover-box',
+        images.busybox!.ref,
+        'sleep',
+        '60',
+      ]);
+      expect(leftoverRes.code, leftoverRes.stderr).toBe(0);
+
+      const secondStart = await api('POST', '/api/labs/fixture-dind/start');
+      expect(secondStart.status).toBe(200);
+      expect(secondStart.json.attempt.started).toBe(true);
+
+      const innerPs = await run('docker', [
+        'exec',
+        dindNames.container,
+        'docker',
+        'ps',
+        '-a',
+        '--format',
+        '{{.Names}}',
+      ]);
+      expect(innerPs.code, innerPs.stderr).toBe(0);
+      expect(innerPs.stdout).toContain('lab-setup-box');
+      expect(innerPs.stdout).not.toContain('leftover-box');
     },
     180_000,
   );

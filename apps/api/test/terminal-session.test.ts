@@ -431,12 +431,12 @@ describe('Terminal Session Manager', () => {
   });
 
   describe('dind target sessions (T11)', () => {
-    it('buildDindTtydExecArgs runs /bin/sh -c exec ttyd with sh and passes credential via env only', () => {
+    it('buildDindTtydExecArgs unsets NET_DOJO_TTYD_CREDENTIAL before exec ttyd with sh', () => {
       const argv = buildDindTtydExecArgs({ ip: '172.19.0.2', port: 7681 });
       expect(argv).toEqual([
         '/bin/sh',
         '-c',
-        'exec /usr/local/bin/ttyd -i "$1" -p "$2" -c "$NET_DOJO_TTYD_CREDENTIAL" -W sh',
+        'c="$NET_DOJO_TTYD_CREDENTIAL"; unset NET_DOJO_TTYD_CREDENTIAL; exec /usr/local/bin/ttyd -i "$1" -p "$2" -c "$c" -W sh',
         '_',
         '172.19.0.2',
         '7681',
@@ -509,6 +509,12 @@ describe('Terminal Session Manager', () => {
       expect(execCalls[0]!.env?.NET_DOJO_TTYD_CREDENTIAL).toBe(session.credential);
 
       await closeDindSessions();
+      expect(listSessions()).toHaveLength(0);
+
+      // closeSandboxSessions also closes dind sessions (used by exam/server owner-change hooks)
+      const s2 = await startSession('dind', 'dind');
+      expect(listSessions().map((s) => s.id)).toContain(s2.id);
+      await closeSandboxSessions();
       expect(listSessions()).toHaveLength(0);
     });
   });
