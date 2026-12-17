@@ -420,7 +420,7 @@ Depends on: T12
 Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, bước job trong `apps/api/src/routes/env.ts` (hoặc nơi T12 ghép job), test tương ứng
 Off limits: `exam/`, `packages/shared/`
 Shared interface/resource: Docker host, test_RAM 4 GiB (cluster cộng controller)
-Status: candidate `d7742f7` (worker: int `workstation k8s-runtime gateway` 3/3; RAM cluster + controller 1336 MiB, image thêm 115,5 MiB, trong giới hạn OQ2). Sửa luôn `importImages` (giữ digest multi-arch, `ctr import --local --digests --index-name`). Review correctness và sandbox-isolation vòng 1 đang chạy.
+Status: ACCEPT. Gộp `79f5746`. Vòng 1: correctness PASS, sandbox-isolation PASS. `verify changed` PASSED tree `f5a2c857d56f` (815 test). OQ2: RAM cluster + controller 1336 MiB, image thêm 115,5 MiB. Follow-up (T17): kiểm sha256 manifest trước khi tạo cluster (hiện kiểm sau, lỗi thì phải Delete); image `envoyproxy/ratelimit` chưa ghim (chỉ cần nếu bật rate limit); `docker save` không `--platform` phụ thuộc Docker 29 (ghi vào `context/`); int gateway chưa cắt Internet của `net-dojo-kind`; 5 container `kube-dojo-decoy-*` sót từ `tests/int/global-setup.ts` (16–18/12) cần hỏi người dùng trước khi xóa và sửa teardown. Giao T16: proxy Service của Envoy phải là ClusterIP (EnvoyProxy qua parametersRef).
 
 ### Task 13 (`sc-m11`): Lab module 11
 Type: implement    Size: M
@@ -494,7 +494,7 @@ Depends on: T12, T12b
 Write scope (sole owner): `labs/m12/coredns-ndots-incident/`, `labs/m12/gateway-netpol/`
 Off limits: mã, `versions/`
 Shared interface/resource: như T15. Hai worker xếp hàng qua `flock`.
-Status: todo
+Status: dispatched `ctx_2d7beb94ad3a` (thêm: chuyển harness k8s sang preload mặc định và gọi `installEnvoyGateway`)
 
 ### Cuối (lead)
 
@@ -588,3 +588,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 23:55 | Gộp T13; T12 vòng 2 review | 22 | - | - | - | 1 |
 | 2026-12-17 23:58 | Gộp T12; start T12b, T15 | 22 | 5,35 | 17,7 GiB | 4 (RAM_free 6,7 GiB sau test kind 4 + 3 GiB) | 2 |
 | 2026-12-18 05:45 | Gộp T15; T12b review | 22 | - | - | - | 1 |
+| 2026-12-18 06:05 | Gộp T12b; start T16 | 22 | 22,35 (vừa chạy verify) | 18,9 GiB | 1 (chỉ còn T16) | 1 |
