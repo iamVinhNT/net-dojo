@@ -404,7 +404,7 @@ Depends on: T9, T10, T11
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/`, test tương ứng, `tests/int/k8s-runtime.int.test.ts`
 Off limits: `env/*.ts` (chỉ gọi), `exam/`
 Shared interface/resource: Docker host, test_RAM 3 GiB
-Status: candidate `75b948a` (worker_done; `verify changed` PASSED tree `5776aab84227`, int `k8s-runtime dind-runtime terminal` 4/4). Review correctness và sandbox-isolation vòng 1 đang chạy.
+Status: REPAIR. Vòng 1 (`75b948a`): correctness BLOCK và sandbox-isolation BLOCK cùng một lỗi: hai `POST /api/env/k8s` đồng thời đều 202, job thứ hai rollback xóa cluster đang dựng; `DELETE` cùng kiểu. Sửa bằng `startEnvJob` nguyên tử. Kèm: trạng thái `creating` chỉ cho `k8s:create`, lỗi job create hiện jobId; view node `maxBuffer` → truncated. Follow-up chưa giao: loader chưa cấm hai lab khai trùng namespace `lab-*` (giao T15); setup của lab chạy kubectl tùy ý, chỉ review nội dung kiểm; int chỉ phủ view `nft-ruleset`.
 
 ### Task 12b (`sc-gateway`): Cài Envoy Gateway vào cluster khi tạo
 Type: implement    Size: S
