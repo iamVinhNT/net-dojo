@@ -1,5 +1,4 @@
 import path from 'node:path';
-import process from 'node:process';
 import { defaultLabsDir, validateLabs } from '../labs/loader/index.js';
 
 function resolveTargetDir(args: string[]): string {

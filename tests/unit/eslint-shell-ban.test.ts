@@ -37,6 +37,21 @@ describe('ESLint shell ban (PRD AC35)', () => {
     "export const m = await import(`node:child_process`);",
     "const n = 'node:child_process';\nexport const m = await import(n);",
     "import { Worker } from 'node:worker_threads';\nexport const w = Worker;",
+    // T8b: eval/new Function/implied-eval, inspector, process/globalThis allow-list, re-exports
+    "eval('process.getBuiltinModule(\"child_process\").exec(\"id\")');",
+    "export const fn = new Function('return process')();",
+    "export const r = (() => {}).constructor('return process')();",
+    "import { getBuiltinModule } from 'node:process';\nexport { getBuiltinModule };",
+    "import proc from 'node:process';\nexport { proc };",
+    "import cluster from 'node:cluster';\nexport { cluster };",
+    "import inspector from 'node:inspector';\nexport { inspector };",
+    "import inspector from 'inspector';\nexport { inspector };",
+    "import inspector from 'node:inspector/promises';\nexport { inspector };",
+    "import inspector from 'inspector/promises';\nexport { inspector };",
+    "export const m = await import('node:inspector');",
+    "const { getBuiltinModule } = process;\nexport { getBuiltinModule };",
+    "const k = 'getBuiltinModule';\nexport const g = Reflect.get(process, k);",
+    "export { spawn } from 'node:child_process';",
   ])('in apps/api/src only tools/exec.ts may reach child_process: rejects %s', async (code) => {
     expect((await errors(code)).length).toBeGreaterThan(0);
   });

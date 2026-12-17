@@ -1,3 +1,4 @@
+import { isBuiltin } from 'node:module';
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
@@ -6,7 +7,25 @@ const CHILD_PROCESS = /^(node:)?child_process$/;
 const CHILD_PROCESS_ANY = /^(node:)?child_process(\/promises)?$/;
 const SHELL_BAN_MESSAGE = 'Run host processes with execFile or spawn and an argv array; a shell is banned (AGENTS.md).';
 const PROCESS_CALL_NAMES = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'fork']);
-const BACKDOOR_PROP_PATTERN = '/^(getBuiltinModule|binding|_linkedBinding|dlopen)$/';
+const PROCESS_ALLOWED_PROPS = '/^(env|argv|exit|cwd|getuid|kill|on|pid|platform|arch)$/';
+const GLOBALTHIS_ALLOWED_PROPS = '/^fetch$/';
+const ALLOWED_BUILTINS = new Set([
+  'path',
+  'fs',
+  'fs/promises',
+  'crypto',
+  'net',
+  'http',
+  'stream/web',
+  'readline',
+  'os',
+]);
+
+function isDisallowedBuiltin(specifier, allowChildProcess) {
+  if (!isBuiltin(specifier) && !CHILD_PROCESS_ANY.test(specifier)) return false;
+  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
+  return !(ALLOWED_BUILTINS.has(name) || (allowChildProcess && name === 'child_process'));
+}
 
 function isUndefinedNode(node) {
   return (
@@ -137,6 +156,60 @@ const processCallArgsPlugin = {
         };
       },
     },
+    'allowed-builtins': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Allow only an explicit allow-list of Node.js built-in modules in apps/api/src.',
+        },
+        schema: [
+          {
+            type: 'object',
+            properties: {
+              allowChildProcess: { type: 'boolean' },
+            },
+            additionalProperties: false,
+          },
+        ],
+        messages: {
+          disallowedBuiltin:
+            "Builtin module '{{specifier}}' is not in the apps/api/src allow-list (child_process boundary).",
+          nonLiteralDynamicImport:
+            'Dynamic import() needs a literal specifier in apps/api/src (child_process boundary).',
+        },
+      },
+      create(context) {
+        const allowChildProcess = Boolean(context.options[0]?.allowChildProcess);
+        function checkSource(sourceNode, allowCp) {
+          if (!sourceNode || typeof sourceNode.value !== 'string') return;
+          if (isDisallowedBuiltin(sourceNode.value, allowCp)) {
+            context.report({
+              node: sourceNode,
+              messageId: 'disallowedBuiltin',
+              data: { specifier: sourceNode.value },
+            });
+          }
+        }
+        return {
+          ImportDeclaration(node) {
+            checkSource(node.source, allowChildProcess);
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source) checkSource(node.source, false);
+          },
+          ExportAllDeclaration(node) {
+            if (node.source) checkSource(node.source, false);
+          },
+          ImportExpression(node) {
+            if (node.source.type !== 'Literal' || typeof node.source.value !== 'string') {
+              context.report({ node: node.source, messageId: 'nonLiteralDynamicImport' });
+              return;
+            }
+            checkSource(node.source, false);
+          },
+        };
+      },
+    },
   },
 };
 
@@ -163,13 +236,6 @@ const EXECUTION_SHELL_IMPORT_BANS = ['child_process', 'node:child_process'].map(
   message: SHELL_BAN_MESSAGE,
 }));
 
-const BYPASS_MODULE_IMPORT_BANS = ['module', 'node:module', 'worker_threads', 'node:worker_threads', 'vm', 'node:vm'].map(
-  (name) => ({
-    name,
-    message: 'This module could load child_process past the exec.ts boundary.',
-  }),
-);
-
 export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
@@ -181,59 +247,57 @@ export default tseslint.config(
     },
   },
   {
-    // API-wide boundary (including tools/exec.ts): ban module/vm/worker_threads, backdoor member access,
-    // non-literal dynamic import(), and enforce net-dojo/process-call-args on child_process calls (AC26).
-    files: ['apps/api/src/**/*.ts'],
+    // API-wide boundary (including tools/exec.ts): builtin allow-list, process/globalThis/global allow-lists,
+    // eval/Function/.constructor bans, and net-dojo/process-call-args on child_process calls (AC26).
+    files: ['apps/api/src/**/*.{ts,mts,cts}'],
     plugins: {
       'net-dojo': processCallArgsPlugin,
     },
     rules: {
-      'no-restricted-imports': ['error', ...EXECUTION_SHELL_IMPORT_BANS, ...BYPASS_MODULE_IMPORT_BANS],
+      'no-eval': 'error',
+      'no-new-func': 'error',
+      'no-restricted-imports': ['error', ...EXECUTION_SHELL_IMPORT_BANS],
       'no-restricted-syntax': [
         'error',
         ...SHELL_BAN_SYNTAX,
         {
-          selector: `MemberExpression[property.name=${BACKDOOR_PROP_PATTERN}]`,
-          message: 'Start processes through apps/api/src/tools/exec.ts.',
+          selector: `Identifier[name='process']:not(MemberExpression[computed=false][property.type='Identifier'][property.name=${PROCESS_ALLOWED_PROPS}] > Identifier.object):not(MemberExpression[computed=false] > Identifier.property):not(Property[computed=false][shorthand=false] > Identifier.key):not(TSPropertySignature[computed=false] > Identifier.key)`,
+          message:
+            'Only allow-listed non-computed properties on process are permitted in apps/api/src (child_process boundary).',
         },
         {
-          selector: `MemberExpression[property.type='Literal'][property.value=${BACKDOOR_PROP_PATTERN}]`,
-          message: 'Start processes through apps/api/src/tools/exec.ts.',
-        },
-        {
-          selector: `MemberExpression[property.type='TemplateLiteral'][property.quasis.length=1][property.quasis.0.value.raw=${BACKDOOR_PROP_PATTERN}]`,
-          message: 'Start processes through apps/api/src/tools/exec.ts.',
+          selector: `Identifier[name='globalThis']:not(MemberExpression[computed=false][property.type='Identifier'][property.name=${GLOBALTHIS_ALLOWED_PROPS}] > Identifier.object):not(MemberExpression[computed=false] > Identifier.property):not(Property[computed=false][shorthand=false] > Identifier.key):not(TSPropertySignature[computed=false] > Identifier.key)`,
+          message:
+            'Only allow-listed non-computed properties on globalThis are permitted in apps/api/src (child_process boundary).',
         },
         {
           selector:
-            "MemberExpression[computed=true]:matches([object.name='process'], [object.type='TSAsExpression'][object.expression.name='process'], [object.type='TSTypeAssertion'][object.expression.name='process'], [object.type='TSNonNullExpression'][object.expression.name='process'], [object.type='TSSatisfiesExpression'][object.expression.name='process'])",
-          message: 'Computed member access on process is forbidden in apps/api/src (child_process boundary).',
+            "Identifier[name='global']:not(MemberExpression[computed=false] > Identifier.property):not(Property[computed=false][shorthand=false] > Identifier.key):not(TSPropertySignature[computed=false] > Identifier.key)",
+          message: 'Direct access to global is forbidden in apps/api/src (child_process boundary).',
         },
         {
-          selector: 'ImportExpression[source.type!="Literal"]',
-          message: 'Dynamic import() needs a literal specifier in apps/api/src (child_process boundary).',
+          selector: "MemberExpression[property.name='constructor']",
+          message: 'Accessing .constructor is forbidden in apps/api/src (child_process boundary).',
         },
         {
-          selector: 'ImportExpression[source.value=/child_process|^(node:)?(module|worker_threads|vm)$/]',
-          message: 'Start processes through apps/api/src/tools/exec.ts.',
+          selector: "MemberExpression[property.type='Literal'][property.value='constructor']",
+          message: 'Accessing .constructor is forbidden in apps/api/src (child_process boundary).',
+        },
+        {
+          selector:
+            "MemberExpression[property.type='TemplateLiteral'][property.quasis.length=1][property.quasis.0.value.raw='constructor']",
+          message: 'Accessing .constructor is forbidden in apps/api/src (child_process boundary).',
         },
       ],
+      'net-dojo/allowed-builtins': ['error', { allowChildProcess: false }],
       'net-dojo/process-call-args': 'error',
     },
   },
   {
-    // Outside tools/exec.ts, child_process itself is also banned.
-    files: ['apps/api/src/**/*.ts'],
-    ignores: ['apps/api/src/tools/exec.ts'],
+    // tools/exec.ts is the only API module allowed to import child_process.
+    files: ['apps/api/src/tools/exec.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        ...['child_process', 'node:child_process', 'child_process/promises', 'node:child_process/promises'].map((name) => ({
-          name,
-          message: 'Start processes through apps/api/src/tools/exec.ts (run, runStream).',
-        })),
-        ...BYPASS_MODULE_IMPORT_BANS,
-      ],
+      'net-dojo/allowed-builtins': ['error', { allowChildProcess: true }],
     },
   },
   {
