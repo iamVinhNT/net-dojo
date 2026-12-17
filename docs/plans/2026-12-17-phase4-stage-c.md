@@ -494,7 +494,7 @@ Depends on: T12, T12b
 Write scope (sole owner): `labs/m12/coredns-ndots-incident/`, `labs/m12/gateway-netpol/`
 Off limits: mã, `versions/`
 Shared interface/resource: như T15. Hai worker xếp hàng qua `flock`.
-Status: dispatched `ctx_2d7beb94ad3a` (thêm: chuyển harness k8s sang preload mặc định và gọi `installEnvoyGateway`)
+Status: REPAIR (`ctx_d40191044fcd`). Candidate `e885fd3` (harness m12 6/6, coverage m12 đủ). Correctness harness vòng 1 PASS. Lab-content vòng 1 BLOCK: lab sự cố DNS không tái hiện triệu chứng (glibc vẫn áp search list, check chỉ grep `ndots`); một NetworkPolicy cho phép tất cả cộng xóa pod bị chặn qua mọi check; lesson sự cố nêu thẳng lỗi cài sẵn; `netpol-exists` từ chối policy hợp lệ dùng `matchExpressions`. Đã xác nhận: kindnet thực thi NetworkPolicy, proxy Envoy là ClusterIP.
 
 ### Cuối (lead)
 
