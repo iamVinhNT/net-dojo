@@ -222,7 +222,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/env/dind.ts`, `apps/api/test/env-dind.test.ts`, `tests/int/dind-env.int.test.ts`
 Off limits: `env/sandbox.ts`, `docker/`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 1 GiB
-Status: REPAIR. Vòng 1 correctness BLOCK: `ensureDind` không idempotent sau lỗi giữa chừng (trạng thái `running` dù thiếu ttyd/image). Gửi sửa `ctx_2e33b9f760d8`: marker sẵn sàng trong container, chạy lại bước còn thiếu, kiểm image sau tag, khóa theo tên. Review sandbox-isolation vòng 1 đang chạy.
+Status: REPAIR vòng 2. Vòng 1: correctness BLOCK (`ensureDind` không idempotent), sandbox-isolation PASS kèm 6 follow-up. Bản sửa `830ec3a` (worker: `verify changed` PASSED tree `14f1f3edaf57`, `dind-env` 4/4); review correctness và sandbox-isolation vòng 2 đang chạy.
 
 ### Task 5 (`sc-eval`): Loader theo env và check `resource`
 Type: implement    Size: M
@@ -267,7 +267,7 @@ Depends on: T1
 Write scope (sole owner): `apps/web/`, `tests/e2e/`
 Off limits: `apps/api/`, `packages/shared`
 Shared interface/resource: fake API trong `tests/e2e/helpers` (chỉ T6 sửa)
-Status: candidate `9f6f97e` (worker_done); review correctness và UI vòng 1 đang chạy
+Status: REPAIR. Vòng 1: correctness BLOCK và UI BLOCK (lỗi Create cluster/Retry bị nuốt khi thẻ k8s đã hiện); AC18, AC24 đạt. Gửi sửa `ctx_7e7673b9bf4f` kèm 10 follow-up.
 
 ### Task 7 (`sc-m03`): 3 regex m03 chạy tuyến tính
 Type: implement    Size: XS
@@ -281,7 +281,7 @@ Depends on: T1 (chỉ để tách nhánh sau hợp đồng)
 Write scope (sole owner): `labs/m03/`, `apps/api/test/lab-regex-budget.test.ts`
 Off limits: mọi mã
 Shared interface/resource: Docker host (khóa `flock`)
-Status: candidate `81ddac3` (worker_done); review lab-content vòng 1 đang chạy
+Status: ACCEPT. Gộp `68ef218`. Lab-content vòng 1 PASS. `verify changed` PASSED tree `cfe6d0289b27` (lần đầu fail `shell.test.tsx` do tải cao, chạy lại pass). Worktree và nhánh đã xóa. Follow-up: bỏ assert `^(?=` trong `lab-regex-budget.test.ts`; nội dung cũ `nat-conntrack-incident/lab.yaml:16` và tiêu đề lộ lỗi cài sẵn (cần sửa theo triệu chứng, đưa vào T17 hoặc task nội dung).
 
 ### Task 8 (`sc-lint`): Luật ESLint cho spread và options qua biến
 Type: implement    Size: S
@@ -299,7 +299,7 @@ Depends on: T1
 Write scope (sole owner): `eslint.config.mjs`, `tests/unit/` (file của luật), comment trong `apps/api/src/tools/exec.ts` nếu cần
 Off limits: logic của `exec.ts`
 Shared interface/resource: `exec.ts`: T2 không sửa file này
-Status: candidate `24e9cbc` (worker_done). Vòng 1 correctness PASS; review sandbox-isolation đang chạy. `verify changed` của worker fail ở `lab-regex-budget.test.ts` quá 5 s khi load ~33 (reviewer: do tải, chạy riêng 12/12 trong 3,7 s)
+Status: REPAIR vòng 2. Vòng 1: correctness PASS, sandbox-isolation BLOCK (B1–B5: bypass bằng alias, spread đối số, khóa tính toán, `process[...]`, `exec.ts` miễn cả khối). Bản sửa `c8491f4` (worker: 48 test lint, `verify changed` PASSED tree `f90ee3d6c134`); review sandbox-isolation vòng 2 đang chạy.
 
 ### Checkpoint 1 (sau wave 1)
 - [ ] T2–T8 đã gộp vào `phase4-stage-c`, mỗi task có review PASS
@@ -547,3 +547,7 @@ Không có câu nào chặn plan. OQ1 và OQ2 của spec được T0 trả lời
 | 2026-12-17 20:48 | T2, T5 xong; start T7 | 22 | 13,50 | 14,3 GiB | 4 (CPU_free 8,5 → 4) | 4 |
 | 2026-12-17 20:52 | T3 gộp và dọn; start T8 | 22 | 13,37 | 15,6 GiB | 4 | 4 |
 | 2026-12-17 20:58 | Start wave 2 lượt 1: T10, T9 (T11 chờ T4) | 22 | 7,92 | 14,8 GiB | 4 (RAM_free 9,8 GiB trước T10; 6,8 GiB sau khi tính 3 GiB kind) | 3 |
+
+Ghi chú lead 2026-12-17 21:05:
+- `d633626`, `cba7521` (lead, cho T10): `exec.ts` nhận override `KIND_EXPERIMENTAL_DOCKER_NETWORK` chỉ khi là `net-dojo-kind` hoặc `net-dojo-test-*`; `KUBECONFIG` vẫn cấm. Review sandbox-isolation vòng 1 PASS; follow-up (`--kubeconfig` tuyệt đối không rỗng, xóa network kind theo tên) đã gửi T10.
+- Test chập chờn khi nhiều worker chạy song song: `apps/web/test/shell.test.tsx` (LabDetailPage, tải cao) và `tools-exec.test.ts` F1 (`pgrep` toàn máy thấy `sleep 4` của worktree khác). Follow-up cho T17: lọc `pgrep` theo PID cha hoặc dùng lệnh có dấu riêng.
