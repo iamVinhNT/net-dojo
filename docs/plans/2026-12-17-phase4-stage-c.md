@@ -365,7 +365,7 @@ Depends on: T4, T5
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/{env,labs,terminal}.ts`, test tương ứng, `tests/int/dind-runtime.int.test.ts`
 Off limits: `env/dind.ts` (chỉ gọi), `exam/`
 Shared interface/resource: `routes/env.ts` (T12 sửa tiếp sau khi T11 đã gộp)
-Status: candidate `0f19561` (worker_done gửi lại sau khi terminal điều phối đổi; `verify changed` PASSED tree `c52e02ad2315`, int `dind-runtime terminal` 3/3 sau `sandbox:build`). Review correctness và sandbox-isolation vòng 1 đang chạy.
+Status: ACCEPT. Gộp `beddf19`. Vòng 1: correctness BLOCK và sandbox-isolation BLOCK (Start lần hai lỗi vì workload cũ); vòng 2: cả hai PASS. `verify changed` PASSED tree `240bce59f098` (791 test). Follow-up (giao T12): đổi tên `closeSandboxSessions` thành `closeAllSessions`, DELETE sandbox chỉ đóng phiên sandbox; sửa chờ `__CRED_DONE__` chập chờn. Ghi nhận: shell dind sống qua Reset (dind vẫn còn); credential ttyd nằm trong argv của ttyd bên trong dind (giống sandbox, đã chấp nhận).
 
 ### Task 8b (`sc-lint2`): Đóng các bypass lint còn lại
 Type: implement    Size: S
@@ -404,7 +404,7 @@ Depends on: T9, T10, T11
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/`, test tương ứng, `tests/int/k8s-runtime.int.test.ts`
 Off limits: `env/*.ts` (chỉ gọi), `exam/`
 Shared interface/resource: Docker host, test_RAM 3 GiB
-Status: todo
+Status: dispatched `ctx_1e4108dfa766`
 
 ### Task 13 (`sc-m11`): Lab module 11
 Type: implement    Size: M
@@ -424,7 +424,7 @@ Depends on: T11
 Write scope (sole owner): `labs/m11/`
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 1 GiB
-Status: dispatched `ctx_ad8b6225213c` sớm (trước khi T11 gộp, người dùng bảo làm tiếp): viết nội dung và `labs:validate` trước, harness sau khi T11 gộp.
+Status: candidate `e6b7371` (nội dung, `labs:validate` OK); review lab-content vòng 1 đang chạy; worker được báo rebase và chạy harness m11 sau khi T11 gộp.
 
 ### Task 14 (`sc-isolation`): Test cô lập cho dind, workstation và node kind
 Type: implement    Size: M
@@ -568,3 +568,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 21:45 | Start T14 (T11 đang chạy, T8b sửa) | 22 | 5,52 | 17,6 GiB | 4 (RAM_free 9,6 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 3 |
 | 2026-12-17 21:55 | Gộp T8b, T14; `verify changed` PASSED tree `6b71a78ea28f` (781 test). Chờ T11 | 22 | – | – | – | 1 |
 | 2026-12-17 22:45 | Start T13 sớm (T11 đang review) | 22 | 0,83 | 18,2 GiB | 4 | 2 |
+| 2026-12-17 23:05 | Gộp T11; start T12 | 22 | 4,93 | 16,1 GiB | 4 (RAM_free 8,1 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 2 |
