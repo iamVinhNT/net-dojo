@@ -181,15 +181,22 @@ describe('env/k8s', () => {
       await expect(deleteCluster(ctx, { clusterName: badCluster })).rejects.toBeInstanceOf(ForeignNameError);
     }
 
-    for (const badNet of ['kind', 'bridge', 'kube-dojo-net', 'net-dojo-other']) {
+    for (const badNet of ['kind', 'bridge', 'kube-dojo-net', 'net-dojo-other', 'net-dojo-net', 'net-dojo-sandbox']) {
       await expect(ensureKindNetwork(badNet)).rejects.toBeInstanceOf(ForeignNameError);
       await expect(createCluster(ctx, { networkName: badNet })).rejects.toBeInstanceOf(ForeignNameError);
       await expect(deleteCluster(ctx, { networkName: badNet })).rejects.toBeInstanceOf(ForeignNameError);
     }
 
-    for (const badKubeconfig of ['', 'kubeconfig', '.data/kubeconfig', 'relative/kubeconfig']) {
-      await expect(createCluster(ctx, { kubeconfigPath: badKubeconfig })).rejects.toThrow(/absolute path/i);
-      await expect(deleteCluster(ctx, { kubeconfigPath: badKubeconfig })).rejects.toThrow(/absolute path/i);
+    for (const badKubeconfig of [
+      '',
+      'kubeconfig',
+      '.data/kubeconfig',
+      'relative/kubeconfig',
+      '/tmp/outside-data-dir-kubeconfig',
+      tmpDir,
+    ]) {
+      await expect(createCluster(ctx, { kubeconfigPath: badKubeconfig })).rejects.toThrow(/kubeconfig/i);
+      await expect(deleteCluster(ctx, { kubeconfigPath: badKubeconfig })).rejects.toThrow(/kubeconfig/i);
     }
 
     expect(dockerCalls).toHaveLength(0);
@@ -269,10 +276,20 @@ describe('env/k8s', () => {
     });
     expect(createCall!.env).not.toHaveProperty('KUBECONFIG');
 
-    // Every kind call has DOCKER_HOST from default context
+    // Every kind call is either `get nodes|clusters|kubeconfig` (no --kubeconfig flag)
+    // or carries --kubeconfig <non-empty absolute path>, and never sets KUBECONFIG in env.
     for (const call of kindCalls) {
       expect(call.env?.DOCKER_HOST).toBe('unix:///var/run/docker.sock');
       expect(call.env).not.toHaveProperty('KUBECONFIG');
+      const isGetSubcommand =
+        call.args[0] === 'get' && ['nodes', 'clusters', 'kubeconfig'].includes(call.args[1] ?? '');
+      if (!isGetSubcommand) {
+        const idx = call.args.indexOf('--kubeconfig');
+        expect(idx).toBeGreaterThan(-1);
+        const val = call.args[idx + 1] ?? '';
+        expect(val.length).toBeGreaterThan(0);
+        expect(path.isAbsolute(val)).toBe(true);
+      }
     }
 
     // Internal kubeconfig written with mode 0600
@@ -284,13 +301,13 @@ describe('env/k8s', () => {
     expect(lines).toContain('Creating cluster...');
   });
 
-  it('importImages fails with IMAGE_PRELOAD_FAILED and names the image on failure', async () => {
+  it('importImages fails with IMAGE_PRELOAD_FAILED and includes ProcessError stderr', async () => {
     installFakeDocker((args) => {
       if (args[2] === 'image' && args[3] === 'inspect') {
         return { exitCode: 1, stderr: 'No such image' };
       }
       if (args[2] === 'pull') {
-        return { exitCode: 1, stderr: 'manifest unknown' };
+        return { exitCode: 1, stderr: 'manifest unknown: broken:1.0 not found' };
       }
       return { stdout: '' };
     });
@@ -317,8 +334,181 @@ describe('env/k8s', () => {
     ).rejects.toMatchObject({
       name: 'ImagePreloadError',
       code: ERROR_CODES.IMAGE_PRELOAD_FAILED,
-      message: expect.stringContaining('docker.io/library/broken:1.0'),
+      message: expect.stringMatching(/docker\.io\/library\/broken:1\.0.*manifest unknown: broken:1\.0 not found/),
     });
+  });
+
+  it('importImages checks crictl images on every node with exact repo and tag on the same line', async () => {
+    installFakeDocker((args) => {
+      if (args[2] === 'image' && args[3] === 'inspect') {
+        return {
+          stdout: JSON.stringify([
+            'docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec',
+          ]),
+        };
+      }
+      if (args[2] === 'exec' && args[4] === 'crictl') {
+        const node = args[3];
+        if (node === 'net-dojo-k8s-worker') {
+          // Unrelated repo and unrelated tag on different lines must NOT match
+          return {
+            stdout: [
+              'IMAGE                        TAG     IMAGE ID',
+              'docker.io/library/busybox    1.36    aaa',
+              'docker.io/library/alpine     1.37    bbb',
+            ].join('\n'),
+          };
+        }
+        return { stdout: 'IMAGE                           TAG     IMAGE ID\ndocker.io/library/busybox       1.37    abc\n' };
+      }
+      return { stdout: '' };
+    });
+
+    installFakeKind((args) => {
+      if (args[0] === 'get' && args[1] === 'nodes') {
+        return { stdout: 'net-dojo-k8s-control-plane\nnet-dojo-k8s-worker\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const { ctx } = makeFakeJobContext();
+    await expect(
+      importImages(ctx, {
+        images: [
+          {
+            name: 'busybox',
+            ref: 'docker.io/library/busybox:1.37',
+            digest: 'sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec',
+            use: ['kind'],
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ImagePreloadError);
+  });
+
+  it('importImages pulls by ref@digest, saves by ref@digest, and tags inside nodes when host tag has another digest', async () => {
+    const pinnedDigest = 'sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec';
+    const pinnedRef = `docker.io/library/busybox:1.37@${pinnedDigest}`;
+    installFakeDocker((args) => {
+      if (args[2] === 'image' && args[3] === 'inspect') {
+        const target = args[args.length - 1];
+        if (target === 'docker.io/library/busybox:1.37') {
+          return { stdout: JSON.stringify(['docker.io/library/busybox@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff']) };
+        }
+        if (target === pinnedRef) {
+          return { stdout: JSON.stringify([`docker.io/library/busybox@${pinnedDigest}`]) };
+        }
+      }
+      if (args[2] === 'exec' && args[4] === 'ctr' && args[8] === 'import') {
+        return { stdout: 'unpacking import-2026-12-17 (sha256:1234)...done\n' };
+      }
+      if (args[2] === 'exec' && args[4] === 'crictl') {
+        return { stdout: 'IMAGE                           TAG     IMAGE ID\ndocker.io/library/busybox       1.37    abc\n' };
+      }
+      return { stdout: '' };
+    });
+
+    installFakeKind((args) => {
+      if (args[0] === 'get' && args[1] === 'nodes') {
+        return { stdout: 'net-dojo-k8s-control-plane\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const { ctx } = makeFakeJobContext();
+    await importImages(ctx, {
+      images: [
+        {
+          name: 'busybox',
+          ref: 'docker.io/library/busybox:1.37',
+          digest: pinnedDigest,
+          use: ['kind'],
+        },
+      ],
+    });
+
+    expect(dockerCalls.some((c) => c.args[2] === 'pull' && c.args[3] === pinnedRef)).toBe(true);
+    expect(dockerCalls.some((c) => c.args[2] === 'save' && c.args.includes(pinnedRef))).toBe(true);
+    expect(
+      dockerCalls.some(
+        (c) =>
+          c.args[2] === 'exec' &&
+          c.args[3] === 'net-dojo-k8s-control-plane' &&
+          c.args[4] === 'ctr' &&
+          c.args[8] === 'tag' &&
+          c.args.includes('import-2026-12-17') &&
+          c.args.includes('docker.io/library/busybox:1.37'),
+      ),
+    ).toBe(true);
+  });
+
+  it('createCluster rolls back cluster and kubeconfig when post-create step fails', async () => {
+    installFakeDocker((args) => {
+      if (args[2] === 'network' && args[3] === 'inspect') {
+        return { stdout: 'net-dojo-kind\n' };
+      }
+      if (args[2] === 'image' && args[3] === 'inspect') {
+        return { exitCode: 1, stderr: 'No such image' };
+      }
+      if (args[2] === 'pull') {
+        return { exitCode: 1, stderr: 'pull denied' };
+      }
+      return { stdout: '' };
+    });
+
+    const kindSignals: Array<AbortSignal | undefined> = [];
+    const fakeBin = path.join(tmpDir, 'bin', 'kind-v0.33.0');
+    setKindRunner({
+      installTool: async () => ({ tool: 'kind', version: 'v0.33.0', path: fakeBin, downloaded: false }),
+      toolPath: () => fakeBin,
+      toolBinaryAbsent: () => false,
+      run: async (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        kindSignals.push(options?.signal);
+        if (args[0] === 'get' && args[1] === 'kubeconfig') {
+          return { stdout: 'apiVersion: v1\nkind: Config\n', stderr: '', exitCode: 0 };
+        }
+        if (args[0] === 'get' && args[1] === 'nodes') {
+          return { stdout: 'net-dojo-k8s-control-plane\n', stderr: '', exitCode: 0 };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+      runStream: (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        return makeStreamHandle(Promise.resolve(0));
+      },
+    });
+
+    const kubeconfigPath = path.join(tmpDir, 'kubeconfig');
+    const { ctx } = makeFakeJobContext();
+
+    await expect(
+      createCluster(ctx, {
+        kubeconfigPath,
+        images: [
+          {
+            name: 'broken',
+            ref: 'docker.io/library/broken:1.0',
+            digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+            use: ['kind'],
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ImagePreloadError);
+
+    const delIdx = kindCalls.findIndex((c) => c.args[0] === 'delete' && c.args[1] === 'cluster');
+    expect(delIdx).toBeGreaterThan(-1);
+    expect(kindCalls[delIdx]!.args).toEqual([
+      'delete',
+      'cluster',
+      '--name',
+      'net-dojo-k8s',
+      '--kubeconfig',
+      kubeconfigPath,
+    ]);
+    // Rollback must not be tied to ctx.signal
+    expect(kindSignals[delIdx]).toBeUndefined();
+    expect(fs.existsSync(kubeconfigPath)).toBe(false);
   });
 
   it('importImages throws ImagePreloadError when crictl images does not list the imported image', async () => {

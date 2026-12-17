@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -5,18 +6,35 @@ import path from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   K8S_JOB_CREATE,
+  KIND_VERSION,
   clusterState,
   deleteCluster,
+  getDefaultDockerHost,
   loadImagesLock,
   makeCreateClusterRunner,
 } from '../../apps/api/src/env/k8s.js';
 import { startJob } from '../../apps/api/src/jobs/index.js';
-import { run, skipDocker, testName } from './helpers/sandbox.js';
+import { installTool, toolPath } from '../../apps/api/src/tools/index.js';
+import { run, skipDocker, testName, type Result } from './helpers/sandbox.js';
 
 interface KubeConfigSnapshot {
   exists: boolean;
   sha256?: string;
   mtimeMs?: number;
+}
+
+interface KubeDojoClusterSnapshot {
+  clusters: string[];
+  nodes: Record<string, string[]>;
+}
+
+function runWithEnv(file: string, args: string[], envOverrides: Record<string, string>): Promise<Result> {
+  return new Promise((resolve) => {
+    execFile(file, args, { env: { ...process.env, ...envOverrides }, timeout: 30_000 }, (err, stdout, stderr) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+      resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+    });
+  });
 }
 
 function snapshotUserKubeconfig(): KubeConfigSnapshot {
@@ -29,10 +47,21 @@ function snapshotUserKubeconfig(): KubeConfigSnapshot {
   return { exists: true, sha256, mtimeMs: stat.mtimeMs };
 }
 
-async function listKubeDojoContainers(): Promise<string[]> {
-  const res = await run('docker', ['ps', '-a', '--filter', 'name=^kube-dojo-', '--format', '{{.Names}}']);
+async function snapshotKubeDojoState(kindBin: string, dockerHost: string): Promise<KubeDojoClusterSnapshot> {
+  const res = await runWithEnv(kindBin, ['get', 'clusters'], { DOCKER_HOST: dockerHost });
   expect(res.code, res.stderr).toBe(0);
-  return res.stdout.trim().split('\n').filter(Boolean).sort();
+  const clusters = res.stdout
+    .trim()
+    .split('\n')
+    .filter((c) => c.startsWith('kube-dojo-'))
+    .sort();
+  const nodes: Record<string, string[]> = {};
+  for (const c of clusters) {
+    const nRes = await runWithEnv(kindBin, ['get', 'nodes', '--name', c], { DOCKER_HOST: dockerHost });
+    expect(nRes.code, nRes.stderr).toBe(0);
+    nodes[c] = nRes.stdout.trim().split('\n').filter(Boolean).sort();
+  }
+  return { clusters, nodes };
 }
 
 describe.skipIf(skipDocker)('k8s-env integration (AC6, AC7, AC9, AC10)', () => {
@@ -42,20 +71,25 @@ describe.skipIf(skipDocker)('k8s-env integration (AC6, AC7, AC9, AC10)', () => {
   let tmpDir: string;
   let kubeconfigPath: string;
   let kubeconfigBefore: KubeConfigSnapshot;
-  let kubeDojoBefore: string[];
+  let kubeDojoBefore: KubeDojoClusterSnapshot;
+  let kindBin: string;
+  let dockerHost: string;
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-k8s-int-'));
     kubeconfigPath = path.join(tmpDir, 'kubeconfig');
     kubeconfigBefore = snapshotUserKubeconfig();
-    kubeDojoBefore = await listKubeDojoContainers();
+    await installTool({ tool: 'kind', version: KIND_VERSION });
+    kindBin = toolPath('kind', KIND_VERSION);
+    dockerHost = await getDefaultDockerHost();
+    kubeDojoBefore = await snapshotKubeDojoState(kindBin, dockerHost);
 
     const decoyRes = await run('docker', ['network', 'create', decoyNetwork]);
     expect(decoyRes.code, decoyRes.stderr).toBe(0);
   }, 30_000);
 
   afterAll(async () => {
-    await deleteCluster(undefined, { clusterName, networkName, kubeconfigPath }).catch(() => {});
+    await deleteCluster(undefined, { clusterName, networkName, kubeconfigPath, dataDir: tmpDir }).catch(() => {});
     await run('docker', ['network', 'rm', decoyNetwork]).catch(() => {});
     if (tmpDir) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -70,6 +104,7 @@ describe.skipIf(skipDocker)('k8s-env integration (AC6, AC7, AC9, AC10)', () => {
       clusterName,
       networkName,
       kubeconfigPath,
+      dataDir: tmpDir,
       images: [busybox!],
     };
 
@@ -175,7 +210,7 @@ describe.skipIf(skipDocker)('k8s-env integration (AC6, AC7, AC9, AC10)', () => {
     const decoyAfterRes = await run('docker', ['network', 'inspect', decoyNetwork]);
     expect(decoyAfterRes.code, decoyAfterRes.stderr).toBe(0);
 
-    expect(await listKubeDojoContainers()).toEqual(kubeDojoBefore);
+    expect(await snapshotKubeDojoState(kindBin, dockerHost)).toEqual(kubeDojoBefore);
     expect(snapshotUserKubeconfig()).toEqual(kubeconfigBefore);
   }, 240_000);
 });

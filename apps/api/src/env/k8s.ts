@@ -12,8 +12,8 @@ import { dataDir, findRepoRoot } from '../config/paths.js';
 import {
   assertLocalDockerHost,
   assertOwnedClusterName,
-  assertOwnedName,
   executeDocker,
+  ForeignNameError,
   ProcessError,
   removeNetwork,
 } from '../docker/index.js';
@@ -36,6 +36,22 @@ export const K8S_JOB_CREATE = 'k8s:create';
 export const K8S_JOB_DELETE = 'k8s:delete';
 
 const NO_SUCH = /\bNo such (container|object|network|image)\b|\bnot found\b/i;
+
+// D7: kind joins only net-dojo-kind or a test network, never net-dojo-net or shared `kind`.
+// Mirrors KIND_NETWORK_RE in apps/api/src/tools/exec.ts.
+const KIND_NETWORK_RE = /^(net-dojo-kind|net-dojo-test-[a-z0-9][a-z0-9-]{0,40})$/;
+
+function assertKindNetworkName(networkName: string): void {
+  if (!KIND_NETWORK_RE.test(networkName)) {
+    throw new ForeignNameError();
+  }
+}
+
+function dockerPlatform(): string {
+  if (process.arch === 'x64') return 'linux/amd64';
+  if (process.arch === 'arm64') return 'linux/arm64';
+  throw new Error(`Unsupported architecture for docker save: ${process.arch}`);
+}
 
 export function defaultKubeconfigPath(): string {
   return path.join(dataDir(), 'kubeconfig');
@@ -119,22 +135,35 @@ export interface K8sClusterOptions {
   clusterName?: string;
   networkName?: string;
   kubeconfigPath?: string;
+  /** Override base data directory (defaults to dataDir()). */
+  dataDir?: string;
   /** Override images to preload (e.g. only busybox in integration tests). */
   images?: PinnedImage[];
   /** Override kind node image ref@digest (defaults to kind-node in versions/images.lock.json). */
   nodeImage?: string;
 }
 
-function resolveOptions(opts: K8sClusterOptions = {}) {
-  const clusterName = opts.clusterName ?? DEFAULT_KIND_CLUSTER;
-  const networkName = opts.networkName ?? DEFAULT_KIND_NETWORK;
-  const kubeconfigPath = opts.kubeconfigPath ?? defaultKubeconfigPath();
-  assertOwnedClusterName(clusterName);
-  assertOwnedName(networkName);
+function assertKubeconfigUnderDataDir(kubeconfigPath: string, baseDataDir: string): void {
   if (!kubeconfigPath || !path.isAbsolute(kubeconfigPath)) {
     throw new Error(`Invalid kubeconfig path "${kubeconfigPath}": must be a non-empty absolute path`);
   }
-  return { clusterName, networkName, kubeconfigPath };
+  const resolvedBase = path.resolve(baseDataDir);
+  const resolvedTarget = path.resolve(kubeconfigPath);
+  const rel = path.relative(resolvedBase, resolvedTarget);
+  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Invalid kubeconfig path "${kubeconfigPath}": must resolve under dataDir "${resolvedBase}"`);
+  }
+}
+
+function resolveOptions(opts: K8sClusterOptions = {}) {
+  const clusterName = opts.clusterName ?? DEFAULT_KIND_CLUSTER;
+  const networkName = opts.networkName ?? DEFAULT_KIND_NETWORK;
+  const baseDataDir = opts.dataDir ?? dataDir();
+  const kubeconfigPath = opts.kubeconfigPath ?? path.join(baseDataDir, 'kubeconfig');
+  assertOwnedClusterName(clusterName);
+  assertKindNetworkName(networkName);
+  assertKubeconfigUnderDataDir(kubeconfigPath, baseDataDir);
+  return { clusterName, networkName, kubeconfigPath, baseDataDir };
 }
 
 export async function getDefaultDockerHost(): Promise<string> {
@@ -155,7 +184,7 @@ export async function getDefaultDockerHost(): Promise<string> {
  * routable networking; labs never pull images).
  */
 export async function ensureKindNetwork(networkName: string = DEFAULT_KIND_NETWORK): Promise<void> {
-  assertOwnedName(networkName);
+  assertKindNetworkName(networkName);
   try {
     const res = await executeDocker(
       ['network', 'inspect', '--format', '{{.Name}}', networkName],
@@ -188,6 +217,8 @@ export function buildKindConfigYaml(): string {
   ].join('\n');
 }
 
+// kind v0.33.0 `get nodes|clusters|kubeconfig` do not accept `--kubeconfig` (they inspect Docker
+// labels / print to stdout). Every `create cluster` and `delete cluster` call carries `--kubeconfig <abs>`.
 async function getKindNodes(
   kindBin: string,
   clusterName: string,
@@ -209,11 +240,18 @@ async function getKindNodes(
     .filter((line) => line.length > 0);
 }
 
-async function ensureHostImage(image: PinnedImage, signal?: AbortSignal): Promise<void> {
-  const inspectDigests = async (): Promise<string[] | null> => {
+function hasPinnedDigest(repoDigests: string[] | null, digest: string): boolean {
+  return !!repoDigests && repoDigests.some((d) => d === digest || d.endsWith(`@${digest}`));
+}
+
+async function ensureHostImage(
+  image: PinnedImage,
+  signal?: AbortSignal,
+): Promise<{ saveTarget: string; needsTagInNode: boolean }> {
+  const inspectDigests = async (target: string): Promise<string[] | null> => {
     try {
       const res = await executeDocker(
-        ['image', 'inspect', '--format', '{{json .RepoDigests}}', image.ref],
+        ['image', 'inspect', '--format', '{{json .RepoDigests}}', target],
         { timeoutMs: 15_000, signal },
       );
       return JSON.parse(res.stdout.trim() || '[]') as string[];
@@ -225,20 +263,20 @@ async function ensureHostImage(image: PinnedImage, signal?: AbortSignal): Promis
     }
   };
 
-  let repoDigests = await inspectDigests();
-  if (repoDigests === null) {
-    const pinnedRef = `${image.ref}@${image.digest}`;
-    await executeDocker(['pull', pinnedRef], { timeoutMs: 300_000, signal });
-    repoDigests = await inspectDigests();
-    if (repoDigests === null) {
-      await executeDocker(['tag', pinnedRef, image.ref], { timeoutMs: 15_000, signal });
-      repoDigests = await inspectDigests();
-    }
+  const tagDigests = await inspectDigests(image.ref);
+  if (hasPinnedDigest(tagDigests, image.digest)) {
+    return { saveTarget: image.ref, needsTagInNode: false };
   }
 
-  if (!repoDigests || !repoDigests.some((d) => d === image.digest || d.endsWith(`@${image.digest}`))) {
-    throw new Error(`Pinned digest ${image.digest} not found in RepoDigests`);
+  // Host tag is missing or points at another digest: pull by ref@digest and save by ref@digest
+  // without mutating the user's host tag.
+  const pinnedRef = `${image.ref}@${image.digest}`;
+  await executeDocker(['pull', pinnedRef], { timeoutMs: 300_000, signal });
+  const pinnedDigests = await inspectDigests(pinnedRef);
+  if (!hasPinnedDigest(pinnedDigests, image.digest)) {
+    throw new Error(`Pinned digest ${image.digest} not found in RepoDigests for ${pinnedRef}`);
   }
+  return { saveTarget: pinnedRef, needsTagInNode: true };
 }
 
 function splitImageRepoTag(ref: string): { repo: string; tag?: string } {
@@ -250,6 +288,29 @@ function splitImageRepoTag(ref: string): { repo: string; tag?: string } {
   return { repo: ref };
 }
 
+function formatPreloadErrorDetail(err: unknown): string {
+  if (err instanceof ProcessError) {
+    const stderr = err.stderr.trim();
+    if (stderr) {
+      const truncated = stderr.length > 300 ? `${stderr.slice(0, 300)}...` : stderr;
+      return `${err.message}: ${truncated}`;
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+function hasCrictlImage(stdout: string, repo: string, tag: string | undefined): boolean {
+  for (const line of stdout.split('\n')) {
+    const cols = line.trim().split(/\s+/);
+    if (cols.length < 2) continue;
+    if (cols[0] === repo && (tag === undefined || cols[1] === tag)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Imports all pinned images whose `use` contains `kind` into every node of the kind cluster
  * using `ctr -n k8s.io images import` (D5).
@@ -258,7 +319,7 @@ export async function importImages(
   ctx: Pick<JobContext, 'emitStatus' | 'emitLine' | 'signal'> | undefined,
   opts: K8sClusterOptions = {},
 ): Promise<void> {
-  const { clusterName } = resolveOptions(opts);
+  const { clusterName, baseDataDir } = resolveOptions(opts);
   const runner = getKindRunner();
   const kindBin = runner.toolPath('kind', KIND_VERSION);
   const dockerHost = await getDefaultDockerHost();
@@ -279,16 +340,15 @@ export async function importImages(
     KindNodeName.parse(node);
   }
 
-  const tmpBase = dataDir();
-  fs.mkdirSync(tmpBase, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(baseDataDir, { recursive: true, mode: 0o700 });
 
   for (const image of images) {
     ctx?.emitStatus(`Preloading image ${image.ref}`);
-    const tarPath = path.join(tmpBase, `.tmp-kind-image-${crypto.randomBytes(6).toString('hex')}.tar`);
+    const tarPath = path.join(baseDataDir, `.tmp-kind-image-${crypto.randomBytes(6).toString('hex')}.tar`);
     try {
-      await ensureHostImage(image, ctx?.signal);
+      const { saveTarget, needsTagInNode } = await ensureHostImage(image, ctx?.signal);
       await executeDocker(
-        ['save', '--platform', 'linux/amd64', '-o', tarPath, image.ref],
+        ['save', '--platform', dockerPlatform(), '-o', tarPath, saveTarget],
         { timeoutMs: 120_000, signal: ctx?.signal },
       );
 
@@ -301,10 +361,18 @@ export async function importImages(
             timeoutMs: 120_000,
             signal: ctx?.signal,
           });
-          await executeDocker(
+          const importRes = await executeDocker(
             ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'import', nodeTarPath],
             { timeoutMs: 120_000, signal: ctx?.signal },
           );
+          if (needsTagInNode) {
+            const match = /unpacking\s+(\S+)\s+\(/.exec(importRes.stdout);
+            const importedRef = match?.[1] ?? image.digest;
+            await executeDocker(
+              ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'tag', '--force', importedRef, image.ref],
+              { timeoutMs: 30_000, signal: ctx?.signal },
+            );
+          }
         } finally {
           await executeDocker(['exec', node, 'rm', '-f', nodeTarPath], {
             timeoutMs: 15_000,
@@ -312,22 +380,21 @@ export async function importImages(
         }
       }
 
-      const verifyRes = await executeDocker(['exec', nodes[0]!, 'crictl', 'images'], {
-        timeoutMs: 30_000,
-        signal: ctx?.signal,
-      });
       const { repo, tag } = splitImageRepoTag(image.ref);
-      const hasRepo = verifyRes.stdout.includes(repo);
-      const hasTag = tag === undefined || verifyRes.stdout.includes(tag);
-      if (!hasRepo || !hasTag) {
-        throw new Error(`crictl images on ${nodes[0]} does not list ${image.ref}`);
+      for (const node of nodes) {
+        const verifyRes = await executeDocker(['exec', node, 'crictl', 'images'], {
+          timeoutMs: 30_000,
+          signal: ctx?.signal,
+        });
+        if (!hasCrictlImage(verifyRes.stdout, repo, tag)) {
+          throw new Error(`crictl images on ${node} does not list ${image.ref}`);
+        }
       }
     } catch (err) {
       if (err instanceof ImagePreloadError) {
         throw err;
       }
-      const detail = err instanceof Error ? err.message : String(err);
-      throw new ImagePreloadError(image.ref, detail, { cause: err });
+      throw new ImagePreloadError(image.ref, formatPreloadErrorDetail(err), { cause: err });
     } finally {
       fs.rmSync(tarPath, { force: true });
     }
@@ -342,7 +409,7 @@ export async function createCluster(
   ctx: JobContext,
   opts: K8sClusterOptions = {},
 ): Promise<void> {
-  const { clusterName, networkName, kubeconfigPath } = resolveOptions(opts);
+  const { clusterName, networkName, kubeconfigPath, baseDataDir } = resolveOptions(opts);
   const runner = getKindRunner();
 
   ctx.emitStatus('Ensuring kind binary is installed');
@@ -366,7 +433,6 @@ export async function createCluster(
     return `${entry.ref}@${entry.digest}`;
   })();
 
-  const baseDataDir = dataDir();
   fs.mkdirSync(baseDataDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(path.dirname(kubeconfigPath), { recursive: true, mode: 0o700 });
 
@@ -405,22 +471,39 @@ export async function createCluster(
         onStderr: (line) => ctx.emitLine(line),
       },
     );
-    await handle.promise;
+    try {
+      await handle.promise;
 
-    ctx.emitStatus('Writing internal kubeconfig');
-    const kubeconfigRes = await runner.run(
-      kindBin,
-      ['get', 'kubeconfig', '--internal', '--name', clusterName],
-      {
-        env: { DOCKER_HOST: dockerHost },
-        signal: ctx.signal,
-        timeoutMs: 30_000,
-      },
-    );
-    fs.writeFileSync(kubeconfigPath, kubeconfigRes.stdout, { mode: 0o600 });
-    fs.chmodSync(kubeconfigPath, 0o600);
+      ctx.emitStatus('Writing internal kubeconfig');
+      const kubeconfigRes = await runner.run(
+        kindBin,
+        ['get', 'kubeconfig', '--internal', '--name', clusterName],
+        {
+          env: { DOCKER_HOST: dockerHost },
+          signal: ctx.signal,
+          timeoutMs: 30_000,
+        },
+      );
+      fs.writeFileSync(kubeconfigPath, kubeconfigRes.stdout, { mode: 0o600 });
+      fs.chmodSync(kubeconfigPath, 0o600);
 
-    await importImages(ctx, opts);
+      await importImages(ctx, { ...opts, dataDir: baseDataDir });
+    } catch (err) {
+      // Roll back the partial/failed cluster so a subsequent createCluster can retry cleanly.
+      // Not tied to ctx.signal so aborting the job still cleans up the cluster.
+      await runner
+        .run(
+          kindBin,
+          ['delete', 'cluster', '--name', clusterName, '--kubeconfig', kubeconfigPath],
+          {
+            env: { DOCKER_HOST: dockerHost },
+            timeoutMs: 120_000,
+          },
+        )
+        .catch(() => {});
+      fs.rmSync(kubeconfigPath, { force: true });
+      throw err;
+    }
   } finally {
     fs.rmSync(configPath, { force: true });
   }
