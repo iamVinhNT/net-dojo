@@ -1,14 +1,15 @@
-import type {
-  Check,
-  EnvState,
-  Lab,
-  LabAttempt,
-  LabCheckResponse,
-  ProgressFile,
-  Step,
+import {
+  LabNamespace,
+  type Check,
+  type EnvState,
+  type Lab,
+  type LabAttempt,
+  type LabCheckResponse,
+  type ProgressFile,
+  type Step,
 } from '@net-dojo/shared';
 import { progressFile } from '../../config/paths.js';
-import { executeDocker } from '../../docker/index.js';
+import { executeDocker, type ContainerState } from '../../docker/index.js';
 import {
   DindError,
   dindState,
@@ -19,6 +20,11 @@ import {
   type DindStateOptions,
   type EnsureDindOptions,
 } from '../../env/dind.js';
+import { clusterState, DEFAULT_KIND_CLUSTER, DEFAULT_KIND_NETWORK } from '../../env/k8s.js';
+import {
+  DEFAULT_WORKSTATION_CONTAINER,
+  workstationState,
+} from '../../env/workstation.js';
 import {
   SANDBOX_CONTAINER,
   sandboxState,
@@ -30,7 +36,11 @@ import { ProgressStore, type ProgressLogger } from '../../progress/index.js';
 import {
   createDindRunner,
   createDockerNodeRunner,
+  createWorkstationRunner,
   evaluateChecks,
+  KUBECTL_BIN,
+  WORKSTATION_KUBECONFIG_PATH,
+  WORKSTATION_USER,
   type EvaluateOptions,
   type EvaluationResult,
   type NodeRunner,
@@ -61,20 +71,92 @@ export interface DindOps {
   runDindSteps?: (containerName: string, steps: readonly Step[]) => Promise<void>;
 }
 
-/** Runs setup steps sequentially inside the dind container via `docker exec`. */
-export async function runDindSteps(containerName: string, steps: readonly Step[]): Promise<void> {
+export interface K8sConfig {
+  clusterName: string;
+  networkName: string;
+  workstationContainer: string;
+}
+
+export interface K8sOps extends K8sConfig {
+  clusterState: () => Promise<EnvState>;
+  workstationState: (container?: string) => Promise<ContainerState>;
+  runWorkstationSteps?: (containerName: string, steps: readonly Step[]) => Promise<void>;
+  resetNamespaces?: (containerName: string, namespaces: readonly string[]) => Promise<void>;
+}
+
+async function runContainerSteps(
+  containerName: string,
+  steps: readonly Step[],
+  user?: string,
+): Promise<void> {
+  const execPrefix = user ? ['exec', '--user', user, containerName] : ['exec', containerName];
+  const execInputPrefix = user
+    ? ['exec', '-i', '--user', user, containerName]
+    : ['exec', '-i', containerName];
   for (const step of steps) {
     if ('file' in step) {
-      await executeDocker(['exec', containerName, 'mkdir', '-p', `/srv/lab/${step.node}`], {
+      await executeDocker([...execPrefix, 'mkdir', '-p', `/srv/lab/${step.node}`], {
         timeoutMs: 15_000,
       });
       await executeDocker(
-        ['exec', '-i', containerName, 'tee', `/srv/lab/${step.node}/${step.file}`],
+        [...execInputPrefix, 'tee', `/srv/lab/${step.node}/${step.file}`],
         { input: step.content, timeoutMs: 15_000 },
       );
     } else {
-      await executeDocker(['exec', containerName, ...step.argv], { timeoutMs: 30_000 });
+      await executeDocker([...execPrefix, ...step.argv], { timeoutMs: 30_000 });
     }
+  }
+}
+
+/** Runs setup steps sequentially inside the dind container via `docker exec`. */
+export async function runDindSteps(containerName: string, steps: readonly Step[]): Promise<void> {
+  await runContainerSteps(containerName, steps);
+}
+
+/** Runs setup steps sequentially inside the workstation container as uid:gid 1000:1000. */
+export async function runWorkstationSteps(containerName: string, steps: readonly Step[]): Promise<void> {
+  await runContainerSteps(containerName, steps, WORKSTATION_USER);
+}
+
+/** Deletes and recreates only the declared `lab-*` namespaces using kubectl inside the workstation. */
+export async function resetK8sNamespaces(
+  containerName: string,
+  namespaces: readonly string[],
+): Promise<void> {
+  for (const ns of namespaces) {
+    const validated = LabNamespace.parse(ns);
+    await executeDocker(
+      [
+        'exec',
+        '--user',
+        WORKSTATION_USER,
+        containerName,
+        KUBECTL_BIN,
+        '--kubeconfig',
+        WORKSTATION_KUBECONFIG_PATH,
+        'delete',
+        'namespace',
+        validated,
+        '--ignore-not-found',
+        '--wait=true',
+      ],
+      { timeoutMs: 60_000 },
+    );
+    await executeDocker(
+      [
+        'exec',
+        '--user',
+        WORKSTATION_USER,
+        containerName,
+        KUBECTL_BIN,
+        '--kubeconfig',
+        WORKSTATION_KUBECONFIG_PATH,
+        'create',
+        'namespace',
+        validated,
+      ],
+      { timeoutMs: 30_000 },
+    );
   }
 }
 
@@ -93,9 +175,11 @@ export interface LabRuntimeOptions {
   progress?: ProgressStore;
   sandbox?: SandboxOps;
   dind?: DindOps;
+  k8s?: K8sOps;
   evaluateChecks?: EvaluateChecksFn;
   createNodeRunner?: CreateRunnerFn;
   createDindRunner?: CreateRunnerFn;
+  createWorkstationRunner?: CreateRunnerFn;
   now?: () => Date;
   logger?: ProgressLogger;
   onBeforeSandboxRecreate?: () => Promise<void> | void;
@@ -106,9 +190,11 @@ export class LabRuntime {
   private readonly progress: ProgressStore;
   private readonly sandbox: SandboxOps;
   private readonly dind: DindOps;
+  private readonly k8s: K8sOps;
   private readonly evaluate: EvaluateChecksFn;
   private readonly createRunner: CreateRunnerFn;
   private readonly createDindRunnerFn: CreateRunnerFn;
+  private readonly createWorkstationRunnerFn: CreateRunnerFn;
   private readonly now: () => Date;
   private readonly logger: ProgressLogger;
   private onBeforeSandboxRecreate: () => Promise<void> | void;
@@ -134,9 +220,17 @@ export class LabRuntime {
       resetDindWorkload,
       dindState,
     };
+    this.k8s = options.k8s ?? {
+      clusterName: DEFAULT_KIND_CLUSTER,
+      networkName: DEFAULT_KIND_NETWORK,
+      workstationContainer: DEFAULT_WORKSTATION_CONTAINER,
+      clusterState: () => clusterState(),
+      workstationState: (container = DEFAULT_WORKSTATION_CONTAINER) => workstationState(container),
+    };
     this.evaluate = options.evaluateChecks ?? evaluateChecks;
     this.createRunner = options.createNodeRunner ?? createDockerNodeRunner;
     this.createDindRunnerFn = options.createDindRunner ?? createDindRunner;
+    this.createWorkstationRunnerFn = options.createWorkstationRunner ?? createWorkstationRunner;
     this.onBeforeSandboxRecreate =
       options.onBeforeSandboxRecreate ?? (() => defaultOnBeforeSandboxRecreate());
   }
@@ -151,6 +245,14 @@ export class LabRuntime {
 
   getDindNames(): DindNames {
     return this.dind.names;
+  }
+
+  getK8sConfig(): K8sConfig {
+    return {
+      clusterName: this.k8s.clusterName,
+      networkName: this.k8s.networkName,
+      workstationContainer: this.k8s.workstationContainer,
+    };
   }
 
   getActiveLab(): LoadedLab | null {
@@ -193,10 +295,19 @@ export class LabRuntime {
     }
   }
 
+  onK8sDeleted(): void {
+    if (this.getActiveLab()?.env === 'k8s') {
+      this.attempts.onSandboxDeleted();
+    }
+  }
+
   async startLab(labId: string): Promise<{ attempt: LabAttempt }> {
     const lab = this.findLab(labId);
     if (lab.env === 'dind') {
       return this.startDindLab(lab);
+    }
+    if (lab.env === 'k8s') {
+      return this.startK8sLab(lab);
     }
     if (lab.env !== 'sandbox') {
       throw new EnvNotReadyError(`Environment "${lab.env}" is not ready yet`);
@@ -215,6 +326,43 @@ export class LabRuntime {
         }
         this.logger.error({ err, labId: lab.id }, 'Lab sandbox setup failed');
         throw new LabSetupFailedError('Lab sandbox setup failed');
+      }
+      const attempt = this.attempts.startAttempt(lab.id, this.now());
+      return { attempt };
+    });
+  }
+
+  private async ensureK8sReady(): Promise<void> {
+    const [cluster, ws] = await Promise.all([
+      this.k8s.clusterState(),
+      this.k8s.workstationState(this.k8s.workstationContainer),
+    ]);
+    if (cluster.state !== 'running' || ws !== 'running') {
+      throw new EnvNotReadyError(
+        'Kubernetes cluster and workstation are not running. Create the cluster on the Environment page first.',
+      );
+    }
+  }
+
+  private async setupK8sLab(lab: LoadedLab): Promise<void> {
+    await this.ensureK8sReady();
+    const resetNsFn = this.k8s.resetNamespaces ?? resetK8sNamespaces;
+    await resetNsFn(this.k8s.workstationContainer, lab.namespaces ?? []);
+    const runStepsFn = this.k8s.runWorkstationSteps ?? runWorkstationSteps;
+    await runStepsFn(this.k8s.workstationContainer, lab.setup.steps);
+  }
+
+  private async startK8sLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
+    return withSandboxLock(async () => {
+      try {
+        await this.onBeforeSandboxRecreate();
+        await this.setupK8sLab(lab);
+      } catch (err) {
+        if (err instanceof LabRuntimeError) {
+          throw err;
+        }
+        this.logger.error({ err, labId: lab.id }, 'Lab k8s setup failed');
+        throw new LabSetupFailedError('Lab k8s setup failed');
       }
       const attempt = this.attempts.startAttempt(lab.id, this.now());
       return { attempt };
@@ -258,7 +406,9 @@ export class LabRuntime {
       const runner =
         lab.env === 'dind'
           ? this.createDindRunnerFn(this.dind.names.container)
-          : this.createRunner(this.sandbox.containerName);
+          : lab.env === 'k8s'
+            ? this.createWorkstationRunnerFn(this.k8s.workstationContainer)
+            : this.createRunner(this.sandbox.containerName);
       const evaluation = await this.evaluate(lab.checks, runner);
       const hasError = evaluation.checks.some((c) => Boolean(c.error));
       const allPassed =
@@ -283,6 +433,9 @@ export class LabRuntime {
     const lab = this.findLab(labId);
     if (lab.env === 'dind') {
       return this.resetDindLab(lab);
+    }
+    if (lab.env === 'k8s') {
+      return this.resetK8sLab(lab);
     }
 
     return withSandboxLock(async () => {
@@ -331,6 +484,27 @@ export class LabRuntime {
           throw new LabRuntimeError(err.message, err.code, 500);
         }
         throw new LabSetupFailedError('Lab dind reset failed');
+      }
+
+      const attempt = this.attempts.resetAttempt(lab.id, this.now());
+      return { attempt };
+    });
+  }
+
+  private async resetK8sLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
+    return withSandboxLock(async () => {
+      if (this.attempts.getActiveLabId() !== lab.id) {
+        throw new LabNotStartedError();
+      }
+
+      try {
+        await this.setupK8sLab(lab);
+      } catch (err) {
+        if (err instanceof LabRuntimeError) {
+          throw err;
+        }
+        this.logger.error({ err, labId: lab.id }, 'Lab k8s reset failed');
+        throw new LabSetupFailedError('Lab k8s reset failed');
       }
 
       const attempt = this.attempts.resetAttempt(lab.id, this.now());

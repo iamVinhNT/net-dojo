@@ -212,6 +212,30 @@ export function buildDindTtydExecArgs(opts: {
   ];
 }
 
+/**
+ * Builds the fixed argv for starting ttyd directly inside net-dojo-workstation with shell `bash`.
+ * The credential is passed via NET_DOJO_TTYD_CREDENTIAL in the environment, never in argv.
+ */
+export function buildWorkstationTtydExecArgs(opts: {
+  ip: string;
+  port: number;
+}): string[] {
+  if (!net.isIPv4(opts.ip)) {
+    throw new Error(`Invalid container IPv4 address: ${opts.ip}`);
+  }
+  if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) {
+    throw new Error(`Invalid ttyd port: ${opts.port}`);
+  }
+  return [
+    '/bin/sh',
+    '-c',
+    `c="$${TTYD_CREDENTIAL_ENV}"; unset ${TTYD_CREDENTIAL_ENV}; exec ${TTYD_BIN} -i "$1" -p "$2" -c "$c" -W bash`,
+    '_',
+    opts.ip,
+    String(opts.port),
+  ];
+}
+
 function allocatePort(): number {
   const used = new Set<number>(reservedPorts);
   for (const s of sessions.values()) {
@@ -349,7 +373,7 @@ export async function startSession(
     throw new EnvNotReadyError('Server is shutting down');
   }
 
-  if (env !== 'sandbox' && env !== 'dind') {
+  if (env !== 'sandbox' && env !== 'dind' && env !== 'k8s') {
     throw new EnvNotReadyError(`Environment "${env}" is not ready for terminal sessions`);
   }
 
@@ -384,6 +408,22 @@ export async function startSession(
       const dindNames = runtime.getDindNames();
       containerName = dindNames.container;
       networkName = opts.networkName ?? dindNames.network;
+    } else if (env === 'k8s') {
+      if (exam) {
+        throw new EnvNotReadyError('Kubernetes terminal is not available during an exam');
+      }
+      const activeLab = runtime.getActiveLab();
+      if (!activeLab || activeLab.env !== 'k8s') {
+        throw new EnvNotReadyError('No active k8s lab is running');
+      }
+      if (node !== 'workstation') {
+        throw new TerminalBadRequestError(
+          `Node "${node}" is not a valid target for env "k8s"`,
+        );
+      }
+      const k8sConfig = runtime.getK8sConfig();
+      containerName = k8sConfig.workstationContainer;
+      networkName = opts.networkName ?? k8sConfig.networkName;
     } else {
       networkName = opts.networkName ?? SANDBOX_NETWORK;
       if (exam) {
@@ -411,7 +451,11 @@ export async function startSession(
     const state = await activeDockerOps.containerState(containerName);
     if (state !== 'running') {
       throw new EnvNotReadyError(
-        env === 'dind' ? 'Dind container is not running' : 'Sandbox container is not running',
+        env === 'dind'
+          ? 'Dind container is not running'
+          : env === 'k8s'
+            ? 'Workstation container is not running'
+            : 'Sandbox container is not running',
       );
     }
 
@@ -430,7 +474,9 @@ export async function startSession(
     const argv =
       env === 'dind'
         ? buildDindTtydExecArgs({ ip, port })
-        : buildTtydExecArgs({ ip, port, node });
+        : env === 'k8s'
+          ? buildWorkstationTtydExecArgs({ ip, port })
+          : buildTtydExecArgs({ ip, port, node });
 
     await activeDockerOps.execDetached(containerName, argv, {
       [TTYD_CREDENTIAL_ENV]: credential,
@@ -581,44 +627,63 @@ export async function markSessionDeadAndScheduleTeardown(
   await checkSessionContainerRunning(session);
 }
 
-/**
- * Closes all sandbox terminal sessions immediately (called before Start, Reset, or Delete
- * recreates or removes the sandbox container). Must not acquire the sandbox lock because
- * callers already hold it.
- */
-export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
-  const toClose = [...sessions.values()];
+function resetReasonForEnv(env: EnvName): string {
+  if (env === 'dind') return 'Dind environment reset';
+  if (env === 'k8s') return 'Kubernetes environment reset';
+  return 'Sandbox environment reset';
+}
+
+async function closeSessionsWhere(
+  predicate: (session: TerminalSession) => boolean,
+  opts: { killProcesses?: boolean } = {},
+): Promise<void> {
+  const toClose = [...sessions.values()].filter(predicate);
   await Promise.all(
     toClose.map((session) =>
       teardownSession(session, {
         killProcess: opts.killProcesses ?? true,
         closeCode: 1001,
-        closeReason: session.env === 'dind' ? 'Dind environment reset' : 'Sandbox environment reset',
+        closeReason: resetReasonForEnv(session.env),
       }),
     ),
   );
+}
+
+/**
+ * Closes every terminal session immediately (called on server shutdown or when ownership changes,
+ * e.g. starting an exam or switching environments). Must not acquire the sandbox lock because
+ * callers already hold it.
+ */
+export async function closeAllSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
+  await closeSessionsWhere(() => true, opts);
   reservedPorts.clear();
 }
 
 /**
- * Closes all dind terminal sessions immediately (called before Delete removes the dind container).
+ * Closes only sandbox terminal sessions immediately (called before Delete removes the sandbox container).
+ * Must not acquire the sandbox lock because callers already hold it.
+ */
+export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
+  await closeSessionsWhere((s) => s.env === 'sandbox', opts);
+}
+
+/**
+ * Closes only dind terminal sessions immediately (called before Delete removes the dind container).
  * Must not acquire the sandbox lock because callers already hold it.
  */
 export async function closeDindSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
-  const toClose = [...sessions.values()].filter((s) => s.env === 'dind');
-  await Promise.all(
-    toClose.map((session) =>
-      teardownSession(session, {
-        killProcess: opts.killProcesses ?? true,
-        closeCode: 1001,
-        closeReason: 'Dind environment reset',
-      }),
-    ),
-  );
+  await closeSessionsWhere((s) => s.env === 'dind', opts);
+}
+
+/**
+ * Closes only k8s workstation terminal sessions immediately (called before Delete removes the cluster).
+ * Must not acquire the sandbox lock because callers already hold it.
+ */
+export async function closeK8sSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
+  await closeSessionsWhere((s) => s.env === 'k8s', opts);
 }
 
 export async function shutdownTerminal(): Promise<void> {
   isShuttingDown = true;
-  await closeSandboxSessions({ killProcesses: true });
-  await closeDindSessions({ killProcesses: true });
+  await closeAllSessions({ killProcesses: true });
 }

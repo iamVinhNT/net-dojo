@@ -20,7 +20,7 @@ function isTerminalEvent(kind: JobEventKind): boolean {
 }
 
 function writeEvent(reply: FastifyReply, event: JobEvent): void {
-  reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+  reply.raw.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
 }
 
 /**

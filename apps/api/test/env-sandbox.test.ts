@@ -474,17 +474,13 @@ describe('env/sandbox', () => {
       }
     });
 
-    it('DELETE /api/env/sandbox deletes sandbox and rejects unsupported or invalid env names', async () => {
+    it('DELETE /api/env/sandbox deletes sandbox and rejects invalid env names', async () => {
       installFakeDocker(() => ({ exitCode: 1, stderr: 'No such container' }));
       const server = buildServer({ logger: false });
       try {
         const okRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/sandbox' });
         expect(okRes.statusCode).toBe(200);
         expect(okRes.json()).toEqual({ ok: true, env: 'sandbox' });
-
-        const k8sRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/k8s' });
-        expect(k8sRes.statusCode).toBe(404);
-        expect(k8sRes.json().error.code).toBe('NOT_FOUND');
 
         const badRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/invalid' });
         expect(badRes.statusCode).toBe(400);

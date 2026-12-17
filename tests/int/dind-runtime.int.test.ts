@@ -228,9 +228,12 @@ describe.skipIf(skipDocker)('dind-runtime integration (AC3, AC11, AC15)', () => 
         expect(out).not.toContain('lab-worker');
         expect(out).not.toContain(decoyContainer);
 
-        client.sendInput('echo "CRED=x${NET_DOJO_TTYD_CREDENTIAL}y"; echo __CRED_DONE__\n');
+        client.sendInput(
+          'echo "CRED=x${NET_DOJO_TTYD_CREDENTIAL}y"; grep -q NET_DOJO_TTYD_CREDENTIAL /proc/$$/environ; echo "ENV_HAS_CRED=$?"; echo __CRED_""DONE__\n',
+        );
         const credOut = await client.waitForOutput('__CRED_DONE__', 10_000);
         expect(credOut).toContain('CRED=xy');
+        expect(credOut).toContain('ENV_HAS_CRED=1');
       } finally {
         client.close();
       }
