@@ -11,7 +11,14 @@ import {
   startLabRoute,
 } from './labs.js';
 import { getProgressRoute } from './progress.js';
-import { getEnvRoute, deleteEnvRoute } from './env.js';
+import {
+  deleteEnvRoute,
+  getEnvRoute,
+  getKindNodeViewRoute,
+  getKindNodesRoute,
+  postK8sEnvRoute,
+} from './env.js';
+import { getJobRoute, getJobEventsRoute } from './jobs.js';
 import { getTopologyRoute } from './topology.js';
 import { getMocksRoute } from './mocks.js';
 import {
@@ -41,7 +48,12 @@ registerRoute(hintLabRoute);
 registerRoute(solutionLabRoute);
 registerRoute(getProgressRoute);
 registerRoute(getEnvRoute);
+registerRoute(postK8sEnvRoute);
 registerRoute(deleteEnvRoute);
+registerRoute(getKindNodesRoute);
+registerRoute(getKindNodeViewRoute);
+registerRoute(getJobRoute);
+registerRoute(getJobEventsRoute);
 registerRoute(getTopologyRoute);
 registerRoute(getMocksRoute);
 registerRoute(getExamSessionRoute);
@@ -62,6 +74,7 @@ export * from './preflight.js';
 export * from './labs.js';
 export * from './progress.js';
 export * from './env.js';
+export * from './jobs.js';
 export * from './topology.js';
 export * from './mocks.js';
 export * from './exam.js';

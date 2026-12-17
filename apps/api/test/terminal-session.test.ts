@@ -12,6 +12,7 @@ import path from 'node:path';
 import {
   buildTtydExecArgs,
   buildDindTtydExecArgs,
+  closeAllSessions,
   closeDindSessions,
   closeSandboxSessions,
   listSessions,
@@ -384,9 +385,9 @@ describe('Terminal Session Manager', () => {
 
       const s1 = await startSession('sandbox', 'client');
       await stopSession(s1.id);
-      await closeSandboxSessions();
+      await closeAllSessions();
 
-      // Now 100 ports should be available again (s1.port was freed by closeSandboxSessions)
+      // Now 100 ports should be available again (s1.port was freed by closeAllSessions)
       _setDockerOpsForTesting({
         containerState: async () => 'running',
         containerIp: async () => '172.18.0.5',
@@ -511,10 +512,10 @@ describe('Terminal Session Manager', () => {
       await closeDindSessions();
       expect(listSessions()).toHaveLength(0);
 
-      // closeSandboxSessions also closes dind sessions (used by exam/server owner-change hooks)
+      // closeAllSessions also closes dind sessions (used by exam/server owner-change hooks)
       const s2 = await startSession('dind', 'dind');
       expect(listSessions().map((s) => s.id)).toContain(s2.id);
-      await closeSandboxSessions();
+      await closeAllSessions();
       expect(listSessions()).toHaveLength(0);
     });
   });

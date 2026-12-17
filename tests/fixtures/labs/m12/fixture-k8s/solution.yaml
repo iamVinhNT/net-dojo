@@ -1,0 +1,13 @@
+explanation: "Create the target-cm ConfigMap in lab-fixture with status=ready."
+steps:
+  - node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-fixture
+      - create
+      - configmap
+      - target-cm
+      - --from-literal=status=ready

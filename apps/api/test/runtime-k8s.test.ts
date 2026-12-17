@@ -1,0 +1,135 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ERROR_CODES } from '@net-dojo/shared';
+import { findRepoRoot } from '../src/config/paths.js';
+import { resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
+import { reloadLabs } from '../src/labs/loader/index.js';
+import { LabRuntime, resetK8sNamespaces } from '../src/labs/runtime/index.js';
+import { ProgressStore } from '../src/progress/index.js';
+import type { RunResult } from '../src/tools/exec.js';
+
+const FIXTURES_DIR = path.join(findRepoRoot(), 'tests/fixtures/labs');
+
+describe('LabRuntime k8s Start / Reset / Check', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-runtime-k8s-'));
+  });
+
+  afterEach(() => {
+    resetDockerRunner();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('Start fails with ENV_NOT_READY (409) when cluster or workstation is not running', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        kubeconfigPath: '/etc/net-dojo/kubeconfig',
+        clusterState: async () => ({ state: 'absent', imageTag: null, startedAt: null }),
+        workstationState: async () => 'absent',
+      },
+    });
+
+    await expect(runtime.startLab('fixture-k8s')).rejects.toMatchObject({
+      statusCode: 409,
+      code: ERROR_CODES.ENV_NOT_READY,
+    });
+  });
+
+  it('resetK8sNamespaces deletes and recreates only declared lab-* namespaces with kubectl in workstation', async () => {
+    const calls: string[][] = [];
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      calls.push(args);
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+
+    await resetK8sNamespaces('net-dojo-workstation', ['lab-fixture']);
+
+    expect(calls).toEqual([
+      [
+        'exec',
+        '--user',
+        '1000:1000',
+        'net-dojo-workstation',
+        '/usr/local/bin/kubectl',
+        '--kubeconfig',
+        '/etc/net-dojo/kubeconfig',
+        'delete',
+        'namespace',
+        'lab-fixture',
+        '--ignore-not-found',
+        '--wait=true',
+      ],
+      [
+        'exec',
+        '--user',
+        '1000:1000',
+        'net-dojo-workstation',
+        '/usr/local/bin/kubectl',
+        '--kubeconfig',
+        '/etc/net-dojo/kubeconfig',
+        'create',
+        'namespace',
+        'lab-fixture',
+      ],
+    ]);
+
+    await expect(resetK8sNamespaces('net-dojo-workstation', ['kube-system'])).rejects.toThrow();
+    await expect(resetK8sNamespaces('net-dojo-workstation', ['default'])).rejects.toThrow();
+  });
+
+  it('Start, Check, and Reset use k8s namespaces and workstation runner', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    const events: string[] = [];
+    let runnerUsed: string | null = null;
+
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        kubeconfigPath: '/etc/net-dojo/kubeconfig',
+        clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
+        workstationState: async () => 'running',
+        resetNamespaces: async (_container, namespaces) => {
+          events.push(`resetNs:${namespaces.join(',')}`);
+        },
+        runWorkstationSteps: async (_container, steps) => {
+          events.push(`steps:${steps.length}`);
+        },
+      },
+      createWorkstationRunner: (container) => {
+        runnerUsed = container;
+        return async () => ({
+          code: 0,
+          stdout: JSON.stringify({ data: { status: 'ready' } }),
+          stderr: '',
+        });
+      },
+    });
+
+    const startRes = await runtime.startLab('fixture-k8s');
+    expect(startRes.attempt.started).toBe(true);
+    expect(events).toEqual(['resetNs:lab-fixture', 'steps:1']);
+
+    const checkRes = await runtime.checkLab('fixture-k8s');
+    expect(runnerUsed).toBe('net-dojo-workstation');
+    expect(checkRes.allPassed).toBe(true);
+
+    const resetRes = await runtime.resetLab('fixture-k8s');
+    expect(resetRes.attempt.passed).toBe(false);
+    expect(events).toEqual(['resetNs:lab-fixture', 'steps:1', 'resetNs:lab-fixture', 'steps:1']);
+  });
+});

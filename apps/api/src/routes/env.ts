@@ -1,18 +1,86 @@
 import { z } from 'zod';
-import { DeleteEnvResponse, ERROR_CODES, EnvName, EnvStatusResponse, type EnvState } from '@net-dojo/shared';
+import {
+  CreateEnvResponse,
+  DeleteEnvResponse,
+  ERROR_CODES,
+  EnvName,
+  EnvStatusResponse,
+  KindNodeName,
+  KindNodeView,
+  KindNodesResponse,
+  NODE_VIEW_MAX_BYTES,
+  NodeViewResponse,
+  type EnvState,
+} from '@net-dojo/shared';
+import { executeDocker } from '../docker/index.js';
 import { deleteDind, dindState } from '../env/dind.js';
+import {
+  DEFAULT_KIND_CLUSTER,
+  DEFAULT_KIND_NETWORK,
+  K8S_JOB_CREATE,
+  K8S_JOB_DELETE,
+  KIND_VERSION,
+  clusterState,
+  defaultKubeconfigPath,
+  ensureKindNetwork,
+  getDefaultDockerHost,
+  makeCreateClusterRunner,
+  makeDeleteClusterRunner,
+} from '../env/k8s.js';
 import { deleteSandbox, sandboxState } from '../env/sandbox.js';
+import {
+  DEFAULT_WORKSTATION_CONTAINER,
+  buildWorkstationImage,
+  deleteWorkstation,
+  ensureWorkstation,
+  workstationState,
+} from '../env/workstation.js';
+import { findRunningJobForEnv, listJobs, startJob } from '../jobs/index.js';
 import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
-import { closeDindSessions, closeSandboxSessions } from '../terminal/index.js';
 import { createApiError } from '../server/errors.js';
+import { closeDindSessions, closeK8sSessions, closeSandboxSessions } from '../terminal/index.js';
+import { run } from '../tools/exec.js';
+import { toolBinaryAbsent, toolPath } from '../tools/index.js';
 import type { RouteDefinition } from './registry.js';
 import { examGateOpen } from './exam.js';
 
-const ABSENT_ENV: EnvState = {
-  state: 'absent',
-  imageTag: null,
-  startedAt: null,
+export const KIND_NODE_VIEW_ARGV: Record<KindNodeView, readonly string[]> = {
+  'nft-ruleset': ['/usr/sbin/nft', 'list', 'ruleset'],
+  'iptables-save': ['/usr/sbin/iptables-save'],
+  'ip-route': ['/usr/sbin/ip', '-j', 'route'],
+  conntrack: ['/usr/sbin/conntrack', '-L'],
 };
+
+let listKindNodesOverride: (() => Promise<KindNodeName[]>) | null = null;
+
+export function _setListKindNodesForTesting(fn: (() => Promise<KindNodeName[]>) | null): void {
+  listKindNodesOverride = fn;
+}
+
+async function defaultListKindNodes(): Promise<KindNodeName[]> {
+  if (toolBinaryAbsent('kind', KIND_VERSION)) {
+    return [];
+  }
+  const clusterName = getLabRuntime().getK8sConfig().clusterName || DEFAULT_KIND_CLUSTER;
+  const kindBin = toolPath('kind', KIND_VERSION);
+  const dockerHost = await getDefaultDockerHost();
+  const res = await run(kindBin, ['get', 'nodes', '--name', clusterName], {
+    env: { DOCKER_HOST: dockerHost },
+    timeoutMs: 30_000,
+  });
+  return res.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(`${clusterName}-`))
+    .flatMap((line) => {
+      const parsed = KindNodeName.safeParse(line);
+      return parsed.success ? [parsed.data] : [];
+    });
+}
+
+async function listKindNodes(): Promise<KindNodeName[]> {
+  return listKindNodesOverride ? listKindNodesOverride() : defaultListKindNodes();
+}
 
 async function safeEnvState(fn: () => Promise<EnvState>): Promise<EnvState> {
   try {
@@ -28,6 +96,52 @@ async function safeEnvState(fn: () => Promise<EnvState>): Promise<EnvState> {
   }
 }
 
+function latestK8sJob() {
+  const k8sJobs = listJobs().filter((j) => j.env === 'k8s');
+  return k8sJobs[k8sJobs.length - 1];
+}
+
+async function k8sEnvState(): Promise<EnvState> {
+  const running = findRunningJobForEnv('k8s');
+  if (running) {
+    return {
+      state: 'creating',
+      imageTag: null,
+      startedAt: null,
+      jobId: running.id,
+    };
+  }
+
+  const cluster = await clusterState();
+  if (cluster.state === 'running') {
+    const ws = await workstationState(DEFAULT_WORKSTATION_CONTAINER);
+    if (ws === 'running') {
+      return cluster;
+    }
+    return {
+      state: 'error',
+      imageTag: cluster.imageTag,
+      startedAt: cluster.startedAt,
+      error: 'Workstation container is not running. Delete and recreate the k8s environment.',
+    };
+  }
+
+  if (cluster.state === 'absent') {
+    const latest = latestK8sJob();
+    if (latest && latest.kind === K8S_JOB_CREATE && latest.state === 'failed') {
+      return {
+        state: 'error',
+        imageTag: null,
+        startedAt: null,
+        jobId: latest.id,
+        error: (latest.error ?? 'Cluster creation failed').slice(0, 2000),
+      };
+    }
+  }
+
+  return cluster;
+}
+
 export const getEnvRoute: RouteDefinition<unknown, unknown, unknown, EnvStatusResponse> = {
   method: 'GET',
   path: '/api/env',
@@ -36,15 +150,70 @@ export const getEnvRoute: RouteDefinition<unknown, unknown, unknown, EnvStatusRe
     response: EnvStatusResponse,
   },
   handler: async () => {
-    const [sandbox, dind] = await Promise.all([
+    const [sandbox, dind, k8s] = await Promise.all([
       safeEnvState(() => sandboxState()),
       safeEnvState(() => dindState()),
+      safeEnvState(() => k8sEnvState()),
     ]);
     return {
       sandbox,
       dind,
-      k8s: { ...ABSENT_ENV },
+      k8s,
     };
+  },
+};
+
+export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown> = {
+  method: 'POST',
+  path: '/api/env/k8s',
+  mutating: true,
+  schemas: {
+    response: CreateEnvResponse,
+  },
+  handler: async (_req, reply) => {
+    if (!examGateOpen(reply)) return reply;
+
+    const running = findRunningJobForEnv('k8s');
+    if (running) {
+      return reply.code(409).send({
+        error: {
+          code: ERROR_CODES.JOB_RUNNING,
+          message: 'A k8s environment job is already running',
+          jobId: running.id,
+        },
+      });
+    }
+
+    const cluster = await clusterState();
+    if (cluster.state !== 'absent') {
+      const message =
+        cluster.state === 'running'
+          ? 'Cluster already exists. Delete it first to recreate it.'
+          : 'Cluster is in an error state. Delete it, then create it again.';
+      return reply.code(409).send(createApiError(ERROR_CODES.BAD_REQUEST, message));
+    }
+
+    const createClusterRunner = makeCreateClusterRunner();
+    const job = startJob(
+      K8S_JOB_CREATE,
+      'Create Kubernetes cluster',
+      async (ctx) => {
+        ctx.emitStatus('Ensuring kind network');
+        await ensureKindNetwork();
+        await createClusterRunner(ctx);
+        ctx.emitStatus('Building workstation image');
+        await buildWorkstationImage({ onLog: (msg) => ctx.emitLine(msg) });
+        ctx.emitStatus('Starting workstation');
+        await ensureWorkstation({
+          container: DEFAULT_WORKSTATION_CONTAINER,
+          network: DEFAULT_KIND_NETWORK,
+          kubeconfigPath: defaultKubeconfigPath(),
+        });
+      },
+      { env: 'k8s' },
+    );
+
+    return reply.code(202).send({ jobId: job.id });
   },
 };
 
@@ -75,6 +244,31 @@ async function deleteDindEnv(): Promise<void> {
   });
 }
 
+async function deleteK8sEnv(): Promise<void> {
+  const deleteClusterRunner = makeDeleteClusterRunner();
+  await withSandboxLock(async () => {
+    try {
+      await closeK8sSessions();
+      const job = startJob(
+        K8S_JOB_DELETE,
+        'Delete Kubernetes cluster',
+        async (ctx) => {
+          ctx.emitStatus('Deleting workstation');
+          await deleteWorkstation(DEFAULT_WORKSTATION_CONTAINER);
+          await deleteClusterRunner(ctx);
+        },
+        { env: 'k8s' },
+      );
+      await job.promise;
+      if (job.state === 'failed') {
+        throw new Error(job.error ?? 'Failed to delete Kubernetes cluster');
+      }
+    } finally {
+      getLabRuntime().onK8sDeleted();
+    }
+  });
+}
+
 export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknown> = {
   method: 'DELETE',
   path: '/api/env/:env',
@@ -85,17 +279,28 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
   },
   handler: async (req, reply) => {
     const { env } = req.params;
-    if (env === 'k8s') {
-      return reply
-        .code(404)
-        .send(createApiError(ERROR_CODES.NOT_FOUND, `Environment "${env}" is not supported yet`));
-    }
     if (!examGateOpen(reply)) return reply;
+
+    if (env === 'k8s') {
+      const running = findRunningJobForEnv('k8s');
+      if (running) {
+        return reply.code(409).send({
+          error: {
+            code: ERROR_CODES.JOB_RUNNING,
+            message: 'A k8s environment job is already running',
+            jobId: running.id,
+          },
+        });
+      }
+    }
+
     try {
       if (env === 'sandbox') {
         await deleteSandboxEnv();
-      } else {
+      } else if (env === 'dind') {
         await deleteDindEnv();
+      } else {
+        await deleteK8sEnv();
       }
     } catch (err) {
       if (err instanceof LabRuntimeError) {
@@ -104,5 +309,56 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
       throw err;
     }
     return { ok: true as const, env };
+  },
+};
+
+export const getKindNodesRoute: RouteDefinition<unknown, unknown, unknown, KindNodesResponse> = {
+  method: 'GET',
+  path: '/api/env/k8s/nodes',
+  mutating: false,
+  schemas: {
+    response: KindNodesResponse,
+  },
+  handler: async () => {
+    const nodes = await listKindNodes();
+    return { nodes };
+  },
+};
+
+const KindNodeViewParams = z.strictObject({
+  node: KindNodeName,
+  view: KindNodeView,
+});
+type KindNodeViewParams = z.infer<typeof KindNodeViewParams>;
+
+export const getKindNodeViewRoute: RouteDefinition<KindNodeViewParams, unknown, unknown, unknown> = {
+  method: 'GET',
+  path: '/api/env/k8s/nodes/:node/views/:view',
+  mutating: false,
+  schemas: {
+    params: KindNodeViewParams,
+    response: NodeViewResponse,
+  },
+  handler: async (req, reply) => {
+    const { node, view } = req.params;
+    const nodes = await listKindNodes();
+    if (!nodes.includes(node)) {
+      return reply
+        .code(404)
+        .send(createApiError(ERROR_CODES.NOT_FOUND, `Kind node "${node}" not found`));
+    }
+
+    const argv = KIND_NODE_VIEW_ARGV[view];
+    const res = await executeDocker(['exec', node, ...argv], { timeoutMs: 15_000 });
+    const rawBuf = Buffer.from(res.stdout, 'utf8');
+    const truncated = rawBuf.byteLength > NODE_VIEW_MAX_BYTES;
+    const output = truncated ? rawBuf.subarray(0, NODE_VIEW_MAX_BYTES).toString('utf8') : res.stdout;
+
+    return {
+      node,
+      view,
+      output,
+      truncated,
+    };
   },
 };

@@ -25,7 +25,7 @@ import {
 import { validateWithSchema } from './validation.js';
 import { initLabCatalog, isLabCacheInitialized } from '../labs/loader/index.js';
 import { setDefaultOnBeforeSandboxRecreate } from '../labs/runtime/service.js';
-import { attachTerminalUpgradeHandler, closeSandboxSessions, shutdownTerminal } from '../terminal/index.js';
+import { attachTerminalUpgradeHandler, closeAllSessions, shutdownTerminal } from '../terminal/index.js';
 
 export interface ServerOptions {
   host?: string;
@@ -416,7 +416,7 @@ export function buildServer(options?: ServerOptions): FastifyInstance {
     }
   }
 
-  setDefaultOnBeforeSandboxRecreate(() => closeSandboxSessions());
+  setDefaultOnBeforeSandboxRecreate(() => closeAllSessions());
   attachTerminalUpgradeHandler(server.server, { allowDevOrigins });
   server.addHook('onClose', async () => {
     await shutdownTerminal();

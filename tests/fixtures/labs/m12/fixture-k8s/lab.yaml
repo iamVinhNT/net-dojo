@@ -1,0 +1,42 @@
+id: fixture-k8s
+title: "Fixture k8s lab"
+module: 12
+competencies:
+  - net.12.pod-cni
+kind: guided
+level: 1
+minutes: 5
+order: 1
+env: k8s
+namespaces:
+  - lab-fixture
+objectives:
+  - "Create a ConfigMap in lab-fixture and verify it with a resource check"
+setup:
+  steps:
+    - node: workstation
+      argv:
+        - /usr/local/bin/kubectl
+        - --kubeconfig
+        - /etc/net-dojo/kubeconfig
+        - -n
+        - lab-fixture
+        - create
+        - configmap
+        - setup-cm
+        - --from-literal=mode=initial
+checks:
+  - id: target-cm-ready
+    description: "ConfigMap target-cm in lab-fixture has status=ready"
+    type: resource
+    resource:
+      kind: ConfigMap
+      name: target-cm
+      namespace: lab-fixture
+    jsonpath: "{.data.status}"
+    equals: "ready"
+    retryMs: 0
+hints:
+  - "Check the existing ConfigMap in lab-fixture."
+  - "Use kubectl -n lab-fixture create configmap target-cm --from-literal=status=ready."
+  - "Verify with kubectl -n lab-fixture get configmap target-cm -o json."

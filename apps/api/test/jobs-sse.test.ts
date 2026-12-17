@@ -100,6 +100,8 @@ describe('Job SSE helper', () => {
     await job.promise;
 
     const body = await res.text();
+    expect(body).toContain('id: 0\ndata: ');
+    expect(body).toContain('id: 2\ndata: ');
     const events = parseSsePayloads(body);
 
     expect(events.map((e) => e.kind)).toEqual([
@@ -132,6 +134,8 @@ describe('Job SSE helper', () => {
     expect(res.status).toBe(200);
 
     const body = await res.text();
+    expect(body).toContain('id: 0\ndata: ');
+    expect(body).toContain('id: 2\ndata: ');
     const events = parseSsePayloads(body);
 
     expect(events.map((e) => e.kind)).toEqual(['status', 'line', 'error']);
