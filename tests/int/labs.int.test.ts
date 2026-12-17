@@ -5,9 +5,10 @@ import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { LabCheckResponse } from '@net-dojo/shared';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
+import { deleteDind, dindState, ensureDind, resetDindWorkload, type DindNames } from '../../apps/api/src/env/dind.js';
 import { deleteSandbox, runSteps, startSandbox } from '../../apps/api/src/env/sandbox.js';
 import { loadAllLabs, validateLabs, type LoadedLab } from '../../apps/api/src/labs/loader/index.js';
-import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
+import { LabRuntime, clearSandboxLock, runDindSteps } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
 import {
   assertHostSnapshotUnchanged,
@@ -15,7 +16,7 @@ import {
   getTestBridgeNames,
   takeHostSnapshot,
 } from './helpers/host-snapshot.js';
-import { sandboxImage, skipDocker } from './helpers/sandbox.js';
+import { sandboxImage, skipDocker, testName } from './helpers/sandbox.js';
 
 /** A module number 0-12, or `mock` for exam incidents (labs/mock/ and the fixture mock). */
 function resolveHarnessModule(): number | 'mock' | undefined {
@@ -90,6 +91,18 @@ const HARNESS_LABS = collectHarnessLabs();
 describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
   const cleanupTargets: Array<{ containerName: string; networkName: string }> = [];
   const cleanupDirs: string[] = [];
+  let sharedDindNames: DindNames | undefined;
+
+  function getSharedDindNames(): DindNames {
+    if (!sharedDindNames) {
+      sharedDindNames = {
+        container: testName('harness-dind-c'),
+        network: testName('harness-dind-n'),
+        volume: testName('harness-dind-v'),
+      };
+    }
+    return sharedDindNames;
+  }
 
   async function cleanupAll(): Promise<void> {
     clearSandboxLock();
@@ -104,7 +117,13 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
   }
 
   afterEach(cleanupAll);
-  afterAll(cleanupAll);
+  afterAll(async () => {
+    await cleanupAll();
+    if (sharedDindNames) {
+      await deleteDind(sharedDindNames).catch(() => {});
+      sharedDindNames = undefined;
+    }
+  });
 
   it('discovers at least the fixture lab', () => {
     expect(HARNESS_LABS.length).toBeGreaterThanOrEqual(1);
@@ -141,6 +160,65 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
   }, 60_000);
 
   for (const lab of HARNESS_LABS) {
+    if (lab.env === 'k8s') {
+      it.skip(`skips k8s lab ${lab.id} (module 12 harness wiring pending)`, () => {});
+      continue;
+    }
+
+    if (lab.env === 'dind') {
+      it(
+        `runs lifecycle for ${lab.id} (kind=${lab.kind}): Start -> Check fail -> wait -> Check fail -> Solution -> Check pass -> Reset -> Check fail`,
+        async () => {
+          const dindNames = getSharedDindNames();
+          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-harness-dind-'));
+          cleanupDirs.push(tmpDir);
+
+          const runtime = new LabRuntime({
+            getLabs: () => [lab],
+            progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+            dind: {
+              names: dindNames,
+              ensureDind,
+              resetDindWorkload,
+              dindState,
+            },
+          });
+
+          const startBegin = performance.now();
+          const startRes = await runtime.startLab(lab.id);
+          const startMs = Math.round(performance.now() - startBegin);
+          console.log(`[harness] ${lab.id} startLab: ${startMs} ms`);
+          expect(startRes.attempt.started).toBe(true);
+
+          const initialCheck = await runtime.checkLab(lab.id);
+          assertStartChecks(lab, initialCheck);
+
+          const waitMs = resolveWaitMs();
+          if (waitMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+          }
+
+          const afterWaitCheck = await runtime.checkLab(lab.id);
+          assertStartChecks(lab, afterWaitCheck);
+
+          await runDindSteps(dindNames.container, lab.solution.steps);
+
+          const solvedCheck = await runtime.checkLab(lab.id);
+          expect(solvedCheck.allPassed).toBe(true);
+          expect(solvedCheck.checks.every((c) => c.passed && !c.error)).toBe(true);
+
+          const resetRes = await runtime.resetLab(lab.id);
+          expect(resetRes.attempt.started).toBe(true);
+          expect(resetRes.attempt.passed).toBe(false);
+
+          const afterResetCheck = await runtime.checkLab(lab.id);
+          assertStartChecks(lab, afterResetCheck);
+        },
+        180_000,
+      );
+      continue;
+    }
+
     it(
       `runs lifecycle for ${lab.id} (kind=${lab.kind}): Start -> Check fail -> wait -> Check fail -> Solution -> Check pass -> Reset -> Check fail`,
       async () => {

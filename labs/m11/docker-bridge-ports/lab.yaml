@@ -1,0 +1,64 @@
+id: docker-bridge-ports
+title: "Mạng bridge mặc định và cơ chế publish port"
+module: 11
+competencies:
+  - net.11.docker-bridge-ports
+kind: guided
+level: 1
+minutes: 15
+order: 1
+env: dind
+objectives:
+  - "Chạy container trên mạng bridge mặc định và hiểu địa chỉ IP nội bộ trên docker0"
+  - "Publish cổng container ra ngoài bằng cờ -p và kiểm tra bằng docker port, docker inspect"
+  - "Quan sát rule DNAT mà Docker tạo trong bảng nat của iptables"
+setup:
+  steps:
+    - node: dind
+      argv:
+        - /usr/sbin/iptables
+        - -F
+        - DOCKER-USER
+checks:
+  - id: published-port-http
+    description: "Truy cập HTTP tới 127.0.0.1:8080 trên host Docker nhận được trang chào mừng của nginx"
+    failMessage: "Chưa truy cập được http://127.0.0.1:8080/ hoặc không nhận được phản hồi Welcome to nginx!"
+    type: exec-output
+    node: dind
+    argv:
+      - /usr/bin/wget
+      - -qO-
+      - -T
+      - "3"
+      - "http://127.0.0.1:8080/"
+    contains: "Welcome to nginx!"
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: container-ip-http
+    description: "Container khác trên mạng bridge mặc định truy cập được web qua IP nội bộ trên cổng 80"
+    failMessage: "Container trên bridge mặc định chưa kết nối được tới IP nội bộ của container web ở cổng 80"
+    type: exec-output
+    node: dind
+    argv:
+      - /bin/sh
+      - -c
+      - 'ip=$(docker inspect -f "{{.NetworkSettings.Networks.bridge.IPAddress}}" web) && [ -n "$ip" ] && docker run --rm busybox:1.37 wget -qO- -T 3 "http://${ip}:80/"'
+    contains: "Welcome to nginx!"
+    timeoutMs: 10000
+    retryMs: 2000
+  - id: nat-dnat-rule
+    description: "Docker đã tạo rule DNAT trong chain DOCKER chuyển cổng 8080 sang cổng 80 của container web"
+    failMessage: "Chưa thấy rule DNAT --dport 8080 -> :80 trong iptables -t nat -S DOCKER"
+    type: exec-output
+    node: dind
+    argv:
+      - /bin/sh
+      - -c
+      - 'ip=$(/usr/local/bin/docker inspect -f "{{.NetworkSettings.Networks.bridge.IPAddress}}" web) && [ -n "$ip" ] && /usr/sbin/iptables -t nat -S DOCKER | grep -F -e "--to-destination ${ip}:80"'
+    regex: "^(?=[\\s\\S]*--dport 8080 -j DNAT --to-destination [0-9.]+:80(?:\\r?\\n|$))"
+    timeoutMs: 3000
+    retryMs: 1000
+hints:
+  - "Chạy container nginx:1.30.9-alpine với tên web và cờ publish cổng -p 8080:80 ở chế độ nền (-d): docker run -d --name web -p 8080:80 nginx:1.30.9-alpine."
+  - "Kiểm tra cổng đã ánh xạ bằng docker port web và lấy IP trên mạng bridge mặc định bằng docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' web."
+  - "Xác nhận kết nối qua cổng publish (wget -qO- http://127.0.0.1:8080/), qua IP container từ busybox:1.37 (docker run --rm busybox:1.37 wget -qO- http://<IP>:80/), và xem rule NAT bằng iptables -t nat -S DOCKER."

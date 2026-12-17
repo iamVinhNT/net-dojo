@@ -1,0 +1,17 @@
+steps:
+  - node: dind
+    argv:
+      - /usr/sbin/iptables
+      - -D
+      - DOCKER-USER
+      - -s
+      - 10.11.3.0/24
+      - -d
+      - 10.11.2.0/24
+      - -p
+      - tcp
+      - --dport
+      - "80"
+      - -j
+      - DROP
+explanation: "Gói tin từ client (10.11.3.0/24) gọi 10.11.3.1:8080 được DNAT sang 10.11.2.2:80 trong bảng nat, nhưng sau đó đi qua chain FORWARD -> DOCKER-USER và bị rule DROP chặn lại. Xoá rule chặn trong DOCKER-USER giúp lưu lượng qua cổng publish hoạt động bình thường mà vẫn giữ nguyên container và mạng."

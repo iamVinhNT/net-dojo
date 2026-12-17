@@ -1,0 +1,34 @@
+steps:
+  - node: dind
+    argv:
+      - /usr/local/bin/docker
+      - network
+      - create
+      - --driver
+      - bridge
+      - --subnet
+      - 10.11.0.0/24
+      - app-net
+  - node: dind
+    argv:
+      - /usr/local/bin/docker
+      - run
+      - -d
+      - --name
+      - api
+      - --network
+      - app-net
+      - nginx:1.30.9-alpine
+  - node: dind
+    argv:
+      - /usr/local/bin/docker
+      - run
+      - -d
+      - --name
+      - client
+      - --network
+      - app-net
+      - busybox:1.37
+      - sleep
+      - "3600"
+explanation: "Tạo mạng bridge tự định nghĩa app-net (10.11.0.0/24) rồi gắn cả api và client vào mạng này. Docker tự cấu hình embedded DNS tại 127.0.0.11 trong các container thuộc app-net nên client phân giải được tên api và gọi HTTP tới http://api/."
