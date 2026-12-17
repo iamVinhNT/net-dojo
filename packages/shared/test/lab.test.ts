@@ -261,13 +261,29 @@ describe('Lab env dind and k8s (C-D1, C-D2)', () => {
   it('rejects a resource check on a namespace the lab does not own', () => {
     const a = k8sLab() as any;
     a.checks[0].resource.namespace = 'lab-other';
-    expect(issues(a).join('\n')).toContain("Namespace lab-other is not one of the lab's namespaces");
+    expect(issues(a).join('\n')).toContain("A Service check must name one of the lab's namespaces");
+  });
+
+  it('requires a lab namespace for namespaced kinds and none for cluster-scoped kinds', () => {
+    const cases: Array<[Record<string, unknown>, string | null]> = [
+      [{ kind: 'Secret', name: 'x' }, "A Secret check must name one of the lab's namespaces"],
+      [{ kind: 'Namespace', name: 'kube-system' }, "A Namespace check must name one of the lab's namespaces"],
+      [{ kind: 'Namespace', name: 'lab-svc' }, null],
+      [{ kind: 'Node', namespace: 'lab-svc' }, 'Node has no namespace'],
+      [{ kind: 'Node' }, null],
+    ];
+    for (const [resource, msg] of cases) {
+      const lab = k8sLab() as any;
+      lab.checks = [{ id: 'r', type: 'resource', description: 'r', resource, exists: true }];
+      if (msg === null) expect(issues(lab)).toEqual([]);
+      else expect(issues(lab).join('\n')).toContain(msg);
+    }
   });
 
   it('rejects malformed resource checks (Kube Dojo rules)', () => {
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ resource: { kind: 'Pod' } }, 'exactly one assertion'],
-      [{ resource: { kind: 'Pod' }, exists: true, absent: true }, 'exactly one assertion'],
+      [{ resource: { kind: 'Pod', namespace: 'lab-svc' } }, 'exactly one assertion'],
+      [{ resource: { kind: 'Pod', namespace: 'lab-svc' }, exists: true, absent: true }, 'exactly one assertion'],
       [{ resource: { kind: 'Pod', name: 'a', namespace: 'lab-svc' }, equals: 1 }, 'requires "jsonpath"'],
       [{ resource: { kind: 'Pod', namespace: 'lab-svc', selector: { app: 'web' } }, jsonpath: '{.x}', exists: true }, 'only count items'],
       [{ resource: { kind: 'Pod', namespace: 'lab-svc', selector: { app: 'web' } }, jsonpath: '{.items[?(@.a)]}', equals: 1 }, 'filter expression'],

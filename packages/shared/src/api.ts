@@ -26,9 +26,14 @@ export const ERROR_CODES = {
 } as const;
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
+export const JobId = z.uuid();
+export type JobId = z.infer<typeof JobId>;
+
 export const ApiErrorDetail = z.strictObject({
   code: z.string().min(1, 'Error code must not be empty'),
   message: z.string().min(1, 'Error message must not be empty'),
+  /** Set with `JOB_RUNNING`: the job that is already running (C-D5). */
+  jobId: JobId.optional(),
 });
 export type ApiErrorDetail = z.infer<typeof ApiErrorDetail>;
 
@@ -67,9 +72,6 @@ export type DeleteEnvResponse = z.infer<typeof DeleteEnvResponse>;
 
 // ---------- Jobs (C-D5, copied from Kube Dojo ce7085b) ----------
 
-export const JobId = z.uuid();
-export type JobId = z.infer<typeof JobId>;
-
 export const JobEventKind = z.enum(['line', 'status', 'done', 'error']);
 export type JobEventKind = z.infer<typeof JobEventKind>;
 
@@ -96,7 +98,7 @@ export const JobSummary = z.strictObject({
 });
 export type JobSummary = z.infer<typeof JobSummary>;
 
-/** `POST /api/env/k8s`: 202 with the new job; 409 `JOB_RUNNING` names the running one in `error.message` and `jobId`. */
+/** `POST /api/env/k8s`: 202 with the new job; 409 `JOB_RUNNING` carries the running one in `error.jobId`. */
 export const CreateEnvResponse = z.strictObject({ jobId: JobId });
 export type CreateEnvResponse = z.infer<typeof CreateEnvResponse>;
 

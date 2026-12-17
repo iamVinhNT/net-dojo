@@ -330,6 +330,12 @@ export const ResourceCheckTarget = z.strictObject({
 });
 export type ResourceCheckTarget = z.infer<typeof ResourceCheckTarget>;
 
+/**
+ * Kinds that have no namespace. A resource check on any other kind must name one of the lab's
+ * namespaces, so it never reads kube-system or default (C-D2).
+ */
+export const CLUSTER_SCOPED_KINDS = ['Namespace', 'Node', 'GatewayClass', 'IngressClass', 'StorageClass', 'CustomResourceDefinition'] as const;
+
 /** Reads a Kubernetes object with kubectl in the workstation (env k8s only, AC12). */
 export const ResourceCheck = z
   .strictObject({
@@ -441,8 +447,16 @@ export const Lab = z
       if (!allowedTypes.includes(c.type)) {
         ctx.addIssue({ code: 'custom', path: ['checks', i, 'type'], message: `Check type ${c.type} is not allowed in env ${lab.env}` });
       }
-      if (c.type === 'resource' && c.resource.namespace !== undefined && !lab.namespaces?.includes(c.resource.namespace)) {
-        ctx.addIssue({ code: 'custom', path: ['checks', i, 'resource', 'namespace'], message: `Namespace ${c.resource.namespace} is not one of the lab's namespaces` });
+      if (c.type === 'resource') {
+        const clusterScoped = (CLUSTER_SCOPED_KINDS as readonly string[]).includes(c.resource.kind);
+        if (clusterScoped && c.resource.namespace !== undefined) {
+          ctx.addIssue({ code: 'custom', path: ['checks', i, 'resource', 'namespace'], message: `${c.resource.kind} has no namespace` });
+        } else if (!clusterScoped && (c.resource.namespace === undefined || !lab.namespaces?.includes(c.resource.namespace))) {
+          ctx.addIssue({ code: 'custom', path: ['checks', i, 'resource', 'namespace'], message: `A ${c.resource.kind} check must name one of the lab's namespaces` });
+        }
+        if (c.resource.kind === 'Namespace' && (c.resource.name === undefined || !lab.namespaces?.includes(c.resource.name))) {
+          ctx.addIssue({ code: 'custom', path: ['checks', i, 'resource', 'name'], message: "A Namespace check must name one of the lab's namespaces" });
+        }
       }
     });
     if (lab.env !== 'sandbox') {

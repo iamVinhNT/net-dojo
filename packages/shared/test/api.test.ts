@@ -58,6 +58,11 @@ describe('stage C contracts (NETDOJO-SPC-003)', () => {
     expect(EnvState.safeParse({ state: 'creating', imageTag: null, startedAt: null, jobId: 'not-a-uuid' }).success).toBe(false);
   });
 
+  it('ApiError can carry the running jobId of JOB_RUNNING', () => {
+    expect(ApiError.safeParse({ error: { code: 'JOB_RUNNING', message: 'busy', jobId: '0f8a6c2e-1b3d-4e5f-8a9b-0c1d2e3f4a5b' } }).success).toBe(true);
+    expect(ApiError.safeParse({ error: { code: 'JOB_RUNNING', message: 'busy', jobId: 'x' } }).success).toBe(false);
+  });
+
   it('JobEvent has a fixed set of kinds', () => {
     expect(JobEvent.safeParse({ jobId: 'j', seq: 0, kind: 'line', text: 'x' }).success).toBe(true);
     expect(JobEvent.safeParse({ jobId: 'j', seq: 0, kind: 'shell', text: 'x' }).success).toBe(false);

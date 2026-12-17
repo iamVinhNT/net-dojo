@@ -279,3 +279,4 @@ Follow-up:
 - 2026-12-17 — Người dùng chọn chạy song song bằng Orca worker Antigravity `gemini-4-hydrogen`, effort `medium`; mỗi task chỉ verify phần đổi; dọn worktree sau khi xong; số worker tính theo CPU và RAM — ghi ở Constraints.
 - 2026-12-17 — Bỏ follow-up đối chứng ipvlan l3 khỏi danh sách: đã sửa trong gia cố B (AC14 của NETDOJO-SPC-002).
 - 2026-12-17 — Người dùng duyệt spec v0.1 không sửa, chấp nhận mặc định của OQ1–OQ4 → v1 approved.
+- 2026-12-17 — Làm rõ kỹ thuật khi làm T1, không đổi hành vi người học thấy: regex node của AC16 trong mã là `KindNodeName` (nhận thêm node của cluster test `net-dojo-test-k8s-<run>`, số worker tối đa 2 chữ số); 409 `JOB_RUNNING` của AC6 mang `jobId` trong `error.jobId`; check `resource` trên kind có namespace phải nêu namespace của lab (C-D2).
