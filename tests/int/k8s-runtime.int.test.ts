@@ -150,7 +150,6 @@ describe.skipIf(skipDocker)('k8s-runtime integration (AC6, AC10, AC13, AC15, AC1
         clusterName,
         networkName,
         workstationContainer,
-        kubeconfigPath: '/etc/net-dojo/kubeconfig',
         clusterState: () => clusterState(k8sOpts),
         workstationState: () => workstationState(workstationContainer),
       },

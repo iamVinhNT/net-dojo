@@ -5,7 +5,7 @@ import type { ChildProcess } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ERROR_CODES, NODE_VIEW_MAX_BYTES, type KindNodeView } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
-import { resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
+import { ProcessError, resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
 import { resetKindRunner, setKindRunner } from '../src/env/k8s.js';
 import { resetExamEngine, setExamEngine, type ExamEngine, type ExamOwner } from '../src/exam/index.js';
 import { resetJobManager, shutdownJobs, startJob } from '../src/jobs/index.js';
@@ -400,6 +400,240 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       expect(startRes.json().error.code).toBe(ERROR_CODES.EXAM_IN_PROGRESS);
 
       expect(dockerCalled).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('two concurrent POST /api/env/k8s yield exactly one 202, one 409 JOB_RUNNING, and one create runner call', async () => {
+    let releaseClusterState!: () => void;
+    const clusterStateGate = new Promise<void>((r) => {
+      releaseClusterState = r;
+    });
+    let clusterStateChecks = 0;
+    let createCalls = 0;
+    let releaseJob!: () => void;
+    const jobGate = new Promise<number>((r) => {
+      releaseJob = () => r(0);
+    });
+
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      if (args[0] === 'context' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'unix:///var/run/docker.sock\n', stderr: '' };
+      }
+      if (args[0] === 'network' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'net-dojo-kind\n', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'No such container' };
+    });
+
+    setKindRunner({
+      toolBinaryAbsent: () => false,
+      toolPath: () => '/fake/kind',
+      installTool: async (opts) => ({
+        tool: opts.tool,
+        version: opts.version,
+        path: '/fake/kind',
+        downloaded: false,
+        sha256: '0'.repeat(64),
+      }),
+      run: async (_bin, args) => {
+        if (args[0] === 'get' && args[1] === 'clusters') {
+          clusterStateChecks++;
+          if (clusterStateChecks === 2) {
+            releaseClusterState();
+          }
+          await clusterStateGate;
+          return { exitCode: 0, stdout: '', stderr: '' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+      runStream: () => {
+        createCalls++;
+        return makeStreamHandle(jobGate);
+      },
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const [r1, r2] = await Promise.all([
+        injectLocal(server, { method: 'POST', url: '/api/env/k8s', payload: {} }),
+        injectLocal(server, { method: 'POST', url: '/api/env/k8s', payload: {} }),
+      ]);
+      const statuses = [r1.statusCode, r2.statusCode].sort();
+      expect(statuses).toEqual([202, 409]);
+
+      const winner = r1.statusCode === 202 ? r1 : r2;
+      const loser = r1.statusCode === 409 ? r1 : r2;
+      expect(loser.json()).toEqual({
+        error: {
+          code: ERROR_CODES.JOB_RUNNING,
+          message: 'A k8s environment job is already running',
+          jobId: winner.json().jobId,
+        },
+      });
+
+      await new Promise((r) => setTimeout(r, 20));
+      expect(createCalls).toBe(1);
+    } finally {
+      releaseJob();
+      await server.close();
+    }
+  });
+
+  it('concurrent POST /api/env/k8s and DELETE /api/env/k8s allow only one running job', async () => {
+    let releaseClusterState!: () => void;
+    const clusterStateGate = new Promise<void>((r) => {
+      releaseClusterState = r;
+    });
+    let releaseDelete!: () => void;
+    const deleteGate = new Promise<void>((r) => {
+      releaseDelete = r;
+    });
+    let releaseJob!: () => void;
+    const jobGate = new Promise<number>((r) => {
+      releaseJob = () => r(0);
+    });
+
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      if (args[0] === 'context' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'unix:///var/run/docker.sock\n', stderr: '' };
+      }
+      if (args[0] === 'network' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'net-dojo-kind\n', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'No such container' };
+    });
+
+    setKindRunner({
+      toolBinaryAbsent: () => false,
+      toolPath: () => '/fake/kind',
+      installTool: async (opts) => ({
+        tool: opts.tool,
+        version: opts.version,
+        path: '/fake/kind',
+        downloaded: false,
+        sha256: '0'.repeat(64),
+      }),
+      run: async (_bin, args) => {
+        if (args[0] === 'get' && args[1] === 'clusters') {
+          await clusterStateGate;
+          return { exitCode: 0, stdout: '', stderr: '' };
+        }
+        if (args[0] === 'delete' && args[1] === 'cluster') {
+          await deleteGate;
+          return { exitCode: 0, stdout: '', stderr: '' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+      runStream: () => makeStreamHandle(jobGate),
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const postPromise = injectLocal(server, { method: 'POST', url: '/api/env/k8s', payload: {} });
+      await new Promise((r) => setTimeout(r, 10));
+      const deletePromise = injectLocal(server, { method: 'DELETE', url: '/api/env/k8s' });
+      await new Promise((r) => setTimeout(r, 10));
+      releaseClusterState();
+
+      const postRes = await postPromise;
+      expect(postRes.statusCode).toBe(409);
+      expect(postRes.json().error.code).toBe(ERROR_CODES.JOB_RUNNING);
+
+      releaseDelete();
+      const delRes = await deletePromise;
+      expect(delRes.statusCode).toBe(200);
+    } finally {
+      releaseJob();
+      await server.close();
+    }
+  });
+
+  it('GET /api/env k8s does not report creating for k8s:delete and reports error with jobId when last k8s:create failed', async () => {
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      if (args[0] === 'context' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'unix:///var/run/docker.sock\n', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'No such container' };
+    });
+    setKindRunner({
+      toolBinaryAbsent: () => false,
+      toolPath: () => '/fake/kind',
+      run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      // Failed k8s:create job surfaces as state: 'error' with jobId and error text
+      const failedCreate = startJob(
+        'k8s:create',
+        'Create cluster',
+        async () => {
+          throw new Error('workstation build failed');
+        },
+        { env: 'k8s' },
+      );
+      await failedCreate.promise.catch(() => {});
+
+      const errEnv = await injectLocal(server, { method: 'GET', url: '/api/env' });
+      expect(errEnv.statusCode).toBe(200);
+      expect(errEnv.json().k8s).toEqual({
+        state: 'error',
+        imageTag: null,
+        startedAt: null,
+        jobId: failedCreate.id,
+        error: 'workstation build failed',
+      });
+
+      // Running k8s:delete job must NOT report state: 'creating'
+      let finishDelete!: () => void;
+      const runningDelete = startJob(
+        'k8s:delete',
+        'Delete cluster',
+        () => new Promise<void>((r) => {
+          finishDelete = r;
+        }),
+        { env: 'k8s' },
+      );
+      const delEnv = await injectLocal(server, { method: 'GET', url: '/api/env' });
+      expect(delEnv.statusCode).toBe(200);
+      expect(delEnv.json().k8s.state).not.toBe('creating');
+      expect(delEnv.json().k8s.jobId).toBe(runningDelete.id);
+      finishDelete();
+      await runningDelete.promise;
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('node view route handles maxBuffer overflow by returning truncated: true instead of 500', async () => {
+    _setListKindNodesForTesting(async () => ['net-dojo-k8s-control-plane']);
+    let capturedMaxBuffer: number | undefined;
+
+    setDockerRunner(async (_cmd, _args, opts): Promise<RunResult> => {
+      capturedMaxBuffer = opts?.maxBuffer;
+      throw new ProcessError(
+        'Command failed',
+        1,
+        'y'.repeat(NODE_VIEW_MAX_BYTES + 100),
+        `maxBuffer exceeded (${opts?.maxBuffer} bytes)`,
+      );
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const res = await injectLocal(server, {
+        method: 'GET',
+        url: '/api/env/k8s/nodes/net-dojo-k8s-control-plane/views/nft-ruleset',
+      });
+      expect(capturedMaxBuffer).toBe(NODE_VIEW_MAX_BYTES + 64 * 1024);
+      expect(res.statusCode).toBe(200);
+      expect(res.json().truncated).toBe(true);
+      expect(Buffer.byteLength(res.json().output, 'utf8')).toBe(NODE_VIEW_MAX_BYTES);
     } finally {
       await server.close();
     }

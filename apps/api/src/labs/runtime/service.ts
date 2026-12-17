@@ -75,7 +75,6 @@ export interface K8sConfig {
   clusterName: string;
   networkName: string;
   workstationContainer: string;
-  kubeconfigPath: string;
 }
 
 export interface K8sOps extends K8sConfig {
@@ -225,7 +224,6 @@ export class LabRuntime {
       clusterName: DEFAULT_KIND_CLUSTER,
       networkName: DEFAULT_KIND_NETWORK,
       workstationContainer: DEFAULT_WORKSTATION_CONTAINER,
-      kubeconfigPath: WORKSTATION_KUBECONFIG_PATH,
       clusterState: () => clusterState(),
       workstationState: (container = DEFAULT_WORKSTATION_CONTAINER) => workstationState(container),
     };
@@ -254,7 +252,6 @@ export class LabRuntime {
       clusterName: this.k8s.clusterName,
       networkName: this.k8s.networkName,
       workstationContainer: this.k8s.workstationContainer,
-      kubeconfigPath: this.k8s.kubeconfigPath,
     };
   }
 

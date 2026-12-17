@@ -12,7 +12,7 @@ import {
   NodeViewResponse,
   type EnvState,
 } from '@net-dojo/shared';
-import { executeDocker } from '../docker/index.js';
+import { executeDocker, ProcessError } from '../docker/index.js';
 import { deleteDind, dindState } from '../env/dind.js';
 import {
   DEFAULT_KIND_CLUSTER,
@@ -35,7 +35,7 @@ import {
   ensureWorkstation,
   workstationState,
 } from '../env/workstation.js';
-import { findRunningJobForEnv, listJobs, startJob } from '../jobs/index.js';
+import { findRunningJobForEnv, listJobs, startEnvJob } from '../jobs/index.js';
 import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
 import { closeDindSessions, closeK8sSessions, closeSandboxSessions } from '../terminal/index.js';
@@ -103,7 +103,7 @@ function latestK8sJob() {
 
 async function k8sEnvState(): Promise<EnvState> {
   const running = findRunningJobForEnv('k8s');
-  if (running) {
+  if (running && running.kind === K8S_JOB_CREATE) {
     return {
       state: 'creating',
       imageTag: null,
@@ -112,7 +112,22 @@ async function k8sEnvState(): Promise<EnvState> {
     };
   }
 
+  const latest = latestK8sJob();
+  if (!running && latest && latest.kind === K8S_JOB_CREATE && latest.state === 'failed') {
+    return {
+      state: 'error',
+      imageTag: null,
+      startedAt: null,
+      jobId: latest.id,
+      error: (latest.error ?? 'Cluster creation failed').slice(0, 2000),
+    };
+  }
+
   const cluster = await clusterState();
+  if (running) {
+    return { ...cluster, jobId: running.id };
+  }
+
   if (cluster.state === 'running') {
     const ws = await workstationState(DEFAULT_WORKSTATION_CONTAINER);
     if (ws === 'running') {
@@ -124,19 +139,6 @@ async function k8sEnvState(): Promise<EnvState> {
       startedAt: cluster.startedAt,
       error: 'Workstation container is not running. Delete and recreate the k8s environment.',
     };
-  }
-
-  if (cluster.state === 'absent') {
-    const latest = latestK8sJob();
-    if (latest && latest.kind === K8S_JOB_CREATE && latest.state === 'failed') {
-      return {
-        state: 'error',
-        imageTag: null,
-        startedAt: null,
-        jobId: latest.id,
-        error: (latest.error ?? 'Cluster creation failed').slice(0, 2000),
-      };
-    }
   }
 
   return cluster;
@@ -194,7 +196,8 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
     }
 
     const createClusterRunner = makeCreateClusterRunner();
-    const job = startJob(
+    const { job, alreadyRunning } = startEnvJob(
+      'k8s',
       K8S_JOB_CREATE,
       'Create Kubernetes cluster',
       async (ctx) => {
@@ -210,8 +213,17 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
           kubeconfigPath: defaultKubeconfigPath(),
         });
       },
-      { env: 'k8s' },
     );
+
+    if (alreadyRunning) {
+      return reply.code(409).send({
+        error: {
+          code: ERROR_CODES.JOB_RUNNING,
+          message: 'A k8s environment job is already running',
+          jobId: job.id,
+        },
+      });
+    }
 
     return reply.code(202).send({ jobId: job.id });
   },
@@ -244,21 +256,32 @@ async function deleteDindEnv(): Promise<void> {
   });
 }
 
+class K8sJobRunningError extends Error {
+  readonly jobId: string;
+  constructor(jobId: string) {
+    super('A k8s environment job is already running');
+    this.jobId = jobId;
+  }
+}
+
 async function deleteK8sEnv(): Promise<void> {
   const deleteClusterRunner = makeDeleteClusterRunner();
   await withSandboxLock(async () => {
+    const { job, alreadyRunning } = startEnvJob(
+      'k8s',
+      K8S_JOB_DELETE,
+      'Delete Kubernetes cluster',
+      async (ctx) => {
+        await closeK8sSessions();
+        ctx.emitStatus('Deleting workstation');
+        await deleteWorkstation(DEFAULT_WORKSTATION_CONTAINER);
+        await deleteClusterRunner(ctx);
+      },
+    );
+    if (alreadyRunning) {
+      throw new K8sJobRunningError(job.id);
+    }
     try {
-      await closeK8sSessions();
-      const job = startJob(
-        K8S_JOB_DELETE,
-        'Delete Kubernetes cluster',
-        async (ctx) => {
-          ctx.emitStatus('Deleting workstation');
-          await deleteWorkstation(DEFAULT_WORKSTATION_CONTAINER);
-          await deleteClusterRunner(ctx);
-        },
-        { env: 'k8s' },
-      );
       await job.promise;
       if (job.state === 'failed') {
         throw new Error(job.error ?? 'Failed to delete Kubernetes cluster');
@@ -303,6 +326,15 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
         await deleteK8sEnv();
       }
     } catch (err) {
+      if (err instanceof K8sJobRunningError) {
+        return reply.code(409).send({
+          error: {
+            code: ERROR_CODES.JOB_RUNNING,
+            message: err.message,
+            jobId: err.jobId,
+          },
+        });
+      }
       if (err instanceof LabRuntimeError) {
         return reply.code(err.statusCode).send(createApiError(err.code, err.message));
       }
@@ -349,10 +381,29 @@ export const getKindNodeViewRoute: RouteDefinition<KindNodeViewParams, unknown, 
     }
 
     const argv = KIND_NODE_VIEW_ARGV[view];
-    const res = await executeDocker(['exec', node, ...argv], { timeoutMs: 15_000 });
-    const rawBuf = Buffer.from(res.stdout, 'utf8');
-    const truncated = rawBuf.byteLength > NODE_VIEW_MAX_BYTES;
-    const output = truncated ? rawBuf.subarray(0, NODE_VIEW_MAX_BYTES).toString('utf8') : res.stdout;
+    const maxBuffer = NODE_VIEW_MAX_BYTES + 64 * 1024;
+    let rawStdout: string;
+    let maxBufferHit = false;
+    try {
+      const res = await executeDocker(['exec', node, ...argv], {
+        timeoutMs: 15_000,
+        maxBuffer,
+      });
+      rawStdout = res.stdout;
+    } catch (err) {
+      if (err instanceof ProcessError && err.stderr.startsWith('maxBuffer exceeded')) {
+        rawStdout = err.stdout;
+        maxBufferHit = true;
+      } else {
+        throw err;
+      }
+    }
+    const rawBuf = Buffer.from(rawStdout, 'utf8');
+    const truncated = maxBufferHit || rawBuf.byteLength > NODE_VIEW_MAX_BYTES;
+    const output =
+      rawBuf.byteLength > NODE_VIEW_MAX_BYTES
+        ? rawBuf.subarray(0, NODE_VIEW_MAX_BYTES).toString('utf8')
+        : rawStdout;
 
     return {
       node,

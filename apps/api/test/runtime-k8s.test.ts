@@ -33,7 +33,6 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
         clusterName: 'net-dojo-k8s',
         networkName: 'net-dojo-kind',
         workstationContainer: 'net-dojo-workstation',
-        kubeconfigPath: '/etc/net-dojo/kubeconfig',
         clusterState: async () => ({ state: 'absent', imageTag: null, startedAt: null }),
         workstationState: async () => 'absent',
       },
@@ -100,7 +99,6 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
         clusterName: 'net-dojo-k8s',
         networkName: 'net-dojo-kind',
         workstationContainer: 'net-dojo-workstation',
-        kubeconfigPath: '/etc/net-dojo/kubeconfig',
         clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
         workstationState: async () => 'running',
         resetNamespaces: async (_container, namespaces) => {
