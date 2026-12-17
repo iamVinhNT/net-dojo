@@ -38,7 +38,7 @@ kubectl get nodes -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR
 kubectl -n lab-pod-cni get pod web -o wide
 ```
 
-3. **(Quan sát)** Trên giao diện Net Dojo, mở bảng xem node **`ip-route`** của các node (ví dụ `net-dojo-k8s-worker` hoặc `net-dojo-k8s-worker2`). Bảng xem trả về JSON từ `ip -j route` (với các trường `dst`, `gateway`, `dev`, `scope`). Trên một node worker, bạn sẽ thấy route tới `PodCIDR` của hai node còn lại qua `eth0`, ví dụ:
+3. **(Quan sát)** Trên giao diện Net Dojo, mở bảng xem node **`ip-route`** của các node (ví dụ `net-dojo-k8s-worker` hoặc `net-dojo-k8s-worker2`). Bảng xem trả về JSON từ `ip -j route` (trong đó có các trường `dst`, `gateway`, `dev`, `scope`, cùng vài trường khác như `flags`, `protocol`, `prefsrc`). Trên một node worker, bạn sẽ thấy route tới `PodCIDR` của hai node còn lại qua `eth0`, ví dụ:
 
 ```json
 [
@@ -55,12 +55,12 @@ kubectl -n lab-pod-cni get pod web -o wide
   {
     "dst": "10.244.1.2",
     "dev": "veth1234abcd",
-    "scope": "link"
+    "scope": "host"
   }
 ]
 ```
 
-Trong đó các route `10.244.<n>.0/24` qua `gateway` `10.200.x.*` dẫn tới `PodCIDR` của hai node khác, còn các route `/32` với `scope: "link"` trỏ thẳng ra giao diện `veth...` của từng Pod đang chạy trên chính node đó.
+Trong đó các route `10.244.<n>.0/24` qua `gateway` `10.200.x.*` dẫn tới `PodCIDR` của hai node khác, còn các route `/32` với `scope: "host"` trỏ thẳng ra giao diện `veth...` của từng Pod đang chạy trên chính node đó.
 
 ## 3. Nhiệm vụ
 
@@ -103,6 +103,6 @@ Kết quả mong đợi: `web` và `client` nằm trên hai node khác nhau, c�
 
 - Kubernetes Docs — Services, Load Balancing, and Networking (Pods communicate without NAT): https://kubernetes.io/docs/concepts/services-networking/
 - Kubernetes Docs — Cluster Networking: https://kubernetes.io/docs/concepts/cluster-administration/networking/
-- Kubernetes Docs — Network Plugins (CNI & container runtime): https://kubernetes.io/docs/concepts/extend-kubernetes/compute-infrastructure/network-plugins/
+- Kubernetes Docs — Network Plugins (CNI & container runtime): https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
 - Kubernetes Docs — Pods: https://kubernetes.io/docs/concepts/workloads/pods/
 - kind Docs — Configuration & Networking (kindnet): https://kind.sigs.k8s.io/docs/user/configuration/#networking

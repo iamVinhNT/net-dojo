@@ -29,4 +29,4 @@ steps:
               command: ["sleep", "3600"]
         EOF
         $K -n lab-pod-cni wait --for=condition=Ready pod/client --timeout=90s
-explanation: "Tạo Pod client (busybox:1.37) trên node worker còn lại (khác node của Pod web, không dùng hostNetwork). CNI kindnet cấp IP thuộc PodCIDR của node đó cho client và đã cài đặt route xuyên node qua eth0, giúp client gọi trực tiếp tới Pod IP của web."
+explanation: "Tạo Pod client (busybox:1.37) trên một node khác node của Pod web (không dùng hostNetwork). CNI kindnet cấp IP thuộc PodCIDR của node đó cho client và đã cài đặt route xuyên node qua eth0, giúp client gọi trực tiếp tới Pod IP của web."
