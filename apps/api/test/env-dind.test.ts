@@ -118,7 +118,8 @@ describe('env/dind', () => {
     fs.writeFileSync(path.join(dataPath, 'bin', `ttyd-${want.slice(0, 12)}`), ttydPayload);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await deleteDind(DEFAULT_DIND_NAMES).catch(() => {});
     resetDockerRunner();
     vi.unstubAllGlobals();
     if (origDataDir === undefined) {
@@ -170,6 +171,7 @@ describe('env/dind', () => {
 
   it('creates network, volume, privileged container, copies ttyd, and preloads dind images without prune', async () => {
     let created = false;
+    let imageLoaded = false;
     installFakeDocker((args) => {
       const sub = args.slice(2); // strip --context default
       if (sub[0] === 'container' && sub[1] === 'inspect') {
@@ -196,7 +198,11 @@ describe('env/dind', () => {
         sub[3] === 'image' &&
         sub[4] === 'inspect'
       ) {
-        return { exitCode: 1, stderr: 'Error: No such image' };
+        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'Error: No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        imageLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:abc\n' };
       }
       return { stdout: '' };
     });
@@ -247,11 +253,22 @@ describe('env/dind', () => {
       '/net-dojo-preload.tar',
     ]);
 
-    // Second ensureDind is a no-op when running
+    // Second ensureDind is a no-op when running (only inspect + ready marker + image check)
     calls = [];
     await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(3);
     expect(calls[0]!.args.slice(2, 4)).toEqual(['container', 'inspect']);
+    expect(calls[1]!.args.slice(2)).toEqual(['exec', 'net-dojo-dind', 'test', '-f', '/etc/net-dojo-ready']);
+    expect(calls[2]!.args.slice(2)).toEqual([
+      'exec',
+      'net-dojo-dind',
+      'docker',
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      sampleImages.busybox!.ref,
+    ]);
   });
 
   it('creates nothing when ttyd sha256 mismatches and throws TOOL_CHECKSUM_MISMATCH', async () => {
@@ -284,6 +301,7 @@ describe('env/dind', () => {
 
   it('sets state to error with image name and IMAGE_PRELOAD_FAILED when preload fails', async () => {
     let created = false;
+    let busyboxLoaded = false;
     installFakeDocker((args) => {
       const sub = args.slice(2);
       if (sub[0] === 'container' && sub[1] === 'inspect') {
@@ -310,7 +328,13 @@ describe('env/dind', () => {
         sub[3] === 'image' &&
         sub[4] === 'inspect'
       ) {
-        return { exitCode: 1, stderr: 'No such image' };
+        return busyboxLoaded && sub[7] === sampleImages.busybox!.ref
+          ? { stdout: 'sha256:abc\n' }
+          : { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        busyboxLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:abc\n' };
       }
       if (sub[0] === 'save' && sub[3]?.includes('does-not-exist')) {
         return { exitCode: 1, stderr: 'No such image: missing-img' };
@@ -335,19 +359,324 @@ describe('env/dind', () => {
     expect((err as DindError).code).toBe(ERROR_CODES.IMAGE_PRELOAD_FAILED);
     expect((err as DindError).message).toContain('missingTest');
 
-    const state = await dindState(DEFAULT_DIND_NAMES);
+    const state = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
     expect(state.state).toBe('error');
     expect(state.error).toContain('missingTest');
   });
 
-  it('resetDindWorkload removes inner containers and non-default networks without prune', async () => {
+  it('sets error state on partial failure (e.g. readyTimeoutMs) and completes on retry', async () => {
+    let created = false;
+    let readyMarker = false;
+    let imageLoaded = false;
+    let infoCalls = 0;
+
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (!created) return { exitCode: 1, stderr: 'No such container' };
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such network' };
+      if (sub[0] === 'volume' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such volume' };
+      if (sub[0] === 'run') {
+        created = true;
+        return { stdout: 'cid123\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'test' && sub[3] === '-f' && sub[4] === '/etc/net-dojo-ready') {
+        return readyMarker ? { stdout: '' } : { exitCode: 1, stderr: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'touch' && sub[3] === '/etc/net-dojo-ready') {
+        readyMarker = true;
+        return { stdout: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'info') {
+        infoCalls++;
+        if (infoCalls <= 2) return { exitCode: 1, stderr: 'daemon not ready yet' };
+        return { stdout: 'Server Version: 29\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        imageLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:abc\n' };
+      }
+      return { stdout: '' };
+    });
+
+    await expect(
+      ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext, readyTimeoutMs: 1 }),
+    ).rejects.toThrow(/Timed out/);
+
+    const errState = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(errState.state).toBe('error');
+    expect(errState.error).toContain('Timed out');
+
+    // Second ensureDind completes setup and writes ready marker
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const okState = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(okState.state).toBe('running');
+  });
+
+  it('reports creating when container runs without ready marker and completes on ensureDind', async () => {
+    let readyMarker = false;
+    let imageLoaded = false;
+
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'test' && sub[3] === '-f' && sub[4] === '/etc/net-dojo-ready') {
+        return readyMarker ? { stdout: '' } : { exitCode: 1, stderr: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'touch' && sub[3] === '/etc/net-dojo-ready') {
+        readyMarker = true;
+        return { stdout: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        imageLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:abc\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const before = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(before.state).toBe('creating');
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const after = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(after.state).toBe('running');
+    expect(calls.some((c) => c.args.includes('cp') && c.args.includes('net-dojo-dind:/usr/local/bin/ttyd'))).toBe(true);
+  });
+
+  it('throws IMAGE_PRELOAD_FAILED if image is still untagged/missing after docker load', async () => {
+    let created = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (!created) return { exitCode: 1, stderr: 'No such container' };
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such network' };
+      if (sub[0] === 'volume' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such volume' };
+      if (sub[0] === 'run') {
+        created = true;
+        return { stdout: 'cid123\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        return { stdout: 'unrecognized output\n' };
+      }
+      return { stdout: '' };
+    });
+
+    await expect(
+      ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext }),
+    ).rejects.toMatchObject({
+      name: 'DindError',
+      code: ERROR_CODES.IMAGE_PRELOAD_FAILED,
+    });
+  });
+
+  it('serializes concurrent ensureDind calls for the same container name', async () => {
+    let created = false;
+    let readyMarker = false;
+    let imageLoaded = false;
+    let runCount = 0;
+
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (!created) return { exitCode: 1, stderr: 'No such container' };
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such network' };
+      if (sub[0] === 'volume' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such volume' };
+      if (sub[0] === 'run') {
+        runCount++;
+        created = true;
+        return { stdout: 'cid123\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'test' && sub[3] === '-f' && sub[4] === '/etc/net-dojo-ready') {
+        return readyMarker ? { stdout: '' } : { exitCode: 1, stderr: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'touch' && sub[3] === '/etc/net-dojo-ready') {
+        readyMarker = true;
+        return { stdout: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        imageLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:abc\n' };
+      }
+      return { stdout: '' };
+    });
+
+    await Promise.all([
+      ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext }),
+      ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext }),
+    ]);
+
+    expect(runCount).toBe(1);
+  });
+
+  it('reports creating when ready marker exists but a pinned image is missing, and reloads on ensureDind', async () => {
+    let imageLoaded = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'image' && sub[1] === 'inspect') {
+        return { stdout: 'sha256:hostid\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return imageLoaded ? { stdout: 'sha256:hostid\n' } : { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        imageLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:hostid\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const state = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(state.state).toBe('creating');
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    expect(imageLoaded).toBe(true);
+    const ok = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(ok.state).toBe('running');
+  });
+
+  it('reloads and retags when dind image Id mismatches the host pinned image Id', async () => {
+    let dindId = 'sha256:wrongid';
+    let saved = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'test' && sub[3] === '-f') {
+        return { exitCode: 1, stderr: '' };
+      }
+      if (sub[0] === 'image' && sub[1] === 'inspect') {
+        return { stdout: 'sha256:expectedid\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${dindId}\n` };
+      }
+      if (sub[0] === 'save') {
+        saved = true;
+        return { stdout: '' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        dindId = 'sha256:expectedid';
+        return { stdout: 'Loaded image ID: sha256:expectedid\n' };
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    expect(saved).toBe(true);
+  });
+
+  it('does not map ENOENT or malformed ttyd.sha256 to TOOL_CHECKSUM_MISMATCH', async () => {
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'No such container' };
+      }
+      return { stdout: '' };
+    });
+
+    const missingCtx = path.join(tmpDir, 'missing-ctx');
+    const enoentErr = await ensureDind(DEFAULT_DIND_NAMES, {
+      images: sampleImages,
+      ttydContext: missingCtx,
+    }).catch((e: unknown) => e);
+    expect(enoentErr).not.toBeInstanceOf(DindError);
+
+    const badCtx = path.join(tmpDir, 'bad-ctx');
+    fs.mkdirSync(badCtx, { recursive: true });
+    fs.writeFileSync(path.join(badCtx, 'ttyd.sha256'), 'not-a-valid-pin\n');
+    const malformedErr = await ensureDind(DEFAULT_DIND_NAMES, {
+      images: sampleImages,
+      ttydContext: badCtx,
+    }).catch((e: unknown) => e);
+    expect(malformedErr).not.toBeInstanceOf(DindError);
+  });
+
+  it('deletes and recreates a stopped container when its config has drifted', async () => {
+    let recreated = false;
+    let imageLoaded = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (sub.includes('{{.Name}} {{.State.Running}}')) {
+          return { stdout: `/net-dojo-dind ${recreated ? 'true' : 'false'}\n` };
+        }
+        if (sub[2] === '--format') {
+          return {
+            stdout: `/net-dojo-dind\t${recreated ? 'true' : 'false'}\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+          };
+        }
+        return {
+          stdout: JSON.stringify([
+            {
+              Config: { Image: `${sampleImages.dind!.ref}@${sampleImages.dind!.digest}` },
+              HostConfig: { Privileged: false, NetworkMode: 'net-dojo-dind-net' },
+              Mounts: [{ Type: 'volume', Name: 'net-dojo-dind-cache', Destination: '/var/lib/docker' }],
+            },
+          ]),
+        };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-net\ttrue\n' };
+      }
+      if (sub[0] === 'volume' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-cache\n' };
+      }
+      if (sub[0] === 'run') {
+        recreated = true;
+        return { stdout: 'cid-new\n' };
+      }
+      if (sub[0] === 'image' && sub[1] === 'inspect') {
+        return { stdout: 'sha256:abc\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
+        imageLoaded = true;
+        return { stdout: 'Loaded image ID: sha256:abc\n' };
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const subArgvs = calls.map((c) => c.args.slice(2));
+    expect(subArgvs).toContainEqual(['container', 'rm', '--force', 'net-dojo-dind']);
+    expect(subArgvs.some((a) => a[0] === 'run')).toBe(true);
+    expect(subArgvs.some((a) => a[0] === 'start')).toBe(false);
+  });
+
+  it('resetDindWorkload removes inner containers and non-default networks by ID without prune even if named prune', async () => {
     installFakeDocker((args) => {
       const sub = args.slice(2);
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'ps') {
         return { stdout: 'c1\nc2\n' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'network' && sub[4] === 'ls') {
-        return { stdout: 'bridge\nhost\nnone\nlab-net-1\nlab-net-2\n' };
+        return { stdout: 'id0\tbridge\nid1\thost\nid2\tnone\nid3\tprune\nid4\tlab-net-2\n' };
       }
       return { stdout: '' };
     });
@@ -365,8 +694,8 @@ describe('env/dind', () => {
       'docker',
       'network',
       'rm',
-      'lab-net-1',
-      'lab-net-2',
+      'id3',
+      'id4',
     ]);
   });
 

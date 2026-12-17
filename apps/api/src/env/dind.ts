@@ -38,6 +38,13 @@ export interface EnsureDindOptions {
   ttydContext?: string;
   /** Maximum time in ms to wait for `docker exec <container> docker info` to succeed. */
   readyTimeoutMs?: number;
+  /** Optional hook invoked right before `docker save` runs for a missing/mismatched image. */
+  onPreloadSave?: (refWithDigest: string) => void;
+}
+
+export interface DindStateOptions {
+  /** Override pinned images map when checking whether all dind images are present. */
+  images?: Record<string, PinnedImageEntry>;
 }
 
 export class DindError extends Error {
@@ -54,9 +61,34 @@ const NO_SUCH = /\bNo such (container|object|network|volume)\b|\bnot found\b/i;
 const DIND_READY_POLL_MS = 500;
 const DIND_DEFAULT_READY_TIMEOUT_MS = 60_000;
 const BUILTIN_DIND_NETWORKS = new Set(['bridge', 'host', 'none']);
+const READY_MARKER_PATH = '/etc/net-dojo-ready';
 
-/** Tracks the most recent preload/setup error per dind container name so `dindState` reports `error`. */
+/** Tracks the most recent setup/preload error per dind container name so `dindState` reports `error`. */
 const dindErrors = new Map<string, string>();
+/** Per-container promise chain serializing ensureDind, resetDindWorkload and deleteDind. */
+const containerLocks = new Map<string, Promise<void>>();
+
+async function withContainerLock<T>(container: string, fn: () => Promise<T>): Promise<T> {
+  const prev = containerLocks.get(container) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(
+    () => next,
+    () => next,
+  );
+  containerLocks.set(container, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (containerLocks.get(container) === tail) {
+      containerLocks.delete(container);
+    }
+  }
+}
 
 export function resolveDindNames(names: Partial<DindNames> = {}): DindNames {
   const resolved: DindNames = {
@@ -146,7 +178,7 @@ async function verifyAndLoadTtyd(ttydContext: string): Promise<Buffer> {
     return await pinnedTtyd(ttydContext);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/sha256 mismatch|ttyd\.sha256/i.test(msg)) {
+    if (/sha256 mismatch/i.test(msg)) {
       throw new DindError(ERROR_CODES.TOOL_CHECKSUM_MISMATCH, msg, { cause: err });
     }
     throw err;
@@ -165,15 +197,27 @@ async function copyTtydIntoDind(container: string, ttydBuf: Buffer): Promise<voi
   }
 }
 
-async function isImageInDind(container: string, ref: string): Promise<boolean> {
+async function getHostImageId(refWithDigest: string): Promise<string | null> {
   try {
-    await executeDocker(
+    const res = await executeDocker(
+      ['image', 'inspect', '--format', '{{.Id}}', refWithDigest],
+      { timeoutMs: 15_000 },
+    );
+    return res.stdout.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+async function getDindImageId(container: string, ref: string): Promise<string | null> {
+  try {
+    const res = await executeDocker(
       ['exec', container, 'docker', 'image', 'inspect', '--format', '{{.Id}}', ref],
       { timeoutMs: 15_000 },
     );
-    return true;
+    return res.stdout.trim() || null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -181,9 +225,12 @@ async function preloadImageIntoDind(
   container: string,
   name: string,
   entry: PinnedImageEntry,
+  onPreloadSave?: (refWithDigest: string) => void,
 ): Promise<void> {
   const refWithDigest = `${entry.ref}@${entry.digest}`;
-  if (await isImageInDind(container, entry.ref)) return;
+  const expectedId = await getHostImageId(refWithDigest);
+  const dindId = await getDindImageId(container, entry.ref);
+  if (expectedId && dindId === expectedId) return;
 
   const baseDir = dataDir();
   fs.mkdirSync(baseDir, { recursive: true });
@@ -191,6 +238,7 @@ async function preloadImageIntoDind(
   const containerTar = '/net-dojo-preload.tar';
 
   try {
+    onPreloadSave?.(refWithDigest);
     await executeDocker(['save', '-o', tmpTar, refWithDigest], { timeoutMs: 120_000 });
     await executeDocker(['cp', tmpTar, `${container}:${containerTar}`], { timeoutMs: 120_000 });
     const loadRes = await executeDocker(['exec', container, 'docker', 'load', '-i', containerTar], {
@@ -201,6 +249,10 @@ async function preloadImageIntoDind(
       await executeDocker(['exec', container, 'docker', 'tag', loadedMatch[1], entry.ref], {
         timeoutMs: 15_000,
       });
+    }
+    const afterId = await getDindImageId(container, entry.ref);
+    if (!afterId || (expectedId && afterId !== expectedId)) {
+      throw new Error(`Image "${entry.ref}" is not present with expected digest after docker load`);
     }
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -215,8 +267,69 @@ async function preloadImageIntoDind(
   }
 }
 
+async function hasReadyMarker(container: string): Promise<boolean> {
+  try {
+    await executeDocker(['exec', container, 'test', '-f', READY_MARKER_PATH], { timeoutMs: 10_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function hasAllDindImages(
+  container: string,
+  images: Record<string, PinnedImageEntry>,
+): Promise<boolean> {
+  for (const entry of Object.values(images)) {
+    if (!entry.use.includes('dind')) continue;
+    const id = await getDindImageId(container, entry.ref);
+    if (!id) return false;
+  }
+  return true;
+}
+
+async function verifyStoppedContainerConfig(
+  names: DindNames,
+  expectedImage: string,
+): Promise<boolean> {
+  try {
+    const netRes = await executeDocker(
+      ['network', 'inspect', '--format', '{{.Name}}\t{{.Internal}}', names.network],
+      { timeoutMs: 15_000 },
+    );
+    const [netName, internal] = netRes.stdout.trim().split('\t');
+    if (netName !== names.network || internal !== 'true') return false;
+
+    const inspectRes = await executeDocker(['container', 'inspect', names.container], {
+      timeoutMs: 15_000,
+    });
+    const parsed = JSON.parse(inspectRes.stdout) as Array<{
+      Config?: { Image?: string };
+      HostConfig?: { Privileged?: boolean; NetworkMode?: string };
+      Mounts?: Array<{ Type?: string; Name?: string; Destination?: string }>;
+    }>;
+    const c = parsed[0];
+    if (!c) return false;
+    if (c.HostConfig?.Privileged !== true) return false;
+    if (c.HostConfig?.NetworkMode !== names.network) return false;
+    if (c.Config?.Image !== expectedImage) return false;
+    const mounts = c.Mounts ?? [];
+    if (mounts.length !== 1) return false;
+    const m = mounts[0]!;
+    if (m.Type !== 'volume' || m.Name !== names.volume || m.Destination !== '/var/lib/docker') {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Returns the current state of the Docker-in-Docker environment. */
-export async function dindState(names?: Partial<DindNames>): Promise<EnvState> {
+export async function dindState(
+  names?: Partial<DindNames>,
+  opts: DindStateOptions = {},
+): Promise<EnvState> {
   const { container } = resolveDindNames(names);
 
   try {
@@ -247,8 +360,25 @@ export async function dindState(names?: Partial<DindNames>): Promise<EnvState> {
         error: errMsg.slice(0, 2000),
       };
     }
+    if (running !== 'true') {
+      return {
+        state: 'stopped',
+        imageTag,
+        startedAt: parsedStartedAt,
+      };
+    }
+    const ready = await hasReadyMarker(container);
+    if (!ready) {
+      return {
+        state: 'creating',
+        imageTag,
+        startedAt: parsedStartedAt,
+      };
+    }
+    const images = opts.images ?? readImagesLock();
+    const allImages = await hasAllDindImages(container, images);
     return {
-      state: running === 'true' ? 'running' : 'stopped',
+      state: allImages ? 'running' : 'creating',
       imageTag,
       startedAt: parsedStartedAt,
     };
@@ -261,6 +391,28 @@ export async function dindState(names?: Partial<DindNames>): Promise<EnvState> {
   }
 }
 
+async function createDindContainer(resolved: DindNames, dindImage: string): Promise<void> {
+  await ensureInternalNetwork(resolved.network);
+  await ensureVolume(resolved.volume);
+  await executeDocker(
+    [
+      'run',
+      '-d',
+      '--name',
+      resolved.container,
+      '--privileged',
+      '--network',
+      resolved.network,
+      '-v',
+      `${resolved.volume}:/var/lib/docker`,
+      '--label',
+      'net-dojo.managed=true',
+      dindImage,
+    ],
+    { timeoutMs: 60_000 },
+  );
+}
+
 /**
  * Idempotently ensures the dind network, volume, privileged container, ttyd binary and preloaded
  * module-11 images are present and ready.
@@ -270,96 +422,101 @@ export async function ensureDind(
   opts: EnsureDindOptions = {},
 ): Promise<void> {
   const resolved = resolveDindNames(names);
-  const current = await dindState(resolved);
-  if (current.state === 'running') {
-    return;
-  }
+  await withContainerLock(resolved.container, async () => {
+    const images = opts.images ?? readImagesLock();
+    const current = await dindState(resolved, { images });
+    if (current.state === 'running') {
+      return;
+    }
 
-  const images = opts.images ?? readImagesLock();
-  const dindEntry = images.dind;
-  if (!dindEntry) {
-    throw new Error('versions/images.lock.json is missing the "dind" entry');
-  }
-  const dindImage = `${dindEntry.ref}@${dindEntry.digest}`;
-  const preloadEntries = Object.entries(images).filter(([, entry]) => entry.use.includes('dind'));
+    const dindEntry = images.dind;
+    if (!dindEntry) {
+      throw new Error('versions/images.lock.json is missing the "dind" entry');
+    }
+    const dindImage = `${dindEntry.ref}@${dindEntry.digest}`;
+    const preloadEntries = Object.entries(images).filter(([, entry]) => entry.use.includes('dind'));
 
-  // Verify ttyd sha256 before creating any network, volume or container (AC5).
-  const ttydContext = opts.ttydContext ?? path.join(findRepoRoot(), 'images', 'sandbox');
-  const ttydBuf = await verifyAndLoadTtyd(ttydContext);
+    // Verify ttyd sha256 before creating any network, volume or container (AC5).
+    const ttydContext = opts.ttydContext ?? path.join(findRepoRoot(), 'images', 'sandbox');
+    const ttydBuf = await verifyAndLoadTtyd(ttydContext);
 
-  if (current.state === 'absent') {
-    await ensureInternalNetwork(resolved.network);
-    await ensureVolume(resolved.volume);
-    await executeDocker(
-      [
-        'run',
-        '-d',
-        '--name',
-        resolved.container,
-        '--privileged',
-        '--network',
-        resolved.network,
-        '-v',
-        `${resolved.volume}:/var/lib/docker`,
-        '--label',
-        'net-dojo.managed=true',
-        dindImage,
-      ],
-      { timeoutMs: 60_000 },
-    );
-  } else if ((await containerState(resolved.container)) === 'stopped') {
-    await executeDocker(['start', resolved.container], { timeoutMs: 30_000 });
-  }
+    if (current.state === 'absent') {
+      await createDindContainer(resolved, dindImage);
+    } else if ((await containerState(resolved.container)) === 'stopped') {
+      const configOk = await verifyStoppedContainerConfig(resolved, dindImage);
+      if (configOk) {
+        await executeDocker(['start', resolved.container], { timeoutMs: 30_000 });
+      } else {
+        await removeContainer(resolved.container);
+        await createDindContainer(resolved, dindImage);
+      }
+    }
 
-  await waitForDindReady(resolved.container, opts.readyTimeoutMs ?? DIND_DEFAULT_READY_TIMEOUT_MS);
-  await copyTtydIntoDind(resolved.container, ttydBuf);
+    try {
+      await waitForDindReady(resolved.container, opts.readyTimeoutMs ?? DIND_DEFAULT_READY_TIMEOUT_MS);
+      await copyTtydIntoDind(resolved.container, ttydBuf);
 
-  for (const [imgName, entry] of preloadEntries) {
-    await preloadImageIntoDind(resolved.container, imgName, entry);
-  }
-  dindErrors.delete(resolved.container);
+      for (const [imgName, entry] of preloadEntries) {
+        await preloadImageIntoDind(resolved.container, imgName, entry, opts.onPreloadSave);
+      }
+      await executeDocker(['exec', resolved.container, 'touch', READY_MARKER_PATH], {
+        timeoutMs: 10_000,
+      });
+      dindErrors.delete(resolved.container);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      dindErrors.set(resolved.container, msg);
+      throw err;
+    }
+  });
 }
 
 /**
- * Resets learner workload inside dind: removes all inner containers and non-default networks,
- * keeping preloaded images intact. Never uses `prune`.
+ * Resets learner workload inside dind: removes all inner containers and non-default networks by ID,
+ * keeping preloaded images intact. Never uses `prune` (even if a learner names a network `prune`).
  */
 export async function resetDindWorkload(names?: Partial<DindNames>): Promise<void> {
   const { container } = resolveDindNames(names);
+  await withContainerLock(container, async () => {
+    const psRes = await executeDocker(['exec', container, 'docker', 'ps', '-aq'], {
+      timeoutMs: 15_000,
+    });
+    const containerIds = psRes.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (containerIds.length > 0) {
+      await executeDocker(['exec', container, 'docker', 'rm', '-f', ...containerIds], {
+        timeoutMs: 60_000,
+      });
+    }
 
-  const psRes = await executeDocker(['exec', container, 'docker', 'ps', '-aq'], {
-    timeoutMs: 15_000,
+    const netRes = await executeDocker(
+      ['exec', container, 'docker', 'network', 'ls', '--format', '{{.ID}}\t{{.Name}}'],
+      { timeoutMs: 15_000 },
+    );
+    const userNetworkIds = netRes.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => line.split('\t'))
+      .filter(([id, name]) => Boolean(id) && !BUILTIN_DIND_NETWORKS.has(name ?? ''))
+      .map(([id]) => id!);
+    if (userNetworkIds.length > 0) {
+      await executeDocker(['exec', container, 'docker', 'network', 'rm', ...userNetworkIds], {
+        timeoutMs: 60_000,
+      });
+    }
   });
-  const containerIds = psRes.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (containerIds.length > 0) {
-    await executeDocker(['exec', container, 'docker', 'rm', '-f', ...containerIds], {
-      timeoutMs: 60_000,
-    });
-  }
-
-  const netRes = await executeDocker(
-    ['exec', container, 'docker', 'network', 'ls', '--format', '{{.Name}}'],
-    { timeoutMs: 15_000 },
-  );
-  const userNetworks = netRes.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((name) => name.length > 0 && !BUILTIN_DIND_NETWORKS.has(name));
-  if (userNetworks.length > 0) {
-    await executeDocker(['exec', container, 'docker', 'network', 'rm', ...userNetworks], {
-      timeoutMs: 60_000,
-    });
-  }
 }
 
 /** Deletes the dind container, its internal network and its cache volume by exact name. */
 export async function deleteDind(names?: Partial<DindNames>): Promise<void> {
   const { container, network, volume } = resolveDindNames(names);
-  dindErrors.delete(container);
-  await removeContainer(container);
-  await removeNetwork(network);
-  await removeVolume(volume);
+  await withContainerLock(container, async () => {
+    dindErrors.delete(container);
+    await removeContainer(container);
+    await removeNetwork(network);
+    await removeVolume(volume);
+  });
 }

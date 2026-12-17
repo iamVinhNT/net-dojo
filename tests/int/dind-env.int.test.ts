@@ -1,5 +1,6 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { ERROR_CODES } from '@net-dojo/shared';
+import { removeContainer } from '../../apps/api/src/docker/index.js';
 import {
   DindError,
   deleteDind,
@@ -23,10 +24,14 @@ function makeDindNames(label: string): DindNames {
 describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
   const createdDinds: DindNames[] = [];
   const hostDecoys: string[] = [];
+  const hostDecoyNets: string[] = [];
 
   afterAll(async () => {
     for (const decoy of hostDecoys) {
       await run('docker', ['rm', '-f', decoy]).catch(() => {});
+    }
+    for (const decoyNet of hostDecoyNets) {
+      await run('docker', ['network', 'rm', decoyNet]).catch(() => {});
     }
     while (createdDinds.length > 0) {
       const names = createdDinds.pop()!;
@@ -80,11 +85,16 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       // Idempotent second call is a no-op
       await ensureDind(names);
 
-      // AC2: host decoy vs inner container isolation
+      // AC2: host decoy container & network vs inner container & network isolation
       const decoyName = testName('decoy');
       hostDecoys.push(decoyName);
       const decoyRun = await run('docker', ['run', '-d', '--name', decoyName, busyboxHostImage, 'sleep', '60']);
       expect(decoyRun.code, decoyRun.stderr).toBe(0);
+
+      const decoyNet = testName('decoy-net');
+      hostDecoyNets.push(decoyNet);
+      const decoyNetRes = await run('docker', ['network', 'create', '--internal', decoyNet]);
+      expect(decoyNetRes.code, decoyNetRes.stderr).toBe(0);
 
       const innerNet = await run('docker', [
         'exec',
@@ -129,6 +139,24 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       expect(hostPs.code, hostPs.stderr).toBe(0);
       expect(hostPs.stdout.split(/\r?\n/)).toContain(decoyName);
       expect(hostPs.stdout).not.toContain('inner-box');
+
+      const innerNets = await run('docker', [
+        'exec',
+        names.container,
+        'docker',
+        'network',
+        'ls',
+        '--format',
+        '{{.Name}}',
+      ]);
+      expect(innerNets.code, innerNets.stderr).toBe(0);
+      expect(innerNets.stdout.split(/\r?\n/)).toContain('inner-lab-net');
+      expect(innerNets.stdout).not.toContain(decoyNet);
+
+      const hostNets = await run('docker', ['network', 'ls', '--format', '{{.Name}}']);
+      expect(hostNets.code, hostNets.stderr).toBe(0);
+      expect(hostNets.stdout.split(/\r?\n/)).toContain(decoyNet);
+      expect(hostNets.stdout).not.toContain('inner-lab-net');
 
       // AC3: reset removes inner containers & user networks while keeping images
       const imagesBefore = await run('docker', [
@@ -198,6 +226,47 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       const state = await dindState(names);
       expect(state.state).toBe('error');
       expect(state.error).toContain('fakeMissing');
+    },
+    120_000,
+  );
+
+  it(
+    'recovers to running with ttyd after a partial failure (readyTimeoutMs: 1)',
+    async () => {
+      const names = makeDindNames('dind-retry');
+      createdDinds.push(names);
+
+      await expect(ensureDind(names, { readyTimeoutMs: 1 })).rejects.toThrow(/Timed out/);
+      const errState = await dindState(names);
+      expect(errState.state).toBe('error');
+
+      await ensureDind(names);
+      const okState = await dindState(names);
+      expect(okState.state).toBe('running');
+
+      const ttydCheck = await run('docker', ['exec', names.container, 'ls', '/usr/local/bin/ttyd']);
+      expect(ttydCheck.code, ttydCheck.stderr).toBe(0);
+    },
+    120_000,
+  );
+
+  it(
+    'does not reload images when cache volume is kept across container recreation (AC4)',
+    async () => {
+      const names = makeDindNames('dind-cache');
+      createdDinds.push(names);
+
+      const firstSaved: string[] = [];
+      await ensureDind(names, { onPreloadSave: (ref) => firstSaved.push(ref) });
+      expect(firstSaved.length).toBeGreaterThan(0);
+
+      // Remove only the container, keeping the cache volume intact
+      await removeContainer(names.container);
+
+      const secondSaved: string[] = [];
+      await ensureDind(names, { onPreloadSave: (ref) => secondSaved.push(ref) });
+      expect(secondSaved).toEqual([]);
+      expect((await dindState(names)).state).toBe('running');
     },
     120_000,
   );
