@@ -1,5 +1,6 @@
 export {
   buildTtydExecArgs,
+  buildDindTtydExecArgs,
   startSession,
   stopSession,
   getSession,
@@ -11,6 +12,7 @@ export {
   resolveSessionFreshIp,
   markSessionDeadAndScheduleTeardown,
   closeSandboxSessions,
+  closeDindSessions,
   shutdownTerminal,
   type TerminalSession,
   type StartSessionOptions,

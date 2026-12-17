@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { DeleteEnvResponse, ERROR_CODES, EnvName, EnvStatusResponse, type EnvState } from '@net-dojo/shared';
+import { deleteDind, dindState } from '../env/dind.js';
 import { deleteSandbox, sandboxState } from '../env/sandbox.js';
 import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
-import { closeSandboxSessions } from '../terminal/index.js';
+import { closeDindSessions, closeSandboxSessions } from '../terminal/index.js';
 import { createApiError } from '../server/errors.js';
 import type { RouteDefinition } from './registry.js';
 import { examGateOpen } from './exam.js';
@@ -21,10 +22,10 @@ export const getEnvRoute: RouteDefinition<unknown, unknown, unknown, EnvStatusRe
     response: EnvStatusResponse,
   },
   handler: async () => {
-    const sandbox = await sandboxState();
+    const [sandbox, dind] = await Promise.all([sandboxState(), dindState()]);
     return {
       sandbox,
-      dind: { ...ABSENT_ENV },
+      dind,
       k8s: { ...ABSENT_ENV },
     };
   },
@@ -34,6 +35,28 @@ const EnvParams = z.strictObject({
   env: EnvName,
 });
 type EnvParams = z.infer<typeof EnvParams>;
+
+async function deleteSandboxEnv(): Promise<void> {
+  await withSandboxLock(async () => {
+    try {
+      await closeSandboxSessions();
+      await deleteSandbox();
+    } finally {
+      getLabRuntime().onSandboxDeleted();
+    }
+  });
+}
+
+async function deleteDindEnv(): Promise<void> {
+  await withSandboxLock(async () => {
+    try {
+      await closeDindSessions();
+      await deleteDind();
+    } finally {
+      getLabRuntime().onDindDeleted();
+    }
+  });
+}
 
 export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknown> = {
   method: 'DELETE',
@@ -45,21 +68,18 @@ export const deleteEnvRoute: RouteDefinition<EnvParams, unknown, unknown, unknow
   },
   handler: async (req, reply) => {
     const { env } = req.params;
-    if (env !== 'sandbox') {
+    if (env === 'k8s') {
       return reply
         .code(404)
         .send(createApiError(ERROR_CODES.NOT_FOUND, `Environment "${env}" is not supported yet`));
     }
     if (!examGateOpen(reply)) return reply;
     try {
-      await withSandboxLock(async () => {
-        try {
-          await closeSandboxSessions();
-          await deleteSandbox();
-        } finally {
-          getLabRuntime().onSandboxDeleted();
-        }
-      });
+      if (env === 'sandbox') {
+        await deleteSandboxEnv();
+      } else {
+        await deleteDindEnv();
+      }
     } catch (err) {
       if (err instanceof LabRuntimeError) {
         return reply.code(err.statusCode).send(createApiError(err.code, err.message));

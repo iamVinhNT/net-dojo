@@ -482,9 +482,9 @@ describe('env/sandbox', () => {
         expect(okRes.statusCode).toBe(200);
         expect(okRes.json()).toEqual({ ok: true, env: 'sandbox' });
 
-        const dindRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/dind' });
-        expect(dindRes.statusCode).toBe(404);
-        expect(dindRes.json().error.code).toBe('NOT_FOUND');
+        const k8sRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/k8s' });
+        expect(k8sRes.statusCode).toBe(404);
+        expect(k8sRes.json().error.code).toBe('NOT_FOUND');
 
         const badRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/invalid' });
         expect(badRes.statusCode).toBe(400);

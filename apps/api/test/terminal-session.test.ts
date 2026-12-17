@@ -11,6 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildTtydExecArgs,
+  buildDindTtydExecArgs,
+  closeDindSessions,
   closeSandboxSessions,
   listSessions,
   startSession,
@@ -425,6 +427,89 @@ describe('Terminal Session Manager', () => {
         await stopSession(s.id);
       }
       expect(portsAfterStopped).toContain(s2.port);
+    });
+  });
+
+  describe('dind target sessions (T11)', () => {
+    it('buildDindTtydExecArgs runs /bin/sh -c exec ttyd with sh and passes credential via env only', () => {
+      const argv = buildDindTtydExecArgs({ ip: '172.19.0.2', port: 7681 });
+      expect(argv).toEqual([
+        '/bin/sh',
+        '-c',
+        'exec /usr/local/bin/ttyd -i "$1" -p "$2" -c "$NET_DOJO_TTYD_CREDENTIAL" -W sh',
+        '_',
+        '172.19.0.2',
+        '7681',
+      ]);
+      expect(argv.join(' ')).not.toContain('netdojo:');
+    });
+
+    it('starts a dind session when a dind lab is active, rejects non-dind node with 400, and closes on closeDindSessions', async () => {
+      const dindLab = makeFixtureLab({
+        id: 'fixture-dind',
+        module: 11,
+        competencies: ['net.11.docker-bridge-ports'],
+        env: 'dind',
+        topology: undefined,
+        checks: [
+          {
+            id: 'c1',
+            description: 'check',
+            type: 'exec-output',
+            node: 'dind',
+            argv: ['true'],
+            weight: 1,
+            timeoutMs: 5000,
+            retryMs: 0,
+            equals: '',
+          },
+        ],
+      });
+      const progress = new ProgressStore(path.join(tmpDir, 'progress.json'));
+      const rt = new LabRuntime({
+        getLabs: () => [dindLab],
+        progress,
+        dind: {
+          names: {
+            container: 'net-dojo-test-dind-c',
+            network: 'net-dojo-test-dind-n',
+            volume: 'net-dojo-test-dind-v',
+          },
+          ensureDind: async () => {},
+          resetDindWorkload: async () => {},
+          runDindSteps: async () => {},
+        },
+        logger: { error: () => {} },
+      });
+      await rt.startLab('fixture-dind');
+
+      const execCalls: Array<{ container: string; argv: string[]; env?: Record<string, string> }> = [];
+      _setDockerOpsForTesting({
+        containerState: async () => 'running',
+        containerIp: async () => '172.19.0.2',
+        execDetached: async (container, argv, env) => {
+          execCalls.push({ container, argv, env });
+        },
+        killTtyd: async () => {},
+      });
+      _setSessionOptionsForTesting({
+        runtime: rt,
+        waitForTtyd: async () => true,
+      });
+
+      await expect(startSession('dind', 'client')).rejects.toThrow(TerminalBadRequestError);
+
+      const session = await startSession('dind', 'dind');
+      expect(session.env).toBe('dind');
+      expect(session.node).toBe('dind');
+      expect(session.containerName).toBe('net-dojo-test-dind-c');
+      expect(session.networkName).toBe('net-dojo-test-dind-n');
+      expect(execCalls).toHaveLength(1);
+      expect(execCalls[0]!.container).toBe('net-dojo-test-dind-c');
+      expect(execCalls[0]!.env?.NET_DOJO_TTYD_CREDENTIAL).toBe(session.credential);
+
+      await closeDindSessions();
+      expect(listSessions()).toHaveLength(0);
     });
   });
 });

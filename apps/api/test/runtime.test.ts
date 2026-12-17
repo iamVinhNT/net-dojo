@@ -123,12 +123,12 @@ describe('LabRuntime', () => {
     await expect(rt.checkLab('fixture-gateway')).rejects.toThrow(LabNotStartedError);
   });
 
-  it('rejects non-sandbox lab on Start with ENV_NOT_READY (409)', async () => {
-    labs = [makeLab({ id: 'dind-lab', env: 'dind', topology: undefined })];
+  it('rejects unsupported non-sandbox lab on Start with ENV_NOT_READY (409)', async () => {
+    labs = [makeLab({ id: 'k8s-lab', env: 'k8s', topology: undefined, namespaces: ['lab-test'] })];
     const rt = createRuntime();
-    await expect(rt.startLab('dind-lab')).rejects.toThrow(EnvNotReadyError);
+    await expect(rt.startLab('k8s-lab')).rejects.toThrow(EnvNotReadyError);
     try {
-      await rt.startLab('dind-lab');
+      await rt.startLab('k8s-lab');
     } catch (err) {
       expect((err as EnvNotReadyError).code).toBe(ERROR_CODES.ENV_NOT_READY);
       expect((err as EnvNotReadyError).statusCode).toBe(409);
@@ -357,5 +357,83 @@ describe('LabRuntime', () => {
     await rt.startLab('mod2-lab');
     await rt.checkLab('mod2-lab');
     expect(createRunnerSpy).toHaveBeenLastCalledWith('net-dojo-test-sandbox');
+  });
+
+  it('runs dind lab Start, Check, Reset via ensureDind, resetDindWorkload, and dind setup steps', async () => {
+    const dindLab = makeLab({
+      id: 'fixture-dind',
+      module: 11,
+      competencies: ['net.11.docker-bridge-ports'],
+      env: 'dind',
+      topology: undefined,
+      setup: {
+        steps: [{ node: 'dind', argv: ['docker', 'run', '-d', '--name', 'setup-box', 'busybox', 'sleep', '60'] }],
+      },
+      checks: [
+        {
+          id: 'c1',
+          description: 'Check dind',
+          type: 'exec-output',
+          node: 'dind',
+          argv: ['docker', 'ps', '-q'],
+          equals: 'ok',
+          weight: 1,
+          timeoutMs: 3000,
+          retryMs: 0,
+        },
+      ],
+      solution: {
+        steps: [{ node: 'dind', argv: ['docker', 'run', '-d', '--name', 'worker', 'busybox', 'sleep', '60'] }],
+        explanation: 'Run worker',
+      },
+    });
+    labs = [dindLab, makeLab({ id: 'sandbox-lab' })];
+
+    const ensureDindMock = vi.fn(async () => {});
+    const resetDindWorkloadMock = vi.fn(async () => {});
+    const runDindStepsMock = vi.fn(async () => {});
+    const createDindRunnerSpy = vi.fn(() => async () => ({ code: 0, stdout: 'ok', stderr: '' }));
+
+    const rt = new LabRuntime({
+      getLabs: () => labs,
+      progress,
+      sandbox: { containerName: 'net-dojo-test-sandbox', startSandbox: startSandboxMock },
+      dind: {
+        names: {
+          container: 'net-dojo-test-dind-c',
+          network: 'net-dojo-test-dind-n',
+          volume: 'net-dojo-test-dind-v',
+        },
+        ensureDind: ensureDindMock,
+        resetDindWorkload: resetDindWorkloadMock,
+        dindState: async () => ({ state: 'running', imageTag: 'docker:29-dind', startedAt: '2026-12-17T00:00:00Z' }),
+        runDindSteps: runDindStepsMock,
+      },
+      evaluateChecks: evaluateChecksMock,
+      createDindRunner: createDindRunnerSpy,
+      logger: { error: vi.fn() },
+    });
+
+    const startRes = await rt.startLab('fixture-dind');
+    expect(startRes.attempt.started).toBe(true);
+    expect(ensureDindMock).toHaveBeenCalledTimes(1);
+    expect(runDindStepsMock).toHaveBeenCalledWith('net-dojo-test-dind-c', dindLab.setup.steps);
+    expect(startSandboxMock).not.toHaveBeenCalled();
+
+    await rt.checkLab('fixture-dind');
+    expect(createDindRunnerSpy).toHaveBeenCalledWith('net-dojo-test-dind-c');
+
+    await rt.resetLab('fixture-dind');
+    expect(resetDindWorkloadMock).toHaveBeenCalledTimes(1);
+    expect(runDindStepsMock).toHaveBeenCalledTimes(2);
+    expect(startSandboxMock).not.toHaveBeenCalled();
+
+    // onDindDeleted clears active dind lab, but leaves an active sandbox lab intact
+    rt.onDindDeleted();
+    await expect(rt.checkLab('fixture-dind')).rejects.toThrow(LabNotStartedError);
+
+    await rt.startLab('sandbox-lab');
+    rt.onDindDeleted();
+    expect(rt.getActiveLab()?.id).toBe('sandbox-lab');
   });
 });

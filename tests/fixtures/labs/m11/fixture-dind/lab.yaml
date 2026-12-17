@@ -1,0 +1,41 @@
+id: fixture-dind
+title: "Fixture dind container lab"
+module: 11
+competencies:
+  - net.11.docker-bridge-ports
+kind: guided
+level: 1
+minutes: 5
+order: 1
+env: dind
+objectives:
+  - "Start a container inside dind and verify it"
+setup:
+  steps:
+    - node: dind
+      argv:
+        - /usr/local/bin/docker
+        - run
+        - -d
+        - --name
+        - lab-setup-box
+        - docker.io/library/busybox:1.37
+        - sleep
+        - "120"
+checks:
+  - id: worker-running
+    description: "Container lab-worker is running inside dind"
+    type: exec-output
+    node: dind
+    argv:
+      - /usr/local/bin/docker
+      - inspect
+      - --format
+      - "{{.State.Running}}"
+      - lab-worker
+    equals: "true"
+    retryMs: 0
+hints:
+  - "Run docker ps inside dind."
+  - "Use docker run -d --name lab-worker docker.io/library/busybox:1.37 sleep 120."
+  - "Verify with docker inspect --format '{{.State.Running}}' lab-worker."
