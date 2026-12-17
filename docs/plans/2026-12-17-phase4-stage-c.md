@@ -421,10 +421,10 @@ Acceptance:
 - [ ] `lab-content-reviewer` PASS
 Verify: - [ ] `verify changed`  - [ ] `flock … env NET_DOJO_HARNESS_MODULE=11 npm run test:int -- labs`
 Depends on: T11
-Write scope (sole owner): `labs/m11/`
+Write scope (sole owner): `labs/m11/`; thêm 2026-12-17: nhánh dind của `tests/int/labs.int.test.ts` (harness chưa nối env dind, thiếu sót của plan)
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 1 GiB
-Status: candidate `e6b7371` (nội dung, `labs:validate` OK); review lab-content vòng 1 đang chạy; worker được báo rebase và chạy harness m11 sau khi T11 gộp.
+Status: REPAIR. Lab-content vòng 1 BLOCK (check `nat-dnat-rule` nhận mọi container publish 8080; check `network-app-net` không kiểm container đã gắn); thêm: setup mỗi lab m11 flush `DOCKER-USER`. Harness chưa nối env dind: giao T13 sửa nhánh dind của `labs.int.test.ts`.
 
 ### Task 14 (`sc-isolation`): Test cô lập cho dind, workstation và node kind
 Type: implement    Size: M
