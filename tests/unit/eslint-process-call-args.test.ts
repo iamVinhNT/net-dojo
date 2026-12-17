@@ -181,6 +181,62 @@ describe('ESLint process-call-args rule (AC26)', () => {
       "export const cp = process['getBuiltinModule']('node:child_process');\n",
       'no-restricted-syntax',
     ],
+    // T8b: process/globalThis/global allow-list & child_process re-export bans
+    [
+      'T8b: destructured process.getBuiltinModule in exec.ts',
+      "const { getBuiltinModule } = process;\nexport const cp = getBuiltinModule('node:child_process');\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: renamed destructured process.getBuiltinModule in exec.ts',
+      "const { getBuiltinModule: g } = process;\nexport const cp = g('node:child_process');\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: aliased process with computed access in exec.ts',
+      "const k = 'getBuiltinModule';\nconst p = process;\nexport const cp = (p as Record<string, unknown>)[k];\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: globalThis.process in exec.ts',
+      "const k = 'getBuiltinModule';\nexport const cp = (globalThis.process as unknown as Record<string, unknown>)[k];\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: Reflect.get(process, k) in exec.ts',
+      "const k = 'getBuiltinModule';\nexport const cp = Reflect.get(process, k);\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: global.process in exec.ts',
+      "export const p = (global as unknown as Record<string, unknown>).process;\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: process.dlopen in exec.ts',
+      "export const d = process.dlopen({} as never, '/x.so');\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: export { spawn } from node:child_process in exec.ts',
+      "export { spawn } from 'node:child_process';\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: export * from node:child_process in exec.ts',
+      "export * from 'node:child_process';\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: export * as cp from node:child_process in exec.ts',
+      "export * as cp from 'node:child_process';\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b: export { exec } from node:child_process/promises in exec.ts',
+      "export { exec } from 'node:child_process/promises';\n",
+      'no-restricted-syntax',
+    ],
   ])('rejects %s', async (_name, code, expectedRule) => {
     expect(await errorRuleIds(code, execFilePath)).toContain(expectedRule);
   });
@@ -230,6 +286,10 @@ describe('ESLint process-call-args rule (AC26)', () => {
     [
       'type-only ChildProcess import alongside spawn',
       "import { spawn, type ChildProcess } from 'node:child_process';\nexport type CP = ChildProcess;\nspawn('ls', [], { shell: false });\n",
+    ],
+    [
+      'allowed process properties and globalThis.fetch',
+      "import process from 'node:process';\nexport const info = { env: process.env, argv: process.argv, cwd: process.cwd(), pid: process.pid, platform: process.platform, arch: process.arch, uid: process.getuid?.() };\nprocess.on('SIGINT', () => process.exit(0));\nprocess.kill(process.pid, 0);\nexport const f = globalThis.fetch;\n",
     ],
   ])('accepts valid fixture: %s', async (_name, code) => {
     expect(await errorRuleIds(code, execFilePath)).toEqual([]);
