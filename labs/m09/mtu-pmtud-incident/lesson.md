@@ -36,7 +36,7 @@ ping -c 2 -M do -s 1472 10.90.3.20
 tracepath -n 10.90.3.20
 ```
 
-Quan sát kết quả trả về: gói `1500` byte dừng ở chặng nào, có phản hồi gì quay về hay không, và giá trị MTU trên các giao diện dọc đường đi ra sao?
+Ghi lại kết quả của từng lệnh, rồi so với điều bạn chờ đợi: vì sao gói nhỏ đi qua được còn gói lớn thì không?
 
 ## 3. Nhiệm vụ
 

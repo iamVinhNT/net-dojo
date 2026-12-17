@@ -65,6 +65,14 @@ setup:
     - node: backend
       file: report.sh
       content: |
+        # Logs the X-Nonce header of each request, so a check can tell that its own request reached this backend.
+        while IFS= read -r line; do
+          line=${line%$'\r'}
+          [ -z "$line" ] && break
+          case "$line" in
+            [Xx]-[Nn]once:*) printf '%s\n' "${line#*: }" >> /srv/lab/backend/nonces.log ;;
+          esac
+        done
         sleep 3
         printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 10\r\nConnection: close\r\n\r\nreport-ok\n'
     - node: backend
@@ -133,22 +141,20 @@ checks:
     timeoutMs: 2000
     retryMs: 2000
   - id: report-endpoint-ok
-    description: "Endpoint /report qua reverse proxy trả về HTTP 200 report-ok từ backend"
-    failMessage: "Endpoint http://192.0.2.2/report chưa trả về HTTP 200 report-ok với thời gian phản hồi thực tế từ backend"
+    description: "Endpoint /report qua reverse proxy trả về HTTP 200 report-ok, và yêu cầu thật sự tới được backend"
+    failMessage: "Endpoint http://192.0.2.2/report chưa trả về HTTP 200 report-ok từ backend với thời gian phản hồi thực tế của backend"
     type: exec-output
     node: client
+    # A random nonce per Check: the response only counts when the backend logged this very request,
+    # so a reply made up on the proxy (for example with echo_sleep) does not pass.
     argv:
-      - /usr/bin/curl
-      - -sS
-      - --max-time
-      - "8"
-      - -w
-      - " code=%{http_code} t=%{time_total}"
-      - http://192.0.2.2/report
-    regex: "^report-ok\\s+code=200 t=[3-7]\\."
+      - /bin/bash
+      - -c
+      - 'n=$(/usr/bin/od -An -N8 -tx8 /dev/urandom | /usr/bin/tr -d " "); r=$(/usr/bin/curl -sS --max-time 8 -H "X-Nonce: $n" -w " code=%{http_code} t=%{time_total}" http://192.0.2.2/report); printf "%s\\n" "$r"; /usr/bin/grep -qxF "$n" /srv/lab/backend/nonces.log && echo backend-saw-request'
+    regex: "^report-ok\\s+code=200 t=[3-7]\\.\\d+\\nbackend-saw-request$"
     timeoutMs: 10000
     retryMs: 10000
-  - id: backend-still-slow
+  - id: backend-direct-ok
     description: "Dịch vụ trên backend vẫn phản hồi trực tiếp bình thường tại cổng 8081"
     failMessage: "Không sửa dịch vụ trên backend (10.80.3.10:8081); sự cố phải được khắc phục ở cấu hình proxy"
     atStart: pass

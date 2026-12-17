@@ -179,11 +179,12 @@ checks:
     failMessage: "Không thấy tiến trình ssh lắng nghe trên cổng 18080 của client"
     type: exec-output
     node: client
+    # The listener's owner, not ssh's argv: LocalForward may sit in a config file instead of -L.
     argv:
-      - /bin/bash
-      - -c
-      - ss -Htln 'sport = :18080' | grep -q ':18080' && pgrep -a -x ssh | grep -- '18080'
-    contains: "18080"
+      - /usr/bin/ss
+      - -Htlnp
+      - "sport = :18080"
+    regex: 'users:\(\("ssh",'
     timeoutMs: 2000
     retryMs: 1000
   - id: remote-forward-curl

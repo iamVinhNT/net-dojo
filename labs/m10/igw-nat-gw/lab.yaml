@@ -181,6 +181,20 @@ checks:
     bodyContains: "198.51.100.12\n"
     timeoutMs: 2000
     retryMs: 2000
+  - id: natgw-nat-active
+    description: "Phiên HTTP của privhost ra internet đi qua NAT của natgw"
+    failMessage: "Chưa thấy phiên HTTP của privhost ra internet được natgw dịch địa chỉ"
+    type: exec-output
+    node: natgw
+    # Same check as mock i8: the reply tuple goes from internet to natgw's own address, so natgw
+    # translated the flow. An SNAT of 10.101.2.0/24 straight on igw never creates this entry.
+    argv:
+      - /bin/bash
+      - -c
+      - "/usr/sbin/conntrack -L -s 10.101.2.10 2>/dev/null"
+    regex: "src=198\\.51\\.100\\.10 dst=10\\.101\\.1\\.3 "
+    timeoutMs: 2000
+    retryMs: 2000
 hints:
   - "Thử gọi curl tới http://198.51.100.10/who từ pubhost và privhost, đồng thời gọi http://198.51.100.11/ từ internet; kiểm tra rule trên igw, natgw (nft list ruleset) và bảng định tuyến trên vpcr (ip -4 route)."
   - "Trên igw, tạo bảng ip nat với chain prerouting (dnat 198.51.100.11 -> 10.101.1.10 và 198.51.100.12 -> 10.101.1.3) và chain postrouting (snat 10.101.1.10 -> 198.51.100.11 và 10.101.1.3 -> 198.51.100.12); trên vpcr đặt default route qua natgw (10.101.1.3)."

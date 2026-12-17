@@ -86,6 +86,12 @@ dig +short lab.test MX
 dig +short -x 10.50.1.20
 ```
 
+Nút Check chỉ kiểm một việc: `client` phân giải được các bản ghi `A`, `AAAA`, `CNAME`, `MX` và `PTR` ở trên qua `/etc/resolv.conf`. Các phần sau là tự luyện, không có check:
+- truy vấn `TXT`;
+- đọc HEADER (`status`, `flags`) và TTL trong kết quả `dig`.
+
+Hãy tự đối chiếu kết quả của bạn với mục "Đọc kết quả lệnh `dig`" ở trên.
+
 ## Nguồn
 
 - `resolv.conf(5)` man page: https://man7.org/linux/man-pages/man5/resolv.conf.5.html

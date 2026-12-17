@@ -95,7 +95,8 @@ checks:
       - /bin/bash
       - -c
       - 's=$(/usr/bin/openssl x509 -in /srv/lab/web/pki/www.crt -noout -subject -nameopt RFC2253); i=$(/usr/bin/openssl x509 -in /srv/lab/web/pki/www.crt -noout -issuer -nameopt RFC2253); [ "${s#subject=}" != "${i#issuer=}" ] && echo "$i"'
-    equals: "issuer=CN=Lab Root CA"
+    # RFC 2253 prints the most specific RDN first, so a CA named "O=Lab, CN=Lab Root CA" also passes.
+    regex: "^issuer=CN=Lab Root CA(,|$)"
     timeoutMs: 2000
     retryMs: 2000
   - id: https-curl-verified

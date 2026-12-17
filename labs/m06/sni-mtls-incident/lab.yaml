@@ -175,6 +175,6 @@ checks:
     timeoutMs: 4000
     retryMs: 2000
 hints:
-  - "Kiểm tra xem khi kết nối tới api.lab.test máy chủ đang trả về chứng chỉ nào, và đối chiếu CA đã ký client.crt với ssl_client_certificate trong /srv/lab/web/nginx.conf."
+  - "Đi theo thứ tự của bắt tay TLS: trước hết xem máy chủ trả về chứng chỉ nào khi client gửi SNI api.lab.test, so với khi gửi www.lab.test."
   - "Dùng echo | openssl s_client -connect 10.60.3.20:443 -servername api.lab.test -CAfile /srv/lab/web/pki/ca.crt 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName và openssl x509 -in /srv/lab/client/client.crt -noout -issuer."
   - "Trong /srv/lab/web/nginx.conf, đổi block api.lab.test sang /srv/lab/web/pki/api.crt, /srv/lab/web/pki/api.key và ssl_client_certificate /srv/lab/web/pki/ca.crt; giữ ssl_verify_client on;, rồi chạy nginx -s reload -c /srv/lab/web/nginx.conf."

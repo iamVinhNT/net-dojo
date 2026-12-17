@@ -2,7 +2,7 @@
 
 ## 1. Bối cảnh sự cố
 
-`client` (`10.70.3.10/24`) không thể truy cập dịch vụ HTTP trên `server` (`10.70.4.20:80`). Yêu cầu từ `client` hết thời gian chờ (timeout), mặc dù `server` đã chạy nginx ở cổng `80`, `router` đã bật `ip_forward=1`, và cấu hình tường lửa trên `router` có khai báo cho phép cổng `80`.
+`client` (`10.70.3.10/24`) không thể truy cập dịch vụ HTTP trên `server` (`10.70.4.20:80`). Yêu cầu từ `client` hết thời gian chờ (timeout), dù nginx trên `server` vẫn đang chạy ở cổng `80`.
 
 Khi gỡ lỗi tường lửa `nftables` trên router, bạn có thể phối hợp các công cụ sau:
 

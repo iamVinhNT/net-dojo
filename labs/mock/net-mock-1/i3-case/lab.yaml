@@ -105,7 +105,7 @@ checks:
     timeoutMs: 2000
     retryMs: 2000
   - id: client-resolves-db-cached
-    description: "i3-client phân giải các bản ghi khác của vùng app.internal (db.app.internal) qua i3-resolver"
+    description: "i3-client phân giải các bản ghi khác của vùng app.internal (db.app.internal) qua i3-resolver, và lần hỏi thứ hai được trả lời từ bộ nhớ đệm của i3-resolver"
     failMessage: "i3-client chưa nhận được câu trả lời hợp lệ từ bộ nhớ đệm của i3-resolver cho db.app.internal"
     type: exec-output
     node: i3-client

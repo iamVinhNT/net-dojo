@@ -92,7 +92,7 @@ checks:
       - inet
       - fw
       - input
-    regex: "^(?:(?!counter name \"dropped_in\" drop)[\\s\\S])*ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
+    regex: "^(?:(?!counter name \"dropped_in\" drop)[\\s\\S])*ct state (?:(?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b|vmap \\{[^}\\n]*\\bestablished : accept, related : accept\\b)"
     timeoutMs: 2000
     retryMs: 1000
   - id: fw-counter-on-drop

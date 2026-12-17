@@ -152,7 +152,7 @@ checks:
       - inet
       - fw
       - forward
-    regex: "ct state (?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b"
+    regex: "ct state (?:(?:\\{\\s*established,\\s*related\\s*\\}|established,related)[^\\n]*\\baccept\\b|vmap \\{[^}\\n]*\\bestablished : accept, related : accept\\b)"
     timeoutMs: 2000
     retryMs: 1000
 hints:

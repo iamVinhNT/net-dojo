@@ -129,3 +129,63 @@ describe('m03 conntrack regexes accept every layout a correct solution prints', 
     expect(re.test(line(orig, '', 'src=203.0.113.1 dst=203.0.113.10 sport=80 dport=50000'))).toBe(false);
   });
 });
+
+// AC17 of docs/specs/2026-12-17-stage-b-hardening.md: `ct state vmap { ... }` (nftables wiki, home
+// router example) is a correct stateful rule. Real `nft list chain` output (nftables in the sandbox
+// image): nft sorts vmap elements by state bit, so established and related always sit side by side.
+describe('m07 ct state regexes accept the vmap form', () => {
+  const regexOf = (labId: string, checkId: string): RegExp => {
+    const check = loadAllLabs(defaultLabsDir())
+      .find((l) => l.id === labId)
+      ?.checks.find((c) => c.id === checkId);
+    if (check?.type !== 'exec-output' || check.regex === undefined) throw new Error(`${labId}:${checkId} has no regex`);
+    return new RegExp(check.regex);
+  };
+  const chain = (name: string, rules: string[]) =>
+    `table inet fw {\n\tchain ${name} {\n\t\ttype filter hook ${name} priority filter; policy drop;\n${rules.map((r) => `\t\t${r}\n`).join('')}\t}\n}\n`;
+  const vmap = 'ct state vmap { invalid : drop, established : accept, related : accept }';
+  /** The one ct state check of the lab: the only exec-output regex with a vmap branch. */
+  const vmapCheckId = (labId: string): string => {
+    const lab = loadAllLabs(defaultLabsDir()).find((l) => l.id === labId);
+    const ids = lab?.checks.filter((c) => c.type === 'exec-output' && c.regex?.includes('vmap')).map((c) => c.id) ?? [];
+    expect(ids).toHaveLength(1);
+    return ids[0]!;
+  };
+
+  it.each([
+    ['stateful-default-drop', 'input'],
+    ['firewall-traffic-incident', 'forward'],
+  ])('%s', (labId, hook) => {
+    const re = regexOf(labId, vmapCheckId(labId));
+    expect(re.test(chain(hook, ['ct state established,related accept']))).toBe(true);
+    expect(re.test(chain(hook, [vmap]))).toBe(true);
+    expect(re.test(chain(hook, ['ct state vmap { established : accept }']))).toBe(false);
+    expect(re.test(chain(hook, ['ct state vmap { established : accept, related : drop }']))).toBe(false);
+  });
+
+  it('stateful-default-drop still needs the vmap before the counted drop rule', () => {
+    const re = regexOf('stateful-default-drop', vmapCheckId('stateful-default-drop'));
+    expect(re.test(chain('input', ['counter name "dropped_in" drop', vmap]))).toBe(false);
+  });
+});
+
+// AC21 of docs/specs/2026-12-17-stage-b-hardening.md: i4 accepts DNS:app.example anywhere in the SAN list
+// (`openssl x509 -noout -issuer -ext subjectAltName` output, OpenSSL 3).
+describe('mock i4 SAN regex', () => {
+  const check = validateLabs(defaultLabsDir())
+    .mocks.flatMap((m) => m.labs)
+    .find((l) => l.id.startsWith('i4-'))
+    ?.checks.find((c) => c.id === 'client-trusts-cert');
+  if (check?.type !== 'exec-output' || check.regex === undefined) throw new Error('i4 client-trusts-cert has no regex');
+  const re = new RegExp(check.regex);
+  const out = (san: string) => `issuer=CN=Lab Root CA\nX509v3 Subject Alternative Name: \n    ${san}`;
+
+  it('accepts the name first, second or alone; rejects look-alikes and a missing name', () => {
+    expect(re.test(out('DNS:app.example'))).toBe(true);
+    expect(re.test(out('DNS:app.example, DNS:www.example'))).toBe(true);
+    expect(re.test(out('DNS:www.example, DNS:app.example'))).toBe(true);
+    expect(re.test(out('DNS:www.example, IP Address:10.40.1.20'))).toBe(false);
+    expect(re.test(out('DNS:app.example.evil'))).toBe(false);
+    expect(re.test(out('DNS:myapp.example'))).toBe(false);
+  });
+});
