@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Check as CheckSchema, type Check } from '@net-dojo/shared';
 import {
+  evaluate as evaluateJsonPath,
+  evaluateStrict,
+} from '../src/labs/jsonpath/index.js';
+import {
   buildCheckCommand,
   createDindRunner,
   createWorkstationRunner,
@@ -52,11 +56,41 @@ describe('evaluator: dind & workstation runners', () => {
       'default',
       'exec',
       'net-dojo-test-dind-1',
+      '/usr/bin/timeout',
+      '-s',
+      'KILL',
+      '3',
       '/usr/local/bin/docker',
       'ps',
       '-q',
     ]);
-    expect(calls[0]?.timeoutMs).toBe(2500);
+    expect(calls[0]?.timeoutMs).toBeGreaterThanOrEqual(4000);
+  });
+
+  it('falls back to unwrapped exec only when /usr/bin/timeout reports exit 127', async () => {
+    const calls: Array<{ args: string[]; timeoutMs?: number }> = [];
+    setDockerRunner(async (_cmd, args, opts) => {
+      calls.push({ args, timeoutMs: opts?.timeoutMs });
+      if (args.includes('/usr/bin/timeout')) {
+        throw new ProcessError('not found', 127, '', '/usr/bin/timeout: not found');
+      }
+      return { exitCode: 0, stdout: 'ok\n', stderr: '' };
+    });
+
+    const runner = createDindRunner('net-dojo-test-dind-fallback');
+    const out = await runner('dind', ['/usr/local/bin/docker', 'ps'], { timeoutMs: 2500 });
+    expect(out).toEqual({ code: 0, stdout: 'ok\n', stderr: '' });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.args).toContain('/usr/bin/timeout');
+    expect(calls[1]?.args).toEqual([
+      '--context',
+      'default',
+      'exec',
+      'net-dojo-test-dind-fallback',
+      '/usr/local/bin/docker',
+      'ps',
+    ]);
+    expect(calls[1]?.timeoutMs).toBe(2500);
   });
 
   it('createWorkstationRunner runs docker exec --user 1000:1000 <container> <argv>', async () => {
@@ -81,6 +115,10 @@ describe('evaluator: dind & workstation runners', () => {
       '--user',
       WORKSTATION_USER,
       'net-dojo-test-ws-1',
+      '/usr/bin/timeout',
+      '-s',
+      'KILL',
+      '3',
       KUBECTL_BIN,
       '--kubeconfig',
       WORKSTATION_KUBECONFIG_PATH,
@@ -128,6 +166,7 @@ describe('evaluator: buildCheckCommand for resource checks', () => {
       '/usr/local/bin/kubectl',
       '--kubeconfig',
       '/etc/net-dojo/kubeconfig',
+      '--request-timeout=3s',
       'get',
       'Pod',
       'web',
@@ -147,6 +186,7 @@ describe('evaluator: buildCheckCommand for resource checks', () => {
       '/usr/local/bin/kubectl',
       '--kubeconfig',
       '/etc/net-dojo/kubeconfig',
+      '--request-timeout=3s',
       'get',
       'Pod',
       '-n',
@@ -165,6 +205,7 @@ describe('evaluator: buildCheckCommand for resource checks', () => {
       '/usr/local/bin/kubectl',
       '--kubeconfig',
       '/etc/net-dojo/kubeconfig',
+      '--request-timeout=3s',
       'get',
       'Namespace',
       'lab-app',
@@ -367,5 +408,34 @@ describe('evaluator: resource check assertions (selector)', () => {
     });
     expect(evalRes.allPassed).toBe(true);
     expect(evalRes.checks).toHaveLength(2);
+  });
+
+  it('jsonpath ignores inherited Object.prototype properties', () => {
+    expect(evaluateJsonPath('{.metadata.constructor}', { metadata: {} })).toEqual([]);
+    expect(evaluateJsonPath('{.spec.hasOwnProperty}', { spec: {} })).toEqual([]);
+    expect(evaluateStrict('{.spec.hasOwnProperty}', { spec: {} })).toEqual({
+      ok: true,
+      values: [],
+      missing: 1,
+    });
+  });
+
+  it('treats unknown resource type NotFound (without object name) and stdout null as infra errors', async () => {
+    const absentCheck = resourceCheck({ absent: true }, { kind: 'BogusKind', name: 'my-pod', namespace: 'lab-app' });
+    const unknownKindRes = await evaluateCheck(absentCheck, async () => ({
+      code: 1,
+      stdout: '',
+      stderr: 'Error from server (NotFound): the server could not find the requested resource\n',
+    }));
+    expect(unknownKindRes.passed).toBe(false);
+    expect(unknownKindRes.error).toBe(true);
+
+    const nullStdoutRes = await evaluateCheck(absentCheck, async () => ({
+      code: 0,
+      stdout: 'null\n',
+      stderr: '',
+    }));
+    expect(nullStdoutRes.passed).toBe(false);
+    expect(nullStdoutRes.error).toBe(true);
   });
 });

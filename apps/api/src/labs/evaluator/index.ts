@@ -108,11 +108,24 @@ function createContainerTargetRunner(
     if (node !== expectedTarget) {
       throw new Error(`Invalid target '${node}' for ${expectedTarget} runner`);
     }
-    const dockerArgs = user
-      ? ['exec', '--user', user, containerName, ...argv]
-      : ['exec', containerName, ...argv];
+    const sec = Math.max(1, Math.ceil(opts.timeoutMs / 1000));
+    const hostTimeoutMs = Math.max(opts.timeoutMs + 1_000, sec * 1000 + TOOL_TIMEOUT_HEADROOM_MS);
+    const execPrefix = user ? ['exec', '--user', user, containerName] : ['exec', containerName];
+    const wrappedArgs = [...execPrefix, '/usr/bin/timeout', '-s', 'KILL', String(sec), ...argv];
     try {
-      const res = await executeDocker(dockerArgs, { timeoutMs: opts.timeoutMs });
+      const res = await executeDocker(wrappedArgs, { timeoutMs: hostTimeoutMs });
+      if (res.exitCode !== 127) {
+        return { code: res.exitCode, stdout: res.stdout, stderr: res.stderr };
+      }
+    } catch (err) {
+      if (!(err instanceof ProcessError && err.exitCode === 127)) {
+        return handleDockerExecError(err, `Target container ${containerName}`);
+      }
+    }
+
+    // Fall back to no wrapper only when /usr/bin/timeout itself is missing (exit 127).
+    try {
+      const res = await executeDocker([...execPrefix, ...argv], { timeoutMs: opts.timeoutMs });
       return { code: res.exitCode, stdout: res.stdout, stderr: res.stderr };
     } catch (err) {
       return handleDockerExecError(err, `Target container ${containerName}`);
@@ -141,6 +154,7 @@ export function buildCheckCommand(check: Check): CheckCommand {
         KUBECTL_BIN,
         '--kubeconfig',
         WORKSTATION_KUBECONFIG_PATH,
+        `--request-timeout=${waitSec}s`,
         'get',
         check.resource.kind,
       ];
@@ -521,7 +535,7 @@ function evalResource(
   if (name !== undefined) {
     let resource: unknown | null;
     if (res.code !== 0) {
-      if (/(\(NotFound\)|not found)/i.test(res.stderr)) {
+      if (res.stderr.includes('(NotFound)') && res.stderr.includes(name)) {
         resource = null;
       } else {
         return infraErrorResult(check, `Check could not run: kubectl get ${targetDesc} exited with code ${res.code}`);
@@ -532,8 +546,8 @@ function evalResource(
       } catch {
         return infraErrorResult(check, `Check could not run: unreadable JSON from kubectl for ${targetDesc}`);
       }
-      if (resource === undefined) {
-        resource = null;
+      if (resource === null || typeof resource !== 'object' || Array.isArray(resource)) {
+        return infraErrorResult(check, `Check could not run: unexpected JSON from kubectl for ${targetDesc}`);
       }
     }
 

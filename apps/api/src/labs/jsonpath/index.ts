@@ -307,7 +307,7 @@ export function evaluate(expr: string, json: unknown): string[] {
       }
 
       if (segment.type === 'field') {
-        if (typeof item === 'object' && segment.name in (item as Record<string, unknown>)) {
+        if (typeof item === 'object' && !Array.isArray(item) && Object.hasOwn(item, segment.name)) {
           next.push((item as Record<string, unknown>)[segment.name]);
         }
       } else if (segment.type === 'index') {
@@ -328,7 +328,7 @@ export function evaluate(expr: string, json: unknown): string[] {
             if (elem && typeof elem === 'object') {
               let val: unknown = elem;
               for (const f of segment.fieldPath) {
-                if (val && typeof val === 'object' && f in (val as Record<string, unknown>)) {
+                if (val && typeof val === 'object' && !Array.isArray(val) && Object.hasOwn(val, f)) {
                   val = (val as Record<string, unknown>)[f];
                 } else {
                   val = undefined;
@@ -389,13 +389,13 @@ export function evaluateStrict(expr: string, json: unknown): StrictEvaluation {
       if (node === null || node === undefined || typeof node !== 'object') {
         missing++;
       } else if (segment.type === 'field') {
-        if (segment.name in (node as Record<string, unknown>)) {
+        if (!Array.isArray(node) && Object.hasOwn(node, segment.name)) {
           next.push((node as Record<string, unknown>)[segment.name]);
         } else {
           missing++;
         }
       } else if (segment.type === 'index') {
-        if (Array.isArray(node) && segment.index < node.length) {
+        if (Array.isArray(node) && segment.index >= 0 && segment.index < node.length) {
           next.push(node[segment.index]);
         } else {
           missing++;
