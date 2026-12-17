@@ -310,7 +310,7 @@ export class ExamEngine {
         finishedAt: reason === 'time' ? session.deadlineAt : this.now().toISOString(),
         score,
         passPercent: mock.passPercent,
-        pass: rawScore >= mock.passPercent,
+        pass: reachesThreshold(rawScore, mock.passPercent),
         incidents,
       };
       const latest = this.read();
@@ -441,6 +441,11 @@ export class ExamEngine {
 
 // ponytail: keeps the newest attempts so the file stays far below the 5 MiB read limit; attempt numbers shift after 100, store an attempt id if history must be permanent.
 const MAX_RESULTS = 100;
+
+/** Unrounded comparison, minus float noise: 69.9955 fails 70, a sum that should be exactly 70 (69.99999999999999) passes. */
+export function reachesThreshold(rawScore: number, passPercent: number): boolean {
+  return Math.round(rawScore * 1e6) / 1e6 >= passPercent;
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;

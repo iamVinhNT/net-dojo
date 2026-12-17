@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-16 20:20 +0700. Lộ trình theo skill `new-project`.
+Cập nhật: 2026-12-17 08:30 +0700. Lộ trình theo skill `new-project`.
 
 | Phase | Trạng thái | Bằng chứng |
 |---|---|---|
@@ -10,7 +10,7 @@ Cập nhật: 2026-12-16 20:20 +0700. Lộ trình theo skill `new-project`.
 | 2. Architecture → `docs/ARCHITECTURE.md` | Xong, người dùng duyệt v4 2026-12-15 (review bảo mật vòng 3 PASS) | Spike S1–S3 và S1b `livrables/reports/2026-12-15-spikes-s1-s3.md`; người dùng chọn sandbox phương án 1, chấp nhận D8 và D11; review `livrables/reviews/2026-12-15-architecture-security-r3.md` |
 | UI context (impeccable init) | Xong 2026-12-15 | `PRODUCT.md`; DESIGN.md chờ phase 3 |
 | 3. Skeleton (chép từ Kube Dojo) | Xong 2026-12-16, commit `b3f2984` | Plan `docs/plans/2026-12-15-phase3-skeleton.md` (duyệt 2026-12-15); `verify.sh full` xem mục Verify phase 3 |
-| 4. Tính năng theo thứ tự MVP | Giai đoạn A xong, chờ người dùng duyệt sang giai đoạn B: wave 1–4 ACCEPT; checkpoint cuối qua sau gia cố H1–H5 (`verify full` PASSED tree `986ab5379ebb`, `main` `ccbd15b`) | `docs/plans/2026-12-16-phase4-stage-a.md`, `docs/plans/2026-12-16-stage-a-hardening.md`, spec `docs/specs/2026-12-16-stage-a-hardening.md` v4 |
+| 4. Tính năng theo thứ tự MVP | Giai đoạn A xong (`main` `ccbd15b`). Giai đoạn B xong trên nhánh `phase4-stage-b`, chờ người dùng duyệt sang giai đoạn C: Task 1–17 ACCEPT (Task 5 skipped); checkpoint cuối: `verify full` PASSED tree `e66ca0488b18`, coverage 0–10 OK, chạy app thật một lượt thi; review toàn giai đoạn vòng 1 correctness BLOCK (điểm thi tính cả check giữ nền), security, sandbox-isolation, UI PASS; sửa ở `9e3007a`, vòng 2 correctness và UI PASS | `docs/plans/2026-12-16-phase4-stage-b.md`, `livrables/reviews/2026-12-17-stage-b-r1.md`, `livrables/reviews/2026-12-17-stage-b-r2.md` |
 | 5. Phát hành | Không áp dụng như sản phẩm công khai: app chỉ chạy cục bộ | — |
 
 ## Verify khung context (2026-12-15)
@@ -42,4 +42,10 @@ Giai đoạn A xong (2026-12-16), chưa push. Checkpoint cuối:
   - H5 bộ lọc egress `nft netdev` ở netns gốc của sandbox (D14) chặn thoát ra bridge host qua macvlan/ipvlan; vòng 1 bị vượt bằng mark tự đặt, vòng 2 dùng `skuid 0` và mark ARP ngẫu nhiên, probe thật PASS.
 - Follow-up đã ghi trong plan gia cố, mục "Để sau" của từng task. Đáng làm sớm: 3 regex m03 còn bậc hai (46–110 ms trên 64 KiB); đối chứng ipvlan l3 trong `sandbox-egress.int.test.ts` đôi khi fail lần đầu.
 
-Tiếp theo: người dùng duyệt sang giai đoạn B. Q1 giấy phép nguồn vẫn mở. Follow-up cũ: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); `DOCKER_HOST` mặc định cho kind (giai đoạn C).
+## Giai đoạn B (2026-12-17)
+
+- 21 lab module 4–10, bộ đề `net-mock-1` (8 sự cố module 3–10), trang Exam và Result, engine thi. Mỗi module và bộ đề qua `lab-content-reviewer` tối đa hai vòng; m09 và m10 lead kiểm phần sửa cuối.
+- Người dùng chọn (2026-12-17): check giữ nền (`atStart: pass`) không có điểm, fail thì sự cố về 0%. Design 1.2, ARCHITECTURE v5.1.
+- Follow-up chuyển sang giai đoạn C: xem `livrables/reviews/2026-12-17-stage-b-r1.md` và `-r2.md` (tiêu đề sự cố bị cắt, empty state khi đang thi, link "Review module N", 404 terminal sau Start, PID namespace chung giữa 8 sự cố, sandbox còn chạy sau Submit, Submit quá hạn gặp `EXAM_BUSY`, mock bị xóa khi đang thi). Follow-up cũ của từng module ghi trong plan giai đoạn B.
+
+Tiếp theo: người dùng duyệt giai đoạn B (gộp `phase4-stage-b` vào `main` và push do người dùng quyết), rồi sang giai đoạn C. Q1 giấy phép nguồn vẫn mở. Follow-up cũ: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); `DOCKER_HOST` mặc định cho kind (giai đoạn C).

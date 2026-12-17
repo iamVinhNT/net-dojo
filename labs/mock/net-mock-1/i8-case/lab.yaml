@@ -232,7 +232,7 @@ checks:
       - /bin/bash
       - -c
       - "nc -z -w1 10.80.2.10 80 >/dev/null 2>&1; echo rc=$?"
-    regex: "^rc=[1-9]"
+    regex: "^rc=1$"
     timeoutMs: 2000
     retryMs: 1000
 hints:

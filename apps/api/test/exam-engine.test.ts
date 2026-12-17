@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES, EXAM_ERROR_CODES, ExamSessionResponse, type Check, type CheckResult } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
-import { ExamEngine, type ExamEngineOptions } from '../src/exam/engine.js';
+import { ExamEngine, reachesThreshold, type ExamEngineOptions } from '../src/exam/engine.js';
 import { validateLabs, type LoadedMock } from '../src/labs/loader/index.js';
 import { acquireSandboxLock, clearSandboxLock } from '../src/labs/runtime/lock.js';
 import type { CreateRunnerFn, EvaluateChecksFn } from '../src/labs/runtime/service.js';
@@ -776,5 +776,13 @@ describe('ExamEngine gateClosed', () => {
 
     await e.abandon();
     expect(e.gateClosed()).toBe(false);
+  });
+});
+
+describe('reachesThreshold', () => {
+  it('ignores float noise but not a real shortfall', () => {
+    expect(reachesThreshold(69.99999999999999, 70)).toBe(true);
+    expect(reachesThreshold(69.9955, 70)).toBe(false);
+    expect(reachesThreshold(70, 70)).toBe(true);
   });
 });

@@ -178,7 +178,7 @@ Status: ACCEPT (worker `sb-i58`; nội dung r1 BLOCK, r2 PASS; test r1 và r2 PA
 - [x] `verify.sh full` qua (gồm harness mọi lab module 0–10, bộ đề, host-diff, e2e): PASSED tree `e66ca0488b18` (2026-12-17): unit 522, tích hợp 117 qua + 1 skip, e2e 38; harness bộ đề 18/18, test thi 2/2
 - [x] `npm run curriculum:coverage -- --modules 0-10` exit 0 (11 module OK)
 - [x] chạy app thật một bài thi với bộ đề v1, xem Result (2026-12-17, lead, qua Playwright): Start, Check sự cố 1 (2/4), chuyển sang sự cố 6, Topology, trang lab hiện "An exam is running" và khóa Start, Hint, Solution, Reset; Submit, Result 34,38% Not passed; chỉ thêm container `net-dojo-sandbox`. Không rút giờ: hết giờ đã có test tích hợp và e2e
-- [ ] review correctness, security, sandbox-isolation, UI trên diff của giai đoạn B; tối đa hai vòng
+- [x] review correctness, security, sandbox-isolation, UI trên diff của giai đoạn B; tối đa hai vòng: vòng 1 correctness BLOCK (điểm thi tính cả check `atStart: pass`, sửa 4/8 sự cố vẫn đạt 77%), ba lượt còn lại PASS; người dùng chọn check giữ nền không có điểm; sửa ở `9e3007a`; vòng 2 correctness và UI PASS (`livrables/reviews/2026-12-17-stage-b-r{1,2}.md`)
 - [ ] cập nhật `docs/STATUS.md`, change-log, CHANGELOG; người dùng duyệt rồi mới sang giai đoạn C
 
 ## AC coverage

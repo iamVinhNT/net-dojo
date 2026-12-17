@@ -28,7 +28,7 @@ nft -a list ruleset
 
 Tìm và khắc phục nguyên nhân khiến `i5-app` không thể kết nối tới các cổng dịch vụ trên `i5-db`.
 
-*(Lưu ý: giữ nguyên chính sách mặc định `policy drop` trên `i5-app` và đảm bảo cổng `9000` trên `i5-app` vẫn bị chặn đối với `i5-client`.)*
+*(Lưu ý: giữ nguyên chính sách mặc định `policy drop` trên `i5-app` và đảm bảo cổng `9000` trên `i5-app` vẫn bị chặn đối với `i5-client` và cả `i5-db`.)*
 
 ## 4. Cách tự kiểm tra
 
