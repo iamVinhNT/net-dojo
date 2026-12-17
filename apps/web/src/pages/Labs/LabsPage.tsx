@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FlaskConical } from 'lucide-react';
 import type { LabKind, LabSummary } from '@net-dojo/shared';
@@ -60,6 +60,13 @@ export const LabsPage: React.FC = () => {
 
   const error = labsQuery.error ?? progressQuery.error;
   const isLoading = !error && (labsQuery.isLoading || progressQuery.isLoading);
+
+  // `/labs#module-N` (the Result page's "Review module N" link) scrolls to that module once the list renders.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (isLoading || !/^#module-\d+$/.test(hash)) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [hash, isLoading]);
 
   const retry = () => {
     void labsQuery.refetch();
@@ -194,7 +201,12 @@ export const LabsPage: React.FC = () => {
           ) : (
             <div className="space-y-6">
               {grouped.map(({ module: mod, items }) => (
-                <section key={mod.id} aria-labelledby={`module-heading-${mod.id}`} className="space-y-3">
+                <section
+                  key={mod.id}
+                  id={`module-${mod.id}`}
+                  aria-labelledby={`module-heading-${mod.id}`}
+                  className="scroll-mt-4 space-y-3"
+                >
                   <h2 id={`module-heading-${mod.id}`} className="text-base font-semibold text-foreground">
                     Module {mod.id} · {mod.title}
                   </h2>

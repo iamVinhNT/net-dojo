@@ -20,8 +20,16 @@ export function resultElapsedSeconds(result: Pick<ExamResult, 'startedAt' | 'fin
   return Math.max(0, Math.round((end - start) / 1000));
 }
 
-/** Badge text for one incident row: guard checks earn nothing, so an untouched incident reads "Not fixed". */
-export function incidentVerdict(inc: Pick<ExamResult['incidents'][number], 'passed' | 'score'>): 'Passed' | 'Partial' | 'Not fixed' {
+export type IncidentVerdict = 'Passed' | 'Partial' | 'Not fixed' | 'Broke a working part';
+
+/**
+ * Badge text for one incident row: guard checks earn nothing, so an untouched incident reads "Not fixed";
+ * a broken guard check (the fix broke something that worked) has its own label (AC8).
+ */
+export function incidentVerdict(
+  inc: Pick<ExamResult['incidents'][number], 'passed' | 'score' | 'guardBroken'>
+): IncidentVerdict {
   if (inc.passed) return 'Passed';
+  if (inc.guardBroken) return 'Broke a working part';
   return inc.score > 0 ? 'Partial' : 'Not fixed';
 }

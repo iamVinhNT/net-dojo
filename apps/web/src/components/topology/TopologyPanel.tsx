@@ -8,10 +8,13 @@ import { getLabTopology } from '@/lib/api.js';
 import { queryKeys } from '@/lib/query-keys.js';
 import { cn } from '@/lib/utils.js';
 import { buildTopologyLayout } from './topology-layout.js';
+import { ExamRunningState } from '@/components/lab/ExamRunningState.js';
 
 export interface TopologyPanelProps {
   labId: string;
   started: boolean;
+  /** An exam owns the sandbox: say so instead of "Start the lab first". */
+  examRunning?: boolean;
   /** Visible state: only fetches when active or after Start/Check/Reset. */
   active?: boolean;
   className?: string;
@@ -26,13 +29,14 @@ function formatReadAt(iso: string): string {
 export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   labId,
   started,
+  examRunning = false,
   active = true,
   className,
 }) => {
   const topologyQuery = useQuery({
     queryKey: queryKeys.labs.topology(labId),
     queryFn: () => getLabTopology(labId),
-    enabled: started && active,
+    enabled: started && active && !examRunning,
   });
 
   const data = topologyQuery.data;
@@ -52,6 +56,16 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
     () => (data ? buildTopologyLayout(data.declared, data.live, availableWidth) : null),
     [data, availableWidth]
   );
+
+  if (examRunning) {
+    return (
+      <ExamRunningState
+        testId="topology-exam-running"
+        icon={<Network className="size-5" aria-hidden="true" />}
+        className={className}
+      />
+    );
+  }
 
   if (!started) {
     return (

@@ -544,7 +544,8 @@ export const LabDetailPage: React.FC = () => {
           >
             <NodeTerminalPanel
               nodes={lab.nodes}
-              started={lab.attempt.started}
+              started={lab.attempt.started && !examRunning}
+              examRunning={examRunning}
               resetEpoch={resetEpoch}
               className="flex-1"
             />
@@ -556,7 +557,8 @@ export const LabDetailPage: React.FC = () => {
           >
             <TopologyPanel
               labId={lab.id}
-              started={lab.attempt.started}
+              started={lab.attempt.started && !examRunning}
+              examRunning={examRunning}
               active={activeTab === 'topology'}
               className="flex-1"
             />

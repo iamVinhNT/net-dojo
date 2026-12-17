@@ -96,6 +96,15 @@ describe.skipIf(skipDocker)('sandbox egress filter (AC19)', () => {
       ...selfMarkSetup,
       pingCmd,
     ].join('\n');
+    if (mode === 'ipvlan-l3') {
+      // An ipvlan l3 slave sends through eth0 and resolves the gateway in the container root netns,
+      // but ARP replies for the slave's (spoofed) IP go to the NOARP slave, never to eth0, so without
+      // an entry the probe fails whatever the filter does. Resolve the gateway from the root netns
+      // first, as API and ttyd traffic normally does (AC14 of the stage B hardening spec). A failed
+      // warm-up must not count as "blocked" in the filtered case, so it fails the test.
+      const warm = await run('docker', ['exec', containerName, '/usr/bin/ping', '-c1', '-W2', targets.gateway]);
+      expect(warm.code, `root netns warm-up ping: ${warm.stderr}\n${warm.stdout}`).toBe(0);
+    }
     return execInNode('n1', script);
   }
 

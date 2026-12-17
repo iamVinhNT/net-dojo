@@ -10,7 +10,7 @@ export interface IpLinkEntry {
 export interface IpAddrEntry {
   ifname: string;
   master?: string;
-  addr_info?: Array<{ family: string; local: string; prefixlen: number; scope?: string }>;
+  addr_info?: Array<{ family: string; local: string; prefixlen: number; scope?: string; temporary?: boolean }>;
 }
 
 export interface IpRouteEntry {
@@ -57,13 +57,15 @@ export function filterIgnoredHostLinks(
   opts: {
     testBridges: ReadonlySet<string>;
     baselineBridges?: ReadonlySet<string>;
+    /** Bridges of Docker networks the app does not own (not named net-dojo-*): never the app's doing (AC13). */
+    foreignBridges?: ReadonlySet<string>;
   },
 ): Set<string> {
-  const ignored = new Set<string>();
-  for (const b of opts.testBridges) ignored.add(b);
+  const skip = new Set([...opts.testBridges, ...(opts.foreignBridges ?? [])]);
+  const ignored = new Set<string>(skip);
 
   for (const entry of links) {
-    if (opts.testBridges.has(entry.ifname) || (entry.master && opts.testBridges.has(entry.master))) {
+    if (skip.has(entry.ifname) || (entry.master && skip.has(entry.master))) {
       ignored.add(entry.ifname);
       continue;
     }
@@ -88,6 +90,51 @@ export function parseTestNetworkBridgeNames(stdout: string): Set<string> {
     }
   }
   return bridges;
+}
+
+/**
+ * Bridge interfaces of Docker networks not named net-dojo-* (another project on this machine), from
+ * `docker network ls` lines `<name>\t<id>\t<driver>\t<com.docker.network.bridge.name option>`.
+ */
+export function parseForeignBridgeNames(stdout: string): Set<string> {
+  const bridges = new Set<string>();
+  for (const line of stdout.trim().split('\n').filter(Boolean)) {
+    const [name = '', id = '', driver = '', custom = ''] = line.split('\t');
+    if (driver !== 'bridge' || name.startsWith('net-dojo-') || !id) continue;
+    bridges.add(custom.trim() || `br-${id.slice(0, 12)}`);
+  }
+  return bridges;
+}
+
+async function getForeignBridgeNames(): Promise<Set<string>> {
+  const res = await run('docker', [
+    'network',
+    'ls',
+    '--no-trunc',
+    '--format',
+    '{{.Name}}\t{{.ID}}\t{{.Driver}}',
+  ]);
+  if (res.code !== 0) return new Set();
+  // The custom bridge name is only in inspect; the default network has docker0 there.
+  const lines = await Promise.all(
+    res.stdout
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map(async (line) => {
+        const [name = '', id = '', driver = ''] = line.split('\t');
+        if (driver !== 'bridge' || name.startsWith('net-dojo-')) return line;
+        const opt = await run('docker', [
+          'network',
+          'inspect',
+          '--format',
+          '{{index .Options "com.docker.network.bridge.name"}}',
+          id,
+        ]);
+        return `${name}\t${id}\t${driver}\t${opt.code === 0 ? opt.stdout.trim().replace('<no value>', '') : ''}`;
+      }),
+  );
+  return parseForeignBridgeNames(lines.join('\n'));
 }
 
 export async function getTestBridgeNames(networkName: string | null): Promise<Set<string>> {
@@ -142,52 +189,69 @@ function readHostSysctls(): HostSysctls {
   };
 }
 
+export interface RawHostState {
+  links: IpLinkEntry[];
+  addrs: IpAddrEntry[];
+  routesV4: IpRouteEntry[];
+  routesV6: IpRouteEntry[];
+  resolvConf: string;
+  sysctls: HostSysctls;
+}
+
+/** The comparable host state, without what the app never causes (see filterIgnoredHostLinks). */
+export function buildHostSnapshot(
+  raw: RawHostState,
+  opts: { testBridges: ReadonlySet<string>; baselineBridges?: ReadonlySet<string>; foreignBridges?: ReadonlySet<string> },
+): HostSnapshot {
+  const ignoredNames = filterIgnoredHostLinks(raw.links, opts);
+  const isIgnoredDev = (dev: string | undefined) => !!dev && ignoredNames.has(dev);
+
+  return {
+    links: raw.links.map((l) => l.ifname).filter((n) => !ignoredNames.has(n)).sort(),
+    addrs: raw.addrs
+      .filter((a) => !ignoredNames.has(a.ifname))
+      .map((a) => ({
+        ifname: a.ifname,
+        // IPv6 privacy addresses rotate on their own (AC13); the stable ones still count.
+        addrs: (a.addr_info ?? [])
+          .filter((i) => !i.temporary)
+          .map(({ family, local, prefixlen, scope }) => ({ family, local, prefixlen, scope })),
+      }))
+      .sort((a, b) => a.ifname.localeCompare(b.ifname)),
+    routesV4: raw.routesV4.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
+    routesV6: raw.routesV6.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
+    resolvConf: raw.resolvConf,
+    sysctls: raw.sysctls,
+  };
+}
+
 export async function takeHostSnapshot(
   testBridges: Set<string>,
   baseline?: HostBaseline,
 ): Promise<HostSnapshot> {
-  const [linkRes, addrRes, r4Res, r6Res] = await Promise.all([
+  const [linkRes, addrRes, r4Res, r6Res, foreignBridges] = await Promise.all([
     run('ip', ['-j', 'link']),
     run('ip', ['-j', 'addr']),
     run('ip', ['-j', 'route']),
     run('ip', ['-j', '-6', 'route']),
+    getForeignBridgeNames(),
   ]);
   expect(linkRes.code, linkRes.stderr).toBe(0);
   expect(addrRes.code, addrRes.stderr).toBe(0);
   expect(r4Res.code, r4Res.stderr).toBe(0);
   expect(r6Res.code, r6Res.stderr).toBe(0);
 
-  const rawLinks = JSON.parse(linkRes.stdout) as IpLinkEntry[];
-  const rawAddrs = JSON.parse(addrRes.stdout) as IpAddrEntry[];
-  const rawR4 = JSON.parse(r4Res.stdout) as IpRouteEntry[];
-  const rawR6 = JSON.parse(r6Res.stdout) as IpRouteEntry[];
-
-  const ignoredNames = filterIgnoredHostLinks(rawLinks, {
-    testBridges,
-    baselineBridges: baseline?.baselineBridges,
-  });
-
-  const isIgnoredDev = (dev: string | undefined) => !!dev && ignoredNames.has(dev);
-
-  return {
-    links: rawLinks.map((l) => l.ifname).filter((n) => !ignoredNames.has(n)).sort(),
-    addrs: rawAddrs
-      .filter((a) => !ignoredNames.has(a.ifname))
-      .map((a) => ({
-        ifname: a.ifname,
-        addrs: (a.addr_info ?? []).map(({ family, local, prefixlen, scope }) => ({
-          family,
-          local,
-          prefixlen,
-          scope,
-        })),
-      }))
-      .sort((a, b) => a.ifname.localeCompare(b.ifname)),
-    routesV4: rawR4.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
-    routesV6: rawR6.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
-    resolvConf: fs.readFileSync('/etc/resolv.conf', 'utf8'),
-    sysctls: readHostSysctls(),
-  };
+  return buildHostSnapshot(
+    {
+      links: JSON.parse(linkRes.stdout) as IpLinkEntry[],
+      addrs: JSON.parse(addrRes.stdout) as IpAddrEntry[],
+      routesV4: JSON.parse(r4Res.stdout) as IpRouteEntry[],
+      routesV6: JSON.parse(r6Res.stdout) as IpRouteEntry[],
+      resolvConf: fs.readFileSync('/etc/resolv.conf', 'utf8'),
+      sysctls: readHostSysctls(),
+    },
+    { testBridges, baselineBridges: baseline?.baselineBridges, foreignBridges },
+  );
 }
 
 function symmetricDiffStrings(a: readonly string[], b: readonly string[]): string[] {

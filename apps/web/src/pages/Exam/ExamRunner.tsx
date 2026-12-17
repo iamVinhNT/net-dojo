@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils.js';
 import { ConnectionLost } from './ConnectionLost.js';
 import { Countdown } from './Countdown.js';
 import { AbandonDialog, SubmitDialog } from './ExamConfirmDialogs.js';
+import { withoutTitleHeading } from './format.js';
 
 export interface ExamRunnerProps {
   session: ExamSessionView;
@@ -252,9 +253,11 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
                       selected && 'bg-accent font-medium text-accent-foreground'
                     )}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="font-mono text-xs text-muted-foreground">{inc.slot}</span>
-                      <span className="truncate">{inc.title}</span>
+                    <div className="flex min-w-0 items-start gap-2">
+                      <span className="pt-0.5 font-mono text-xs text-muted-foreground">{inc.slot}</span>
+                      <span className="line-clamp-2" title={inc.title}>
+                        {inc.title}
+                      </span>
                     </div>
                     <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-mono">M{inc.module}</span>
@@ -297,7 +300,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({
           <h2 id="exam-brief-heading" className="text-base font-semibold text-foreground">
             Symptoms
           </h2>
-          <LabMarkdown content={currentIncident.brief} />
+          <LabMarkdown content={withoutTitleHeading(currentIncident.brief, currentIncident.title)} />
         </section>
 
         <div className="space-y-3">

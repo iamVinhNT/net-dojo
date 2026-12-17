@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ERROR_CODES, EXAM_ERROR_CODES, type ExamResult } from '@net-dojo/shared';
@@ -142,6 +142,9 @@ describe('Result helpers', () => {
     expect(incidentVerdict({ passed: true, score: 100 })).toBe('Passed');
     expect(incidentVerdict({ passed: false, score: 66.67 })).toBe('Partial');
     expect(incidentVerdict({ passed: false, score: 0 })).toBe('Not fixed');
+    // AC8: a broken guard check has its own label; results graded before the field existed still read.
+    expect(incidentVerdict({ passed: false, score: 0, guardBroken: true })).toBe('Broke a working part');
+    expect(incidentVerdict({ passed: false, score: 0, guardBroken: false })).toBe('Not fixed');
   });
 
   it('formats duration and score', () => {
@@ -245,6 +248,11 @@ describe('LabDetailPage during active exam', () => {
     expect(screen.getByTestId('lab-hint-button')).toBeDisabled();
     expect(screen.getByTestId('lab-solution-button')).toBeDisabled();
     expect(screen.getByTestId('lab-reset-button')).toBeDisabled();
+    // AC10 of docs/specs/2026-12-17-stage-b-hardening.md: panels say why there is no shell, not "Start the lab first".
+    expect(screen.queryByText(/Start the lab first/)).toBeNull();
+    const terminal = screen.getByTestId('terminal-exam-running');
+    expect(terminal).toHaveTextContent('An exam is running');
+    expect(within(terminal).getByRole('link', { name: /exam/i })).toHaveAttribute('href', '/exam');
   });
 });
 
@@ -390,5 +398,67 @@ describe('EnvironmentPage during active exam (F6)', () => {
 
     const deleteBtn = await screen.findByTestId('delete-sandbox-button');
     expect(deleteBtn).toBeDisabled();
+  });
+});
+
+describe('ExamRunner incident title (AC9)', () => {
+  it('clamps the list title with a full-title tooltip and shows the title once in the content', async () => {
+    const title = 'Sự cố máy chủ ở subnet private không truy cập được Internet';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const json = (body: unknown) =>
+          new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+        if (url.endsWith('/api/exam/session')) {
+          return json({
+            starting: null,
+            session: {
+              id: 'ex-1',
+              mock: 'net-mock-1',
+              title: 'Mock Exam 1',
+              startedAt: '2026-12-16T10:00:00.000Z',
+              deadlineAt: '2026-12-16T11:00:00.000Z',
+              remainingSeconds: 3000,
+              status: 'active',
+              current: 'i8-case',
+              incidents: [
+                {
+                  slot: 1,
+                  lab: 'i8-case',
+                  title,
+                  module: 10,
+                  weight: 1,
+                  objectives: ['Fix'],
+                  brief: `# ${title}\n\nSymptoms here.`,
+                  nodes: ['i8-a'],
+                  lastCheck: null,
+                },
+              ],
+              result: null,
+            },
+          });
+        }
+        if (url.endsWith('/api/terminal/sessions')) return json([]);
+        return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+      })
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/exam']}>
+          <Routes>
+            <Route path="/exam" element={<ExamPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const item = await screen.findByTestId('exam-incident-item-1');
+    const listTitle = within(item).getByText(title);
+    expect(listTitle).toHaveClass('line-clamp-2');
+    expect(listTitle).toHaveAttribute('title', title);
+    // List entry and the h1 only: the brief's own leading "# title" is not rendered again.
+    expect(screen.getAllByText(title)).toHaveLength(2);
+    expect(screen.getByText('Symptoms here.')).toBeInTheDocument();
   });
 });

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
-import { deleteSandbox, runSteps, startSandbox } from '../../apps/api/src/env/sandbox.js';
+import { deleteSandbox, runSteps, sandboxState, startSandbox } from '../../apps/api/src/env/sandbox.js';
 import { ExamEngine } from '../../apps/api/src/exam/index.js';
 import { validateLabs } from '../../apps/api/src/labs/loader/index.js';
 import { clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
@@ -64,9 +64,9 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
     expect((await engine.check()).checks.every((c) => c.passed)).toBe(false);
 
     await runSteps(targets.containerName, first!.solution.steps);
-    engine.switch(second!.id);
+    await engine.switch(second!.id);
     expect((await engine.check()).lab).toBe(second!.id);
-    engine.switch(first!.id);
+    await engine.switch(first!.id);
     const again = await engine.check();
     expect(again.lab).toBe(first!.id);
     expect(again.checks.every((c) => c.passed && !c.error)).toBe(true);
@@ -78,6 +78,8 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
     expect(result?.incidents.find((i) => i.lab === first!.id)?.score).toBe(100);
     expect(result?.incidents.find((i) => i.lab === second!.id)?.passed).toBe(false);
     expect(result?.pass).toBe(false);
+    // AC5 of docs/specs/2026-12-17-stage-b-hardening.md: the exam sandbox goes once the exam is over.
+    expect((await sandboxState({ containerName: targets.containerName })).state).toBe('absent');
 
     await deleteSandbox(targets);
     await assertHostSnapshotUnchanged(hostBefore, async () =>
@@ -122,7 +124,7 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
       expect(started.session?.status).toBe('active');
 
       for (const loaded of netMock1.labs) {
-        engine.switch(loaded.id);
+        await engine.switch(loaded.id);
         const res = await engine.check();
         expect(res.lab).toBe(loaded.id);
         for (const checkDef of loaded.checks) {
@@ -135,7 +137,7 @@ describe.skipIf(skipDocker)('exam engine on a real sandbox (AC20, AC21)', () => 
       }
 
       for (const loaded of netMock1.labs) {
-        engine.switch(loaded.id);
+        await engine.switch(loaded.id);
         await runSteps(targets2.containerName, loaded.solution.steps);
       }
 

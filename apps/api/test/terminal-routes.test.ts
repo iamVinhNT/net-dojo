@@ -160,7 +160,7 @@ describe('Terminal Routes (apps/api/src/routes/terminal.ts)', () => {
     expect(JSON.parse(res.body)).toEqual([]);
   });
 
-  it('DELETE /api/terminal/sessions/:id rejects bad id (400) and unknown id (404)', async () => {
+  it('DELETE /api/terminal/sessions/:id rejects bad id (400) and is idempotent for an unknown id (200, AC6)', async () => {
     const server = buildServer();
     const bad = await injectLocal(server, {
       method: 'DELETE',
@@ -173,8 +173,9 @@ describe('Terminal Routes (apps/api/src/routes/terminal.ts)', () => {
       method: 'DELETE',
       url: '/api/terminal/sessions/0123456789ab',
     });
-    expect(missing.statusCode).toBe(404);
-    expect(JSON.parse(missing.body).error.code).toBe(TERMINAL_ERROR_CODES.TERMINAL_NOT_FOUND);
+    // A session closed by Start, Reset or the exam is already gone: deleting it again is not an error.
+    expect(missing.statusCode).toBe(200);
+    expect(JSON.parse(missing.body)).toEqual({ ok: true });
   });
 
   it('GET /api/terminal/sessions/:id/ws returns 426 Upgrade Required for plain HTTP GET', async () => {

@@ -337,6 +337,85 @@ test('handles 503 EXAM_STATE_UNREADABLE, 409 EXAM_BUSY, and 409 EXAM_IN_PROGRESS
   await expect(page.getByTestId('lab-hint-button')).toBeDisabled();
   await expect(page.getByTestId('lab-solution-button')).toBeDisabled();
   await expect(page.getByTestId('lab-reset-button')).toBeDisabled();
+  // AC10 (stage B hardening): the terminal panel says an exam runs instead of "Start the lab first".
+  await expect(page.getByTestId('terminal-exam-running')).toContainText('An exam is running');
+  await expect(page.getByText(/Start the lab first/)).toHaveCount(0);
+});
+
+test('Result labels a broken guard check and links each incident to its module (AC8, AC11)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seedTheme(page, 'light');
+  await setupCommonRoutes(page);
+  const locked = makeSession({ status: 'locked' });
+  const result = {
+    ...locked.result!,
+    score: 69.99,
+    pass: false,
+    incidents: locked.result!.incidents.map((inc) =>
+      inc.slot === 7 ? { ...inc, score: 0, passed: false, guardBroken: true } : { ...inc, guardBroken: false }
+    ),
+  };
+  await page.route('**/api/exam/results', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [result] }) })
+  );
+  await page.route('**/api/mocks', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCKS) })
+  );
+  const labs = Array.from({ length: 11 }, (_, m) =>
+    Array.from({ length: 3 }, (_, k) => ({
+      id: `m${m}-lab-${k + 1}`,
+      title: `Module ${m} lab ${k + 1}`,
+      module: m,
+      kind: 'guided',
+      level: 1,
+      minutes: 15,
+      order: k + 1,
+      competencies: [],
+      passed: false,
+      assisted: false,
+    }))
+  ).flat();
+  await page.route('**/api/labs', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(labs) })
+  );
+
+  await page.goto('/exam/results/1');
+  await expect(page.getByTestId('result-score')).toHaveText('69.99%');
+  await expect(page.getByTestId('result-verdict')).toContainText('Not passed');
+  const row = page.getByTestId('result-incident-7');
+  await expect(row).toContainText('Broke a working part');
+  await row.getByRole('button').first().click();
+  await expect(page.getByTestId('result-guard-note-7')).toBeVisible();
+
+  await row.getByRole('link', { name: 'Review module 9' }).click();
+  await expect(page).toHaveURL(/\/labs#module-9$/);
+  await expect(page.locator('#module-9')).toBeInViewport();
+});
+
+test('countdown stays on one line at 375 px while the connection is lost (AC12)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await seedTheme(page, 'light');
+  await setupCommonRoutes(page);
+  let fail = false;
+  const activeSession = makeSession({ remainingSeconds: 1800 });
+  await page.route('**/api/exam/session', (route) =>
+    fail
+      ? route.abort()
+      : route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ session: activeSession, starting: null }),
+        })
+  );
+  await page.goto('/exam');
+  await expect(page.getByTestId('exam-runner')).toBeVisible();
+  const oneLine = (await page.getByTestId('exam-countdown').boundingBox())!.height;
+  fail = true;
+  // The runner polls every 10 s; the next poll fails and the time becomes an estimate.
+  await expect(page.getByTestId('exam-connection-lost')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('exam-countdown')).toContainText('(est.)');
+  const box = (await page.getByTestId('exam-countdown').boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(oneLine + 1);
 });
 
 for (const width of [1280, 375] as const) {

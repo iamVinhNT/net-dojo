@@ -27,6 +27,10 @@ export const labColors = {
   badgeInProgress: token('border border-input bg-accent text-accent-foreground', 'text', [CARD]),
   badgeCompleted: token('bg-success/10 text-success', 'text', [CARD]),
   badgeAssisted: token('bg-warning/10 text-warning', 'text', [CARD]),
+  // Result badges sit in rows that tint on hover: an opaque card background keeps them >= 4.5:1 (AC8).
+  resultBadgePassed: token('border border-success/40 bg-card text-success', 'text', []),
+  resultBadgePartial: token('border border-warning/40 bg-card text-warning', 'text', []),
+  resultBadgeFailed: token('border border-danger/40 bg-card text-danger', 'text', []),
 
   warningPanel: token(`${WARNING_TINT} text-foreground`, 'text', [CARD]),
   warningPanelMuted: token('text-warning', 'text', [CARD, WARNING_TINT]),

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildHostSnapshot,
   filterIgnoredHostLinks,
+  parseForeignBridgeNames,
   isDockerBridgeName,
   isOnlyVethDiff,
   parseTestNetworkBridgeNames,
@@ -99,3 +101,74 @@ describe('host-snapshot veth filter (AC12)', () => {
     expect(isOnlyVethDiff(base, withNonVethLink)).toBe(false);
   });
 });
+
+// AC13 of docs/specs/2026-12-17-stage-b-hardening.md: changes the app did not make (another project's
+// Docker network, a rotated IPv6 temporary address) do not fail host-diff; net-dojo-* changes still do.
+describe('host-snapshot ignores foreign Docker networks and IPv6 temporary addresses (AC13)', () => {
+  it('parses bridge names of Docker networks not named net-dojo-*, honouring a custom bridge name', () => {
+    const stdout = [
+      'vtcc-data-studio_default\tf0354cc33590aa11bb\tbridge\t',
+      'bridge\t1111111111112222\tbridge\tdocker0',
+      'custom\t3333333333334444\tbridge\tmybr0',
+      'net-dojo-kind\t5555555555556666\tbridge\t',
+      'net-dojo-test-x\t7777777777778888\tbridge\t',
+      'host\t9999999999990000\thost\t',
+      'none\taaaaaaaaaaaabbbb\tnull\t',
+    ].join('\n');
+    expect([...parseForeignBridgeNames(stdout)].sort()).toEqual(['br-f0354cc33590', 'docker0', 'mybr0']);
+  });
+
+  const sysctls = { ipv4IpForward: '1', ipv4ConfAllForwarding: '1', ipv6ConfAllForwarding: '0' };
+  const raw = (extra: { links?: unknown[]; addrs?: unknown[]; r4?: unknown[]; tempAddr?: string }) => ({
+    links: [{ ifname: 'lo' }, { ifname: 'wlp0s20f3' }, ...(extra.links ?? [])],
+    addrs: [
+      { ifname: 'lo', addr_info: [{ family: 'inet', local: '127.0.0.1', prefixlen: 8, scope: 'host' }] },
+      {
+        ifname: 'wlp0s20f3',
+        addr_info: [
+          { family: 'inet', local: '192.168.1.20', prefixlen: 24, scope: 'global', dynamic: true },
+          { family: 'inet6', local: '2001:db8::1', prefixlen: 64, scope: 'global', mngtmpaddr: true },
+          { family: 'inet6', local: extra.tempAddr ?? '2001:db8::aaaa', prefixlen: 64, scope: 'global', temporary: true },
+        ],
+      },
+      ...(extra.addrs ?? []),
+    ],
+    routesV4: [{ dst: 'default', gateway: '192.168.1.1', dev: 'wlp0s20f3' }, ...(extra.r4 ?? [])],
+    routesV6: [],
+    resolvConf: 'nameserver 127.0.0.53\n',
+    sysctls,
+  });
+  const opts = (foreign: string[]) => ({ testBridges: new Set<string>(), foreignBridges: new Set(foreign) });
+
+  it('ignores a foreign Docker bridge, its veths and its routes', () => {
+    const before = buildHostSnapshot(raw({}) as never, opts([]));
+    const after = buildHostSnapshot(
+      raw({
+        links: [{ ifname: 'br-f0354cc33590' }, { ifname: 'veth1234567', master: 'br-f0354cc33590' }],
+        addrs: [{ ifname: 'br-f0354cc33590', addr_info: [{ family: 'inet', local: '172.20.0.1', prefixlen: 16 }] }],
+        r4: [{ dst: '172.20.0.0/16', dev: 'br-f0354cc33590' }],
+      }) as never,
+      opts(['br-f0354cc33590']),
+    );
+    expect(after).toEqual(before);
+  });
+
+  it('ignores a rotated IPv6 temporary address but not a changed stable one', () => {
+    const before = buildHostSnapshot(raw({}) as never, opts([]));
+    expect(buildHostSnapshot(raw({ tempAddr: '2001:db8::bbbb' }) as never, opts([]))).toEqual(before);
+    const stableChanged = raw({});
+    (stableChanged.addrs[1] as { addr_info: Array<{ local: string }> }).addr_info[1]!.local = '2001:db8::2';
+    expect(buildHostSnapshot(stableChanged as never, opts([]))).not.toEqual(before);
+  });
+
+  it('still reports a new net-dojo-* bridge and its route', () => {
+    const before = buildHostSnapshot(raw({}) as never, opts([]));
+    const after = buildHostSnapshot(
+      raw({ links: [{ ifname: 'br-5555555555ab' }], r4: [{ dst: '172.30.0.0/16', dev: 'br-5555555555ab' }] }) as never,
+      opts([]),
+    );
+    expect(after).not.toEqual(before);
+    expect(after.links).toContain('br-5555555555ab');
+  });
+});
+

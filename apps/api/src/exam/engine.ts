@@ -93,6 +93,10 @@ export class ExamEngine {
   private starting: ExamStarting | null = null;
   private startTask: Promise<void> = Promise.resolve();
   private timer: NodeJS.Timeout | undefined;
+  /** True while the final grading runs: the exam no longer owns the sandbox for new shells. */
+  private grading = false;
+  /** Cleanup of a session dropped because its mock left labs/mock/ (closing terminals, removing the sandbox). */
+  private orphanCleanup: Promise<void> = Promise.resolve();
 
   constructor(options: ExamEngineOptions = {}) {
     this.getMocks = options.getMocks ?? (() => getLoadedMocks());
@@ -131,8 +135,8 @@ export class ExamEngine {
   /** The running exam's nodes and current incident, or null when no session is active. */
   owner(): ExamOwner | null {
     const session = this.read().session;
-    // Past the deadline no new shell opens, even before the (possibly delayed) final grading.
-    if (session?.status !== 'active' || this.now().getTime() >= Date.parse(session.deadlineAt)) return null;
+    // Past the deadline or once grading starts no new shell opens, even before the (possibly delayed) final grading.
+    if (this.grading || session?.status !== 'active' || this.now().getTime() >= Date.parse(session.deadlineAt)) return null;
     const mock = this.mockOf(session.mock);
     return {
       nodes: new Set(mock.labs.flatMap((l) => l.topology?.nodes ?? [])),
@@ -143,11 +147,13 @@ export class ExamEngine {
 
   async session(): Promise<ExamSessionResponse> {
     await this.expireIfDue();
+    await this.orphanCleanup;
     return this.response();
   }
 
   async results(): Promise<ExamResultsResponse> {
     await this.expireIfDue();
+    await this.orphanCleanup;
     return { results: this.read().results };
   }
 
@@ -194,7 +200,8 @@ export class ExamEngine {
     return this.response();
   }
 
-  switch(labId: string): ExamSessionResponse {
+  async switch(labId: string): Promise<ExamSessionResponse> {
+    if (await this.expireIfDue()) throw examNotActive();
     const file = this.read();
     const session = this.activeSession(file);
     this.incidentOf(this.mockOf(session.mock), labId);
@@ -224,6 +231,8 @@ export class ExamEngine {
     this.activeSession(this.read());
     // Past the deadline the session ends as 'time', whoever asks first.
     if (!(await this.expireIfDue())) await this.lockAndGrade('submit');
+    // Past the deadline with the lock held (a Check runs): the timer grades it later; say so instead of 200 'active'.
+    else if (this.read().session?.status === 'active') throw examBusy();
     return this.response();
   }
 
@@ -236,6 +245,7 @@ export class ExamEngine {
       this.clearTimer();
       this.write({ ...file, session: null });
       await Promise.resolve(this.closeTerminals()).catch((err: unknown) => this.logger.error({ err }, 'Closing terminals failed'));
+      await this.removeExamSandbox();
     } finally {
       release();
     }
@@ -251,6 +261,8 @@ export class ExamEngine {
       await this.lockAndGrade('time');
     } catch (err) {
       if (!(err instanceof ExamError && err.code === EXAM_ERROR_CODES.EXAM_BUSY)) throw err;
+      // Time is up: shells close now, not when the running Check releases the lock.
+      await Promise.resolve(this.closeTerminals()).catch((e: unknown) => this.logger.error({ err: e }, 'Closing terminals failed'));
       this.retryExpiry();
     }
     return true;
@@ -262,6 +274,7 @@ export class ExamEngine {
       const session = this.read().session;
       if (session?.status !== 'active') return;
       // No more edits once time is up or the learner submitted.
+      this.grading = true;
       await Promise.resolve(this.closeTerminals()).catch((err: unknown) => this.logger.error({ err }, 'Closing terminals failed'));
       const mock = this.mockOf(session.mock);
       const runner = this.createRunner(this.containerName);
@@ -291,8 +304,9 @@ export class ExamEngine {
               title: lab.title,
               module: lab.module,
               weight: mock.incidents[i]!.weight,
-              score: round2(raw),
+              score: floorScore(raw),
               passed: !guardBroken && total > 0 && earned === total,
+              guardBroken,
               checks,
             },
           };
@@ -302,7 +316,7 @@ export class ExamEngine {
       const weights = incidents.reduce((n, inc) => n + inc.weight, 0);
       // Compare the unrounded score: 69.996 must not pass a 70% threshold.
       const rawScore = graded.reduce((n, g) => n + g.incident.weight * g.raw, 0) / weights;
-      const score = round2(rawScore);
+      const score = floorScore(rawScore);
       const result: ExamResult = {
         mock: mock.id,
         reason,
@@ -318,9 +332,16 @@ export class ExamEngine {
       if (fresh?.id !== session.id || fresh.status !== 'active') return;
       this.write({ ...latest, session: { ...fresh, status: 'locked', result }, results: [result, ...latest.results].slice(0, MAX_RESULTS) });
       this.clearTimer();
+      await this.removeExamSandbox();
     } finally {
+      this.grading = false;
       release();
     }
+  }
+
+  /** The exam is over: its sandbox goes too. A failure is only logged; the result is already saved. */
+  private async removeExamSandbox(): Promise<void> {
+    await this.removeSandbox().catch((err: unknown) => this.logger.error({ err }, 'Removing the exam sandbox failed'));
   }
 
   private response(): ExamSessionResponse {
@@ -426,7 +447,39 @@ export class ExamEngine {
       this.logger.error({ issue: parsed.error.issues[0] }, 'Exam file has an unexpected shape');
       throw examStateUnreadable();
     }
-    return parsed.data;
+    return this.dropOrphan(parsed.data);
+  }
+
+  /**
+   * A session whose mock left labs/mock/ can be neither shown nor graded, and would keep the gate shut
+   * forever. It ends like Abandon: no result, terminals closed, sandbox removed.
+   */
+  private dropOrphan(file: ExamFile): ExamFile {
+    const session = file.session;
+    if (!session || this.getMocks().some((m) => m.id === session.mock)) return file;
+    this.logger.error({ mock: session.mock, status: session.status }, 'The exam session names a mock that is no longer in labs/mock/; ending it');
+    const next = { ...file, session: null };
+    this.write(next);
+    if (session.status === 'active') {
+      this.clearTimer();
+      this.orphanCleanup = (async () => {
+        await Promise.resolve(this.closeTerminals()).catch((err: unknown) => this.logger.error({ err }, 'Closing terminals failed'));
+        // The gate is open again: a lab Start holding the lock rebuilds the sandbox anyway, so do not race it.
+        let release: () => void;
+        try {
+          release = acquireSandboxLock();
+        } catch (err) {
+          if (err instanceof LabBusyError) return;
+          throw err;
+        }
+        try {
+          await this.removeExamSandbox();
+        } finally {
+          release();
+        }
+      })().catch((err: unknown) => this.logger.error({ err }, 'Ending the orphaned exam session failed'));
+    }
+    return next;
   }
 
   private write(data: ExamFile): void {
@@ -447,8 +500,9 @@ export function reachesThreshold(rawScore: number, passPercent: number): boolean
   return Math.round(rawScore * 1e6) / 1e6 >= passPercent;
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+/** Two decimals, rounded down after dropping float noise: a failing 69.9955 shows 69.99, never 70 (AC7). */
+export function floorScore(n: number): number {
+  return Math.floor(Math.round(n * 1e6) / 1e4) / 100;
 }
 
 let defaultEngine: ExamEngine | undefined;

@@ -19,7 +19,6 @@ import {
   EnvNotReadyError,
   TerminalBadRequestError,
   TerminalBusyError,
-  TerminalNotFoundError,
   TerminalStartFailedError,
 } from './errors.js';
 import { getExamEngine, type ExamOwner } from '../exam/index.js';
@@ -423,11 +422,10 @@ export async function startSession(
   });
 }
 
+/** Idempotent: a session already closed (by Start, Reset or the exam) counts as stopped. */
 export async function stopSession(id: string): Promise<void> {
   const session = sessions.get(id);
-  if (!session || session.closed) {
-    throw new TerminalNotFoundError(id);
-  }
+  if (!session || session.closed) return;
   await teardownSession(session, {
     killProcess: true,
     closeCode: 1000,

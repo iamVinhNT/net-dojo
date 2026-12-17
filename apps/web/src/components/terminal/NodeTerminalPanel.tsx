@@ -11,10 +11,13 @@ import { createTerminalSession, deleteTerminalSession, getTerminalSessions } fro
 import { cn } from '@/lib/utils.js';
 import { TerminalView } from './TerminalView.js';
 import type { TerminalClosedInfo, TerminalConnectionState } from './types.js';
+import { ExamRunningState } from '@/components/lab/ExamRunningState.js';
 
 export interface NodeTerminalPanelProps {
   nodes: readonly string[];
   started: boolean;
+  /** An exam owns the sandbox: say so instead of "Start the lab first". */
+  examRunning?: boolean;
   /** Incrementing key (e.g. when Start/Reset runs) clears cached sessions so fresh ones open. */
   resetEpoch?: number;
   onLeave?: () => void;
@@ -50,6 +53,7 @@ function describeDisconnect(code: number): string {
 export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   nodes,
   started,
+  examRunning = false,
   resetEpoch = 0,
   onLeave,
   className,
@@ -229,6 +233,16 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
       }
     })();
   }, [connectionState, openSessionForNode]);
+
+  if (examRunning) {
+    return (
+      <ExamRunningState
+        testId="terminal-exam-running"
+        icon={<TerminalIcon className="size-5" aria-hidden="true" />}
+        className={className}
+      />
+    );
+  }
 
   if (!started) {
     return (

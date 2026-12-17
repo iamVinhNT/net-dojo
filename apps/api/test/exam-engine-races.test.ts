@@ -114,3 +114,113 @@ it('a failed Start removes the half-built sandbox and creates no session', async
   expect(res.session).toBeNull();
   expect(res.starting?.state).toBe('failed');
 });
+
+// Stage B hardening (docs/specs/2026-12-17-stage-b-hardening.md AC1-AC5).
+
+it('AC1: Submit past the deadline while a check holds the lock answers 409 EXAM_BUSY', async () => {
+  const held = heldChecks();
+  const { e, advance } = engine({ evaluateChecks: held.evaluateChecks });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  const check = e.check();
+  await tick();
+  advance(61 * 60_000);
+  await expect(e.submit()).rejects.toMatchObject({ code: EXAM_ERROR_CODES.EXAM_BUSY, statusCode: 409 });
+  held.release();
+  await check.catch(() => undefined);
+});
+
+it('AC2: no new shell opens while the final grading runs', async () => {
+  const held = heldChecks();
+  const { e } = engine({ evaluateChecks: held.evaluateChecks });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  const submit = e.submit();
+  await tick();
+  expect(e.owner()).toBeNull();
+  held.release();
+  await submit;
+  expect(e.owner()).toBeNull();
+});
+
+it('AC2: past the deadline with the lock held, terminals close at once', async () => {
+  const held = heldChecks();
+  let closed = 0;
+  const { e, advance } = engine({ evaluateChecks: held.evaluateChecks, closeTerminals: () => void closed++ });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  const before = closed;
+  const check = e.check();
+  await tick();
+  advance(61 * 60_000);
+  await e.session();
+  expect(closed).toBeGreaterThan(before);
+  held.release();
+  await check.catch(() => undefined);
+});
+
+it('AC3: switch past the deadline grades as time and answers EXAM_NOT_ACTIVE', async () => {
+  const { e, advance } = engine({ evaluateChecks: (async () => ({ checks: [] })) as unknown as EvaluateChecksFn });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  advance(61 * 60_000);
+  const second = mocks[0]!.labs[1]!.id;
+  await expect(e.switch(second)).rejects.toMatchObject({ code: EXAM_ERROR_CODES.EXAM_NOT_ACTIVE });
+  const after = await e.session();
+  expect(after.session?.status).toBe('locked');
+  expect(after.session?.result?.reason).toBe('time');
+});
+
+it('AC4: a session whose mock disappeared ends like Abandon and opens the gate', async () => {
+  let list = mocks;
+  let removed = 0;
+  let closed = 0;
+  const { e } = engine({
+    getMocks: () => list,
+    deleteSandbox: async () => void removed++,
+    closeTerminals: () => void closed++,
+  });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  list = [];
+  const closedBefore = closed;
+  expect(e.gateClosed()).toBe(false);
+  const res = await e.session();
+  expect(res.session).toBeNull();
+  expect((await e.results()).results).toHaveLength(0);
+  expect(removed).toBe(1);
+  expect(closed).toBeGreaterThan(closedBefore);
+});
+
+it('AC5: the sandbox is removed once after Submit, after time-out and after Abandon', async () => {
+  const evaluateChecks = (async () => ({ checks: [] })) as unknown as EvaluateChecksFn;
+  for (const end of ['submit', 'time', 'abandon'] as const) {
+    let removed = 0;
+    const { e, advance } = engine({ evaluateChecks, deleteSandbox: async () => void removed++ });
+    e.start(mocks[0]!.id);
+    await e.whenStarted();
+    if (end === 'submit') await e.submit();
+    if (end === 'abandon') await e.abandon();
+    if (end === 'time') {
+      advance(61 * 60_000);
+      await e.session();
+    }
+    await e.session();
+    expect(removed, end).toBe(1);
+  }
+});
+
+it('AC5: a failed sandbox removal is logged and the result is still saved', async () => {
+  const evaluateChecks = (async () => ({ checks: [] })) as unknown as EvaluateChecksFn;
+  const { e, errors } = engine({
+    evaluateChecks,
+    deleteSandbox: async () => {
+      throw new Error('docker down');
+    },
+  });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  await e.submit();
+  expect((await e.results()).results).toHaveLength(1);
+  expect(errors.some((m) => /sandbox/i.test(m))).toBe(true);
+});

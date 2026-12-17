@@ -42,12 +42,14 @@ export const Countdown: React.FC<CountdownProps> = ({
       aria-label="Time remaining"
       data-testid="exam-countdown"
       className={cn(
-        'font-mono text-base font-semibold tabular-nums sm:text-lg',
+        'whitespace-nowrap font-mono text-base font-semibold tabular-nums sm:text-lg',
         sev === 'warning' && tone('warningPageText'),
         sev === 'danger' && tone('dangerPageText')
       )}
     >
-      {formatCountdown(remaining)} left{isEstimate ? ' (est.)' : ''}
+      {formatCountdown(remaining)} left
+      {/* Small, so the bar stays on one line at 375 px while the connection is lost (AC12). */}
+      {isEstimate ? <span className="ml-1 text-xs font-normal">(est.)</span> : null}
     </span>
   );
 };

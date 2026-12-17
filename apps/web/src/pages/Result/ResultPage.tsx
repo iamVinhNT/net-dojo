@@ -119,7 +119,7 @@ export const ResultPage: React.FC = () => {
                 variant="secondary"
                 className={cn(
                   'gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium',
-                  result.pass ? tone('badgeCompleted') : 'border border-danger/40 bg-danger/10 text-danger'
+                  result.pass ? tone('resultBadgePassed') : tone('resultBadgeFailed')
                 )}
               >
                 {result.pass ? (
@@ -154,12 +154,12 @@ export const ResultPage: React.FC = () => {
           Incidents
         </h2>
         <p className="text-sm text-muted-foreground" data-testid="result-scoring-note">
-          An incident passes when every check passes. Its score counts only the checks that need a fix; checks
-          that guard what already worked earn nothing, and breaking one sets the incident to 0%.
+          Only checks that need a fix earn points; breaking something that already worked sets the incident to 0%.
         </p>
         <div className="divide-y divide-border rounded-lg border border-border bg-card">
           {result.incidents.map((inc) => {
             const isOpen = Boolean(openSlots[inc.slot]);
+            const verdict = incidentVerdict(inc);
             return (
               <Collapsible
                 key={inc.lab}
@@ -193,18 +193,24 @@ export const ResultPage: React.FC = () => {
                         className={cn(
                           'rounded-full px-2 py-0.5 text-xs font-medium',
                           {
-                            Passed: tone('badgeCompleted'),
-                            Partial: tone('badgeAssisted'),
-                            'Not fixed': 'border border-danger/40 bg-danger/10 text-danger',
-                          }[incidentVerdict(inc)]
+                            Passed: tone('resultBadgePassed'),
+                            Partial: tone('resultBadgePartial'),
+                            'Not fixed': tone('resultBadgeFailed'),
+                            'Broke a working part': tone('resultBadgeFailed'),
+                          }[verdict]
                         )}
                       >
-                        {incidentVerdict(inc)}
+                        {verdict}
                       </Badge>
                     </div>
                   </button>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="space-y-4 border-t border-border bg-background/50 px-4 py-4">
+                  {verdict === 'Broke a working part' ? (
+                    <p className="text-sm text-foreground" data-testid={`result-guard-note-${inc.slot}`}>
+                      A check that guards what already worked failed, so this incident scores 0%.
+                    </p>
+                  ) : null}
                   <LabCheckResultList
                     idSuffix={`incident-${inc.slot}`}
                     headingLabel={`Incident ${inc.slot} check results`}
@@ -217,7 +223,7 @@ export const ResultPage: React.FC = () => {
                   />
                   <div>
                     <Link
-                      to="/labs"
+                      to={`/labs#module-${inc.module}`}
                       className="text-xs font-medium text-link underline-offset-4 hover:underline"
                     >
                       Review module {inc.module}

@@ -197,6 +197,8 @@ export const ExamIncidentResult = z.strictObject({
   /** Share of the incident's non-guard check weight that passed; 0 when a guard check (`atStart: pass`) failed. */
   score: Percent,
   passed: z.boolean(),
+  /** A guard check (`atStart: pass`) failed: the fix broke something that worked. Absent in results graded before 2026-12-17. */
+  guardBroken: z.boolean().optional(),
   /** AC23: every check of the final grading; a check that could not run has `error` and counts as failed. */
   checks: z.array(CheckResult),
 });

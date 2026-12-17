@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES, EXAM_ERROR_CODES, ExamSessionResponse, type Check, type CheckResult } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
-import { ExamEngine, reachesThreshold, type ExamEngineOptions } from '../src/exam/engine.js';
+import { ExamEngine, floorScore, reachesThreshold, type ExamEngineOptions } from '../src/exam/engine.js';
 import { validateLabs, type LoadedMock } from '../src/labs/loader/index.js';
 import { acquireSandboxLock, clearSandboxLock } from '../src/labs/runtime/lock.js';
 import type { CreateRunnerFn, EvaluateChecksFn } from '../src/labs/runtime/service.js';
@@ -186,7 +186,7 @@ describe('ExamEngine switch', () => {
     e.start(MOCK_ID);
     await e.whenStarted();
 
-    const switched = e.switch('i4-missing-addr');
+    const switched = await e.switch('i4-missing-addr');
     expect(switched.session?.current).toBe('i4-missing-addr');
   });
 
@@ -195,14 +195,14 @@ describe('ExamEngine switch', () => {
     e.start(MOCK_ID);
     await e.whenStarted();
 
-    expect(() => e.switch('not-in-mock')).toThrowError(
+    await expect(e.switch('not-in-mock')).rejects.toThrowError(
       expect.objectContaining({ code: EXAM_ERROR_CODES.EXAM_INCIDENT_NOT_FOUND, statusCode: 404 }),
     );
   });
 
   it('rejects switch with 409 EXAM_NOT_ACTIVE when no exam is active or after lock', async () => {
     const { e } = createEngine();
-    expect(() => e.switch('i1-missing-addr')).toThrowError(
+    await expect(e.switch('i1-missing-addr')).rejects.toThrowError(
       expect.objectContaining({ code: EXAM_ERROR_CODES.EXAM_NOT_ACTIVE, statusCode: 409 }),
     );
 
@@ -210,7 +210,7 @@ describe('ExamEngine switch', () => {
     await e.whenStarted();
     await e.submit();
 
-    expect(() => e.switch('i2-missing-addr')).toThrowError(
+    await expect(e.switch('i2-missing-addr')).rejects.toThrowError(
       expect.objectContaining({ code: EXAM_ERROR_CODES.EXAM_NOT_ACTIVE, statusCode: 409 }),
     );
   });
@@ -231,7 +231,7 @@ describe('ExamEngine check', () => {
 
     e.start(MOCK_ID);
     await e.whenStarted();
-    e.switch('i2-missing-addr');
+    await e.switch('i2-missing-addr');
     advance(5_000);
 
     const checkRes = await e.check();
@@ -241,7 +241,7 @@ describe('ExamEngine check', () => {
     expect(checkRes.checks).toEqual([{ id: 'icmp-a-b', passed: true, weight: 1, message: 'ping ok' }]);
 
     // Switch away to i5 and back to i2: lastCheck is kept on i2 and null on others
-    e.switch('i5-missing-addr');
+    await e.switch('i5-missing-addr');
     const whileAway = await e.session();
     expect(whileAway.session?.current).toBe('i5-missing-addr');
     expect(whileAway.session?.incidents[1]?.lastCheck).toEqual({
@@ -250,7 +250,7 @@ describe('ExamEngine check', () => {
     });
     expect(whileAway.session?.incidents[4]?.lastCheck).toBeNull();
 
-    e.switch('i2-missing-addr');
+    await e.switch('i2-missing-addr');
     const back = await e.session();
     expect(back.session?.incidents[1]?.lastCheck).toEqual({
       at: '2026-12-16T10:00:05.000Z',
@@ -267,7 +267,7 @@ describe('ExamEngine check', () => {
 describe('ExamEngine submit', () => {
   it('locks and grades with incident weights and sets pass according to passPercent (70%)', async () => {
     // fixture-mock has weights [1,1,1,1,1,1,1,2] (total = 9).
-    // Passing i1..i6 (6/9 = 66.67%) -> fail; passing i1..i5 + i8 (7/9 = 77.78%) -> pass.
+    // Passing i1..i6 (6/9 = 66.66%) -> fail; passing i1..i5 + i8 (7/9 = 77.77%) -> pass.
     let passingLabs = new Set(['i1-missing-addr', 'i2-missing-addr', 'i3-missing-addr', 'i4-missing-addr', 'i5-missing-addr', 'i6-missing-addr']);
     const { e, advance } = createEngine({
       evaluateChecks: async (checks) => {
@@ -291,26 +291,26 @@ describe('ExamEngine submit', () => {
     expect(failRes.session?.result).toMatchObject({
       mock: MOCK_ID,
       reason: 'submit',
-      score: 66.67,
+      score: 66.66,
       passPercent: 70,
       pass: false,
     });
 
-    // Start a second session and pass 7/9 = 77.78% (>= 70%)
+    // Start a second session and pass 7/9 = 77.77% (rounded down) (>= 70%)
     passingLabs = new Set(['i1-missing-addr', 'i2-missing-addr', 'i3-missing-addr', 'i4-missing-addr', 'i5-missing-addr', 'i8-missing-addr']);
     e.start(MOCK_ID);
     await e.whenStarted();
     const passRes = await e.submit();
     expect(passRes.session?.result).toMatchObject({
       reason: 'submit',
-      score: 77.78,
+      score: 77.77,
       passPercent: 70,
       pass: true,
     });
 
     // Results are newest first
     const allResults = await e.results();
-    expect(allResults.results.map((r) => r.score)).toEqual([77.78, 66.67]);
+    expect(allResults.results.map((r) => r.score)).toEqual([77.77, 66.66]);
   });
 
   it('marks checks that throw during final grading as failed with error: true (AC23)', async () => {
@@ -332,8 +332,8 @@ describe('ExamEngine submit', () => {
     expect(inc1?.passed).toBe(false);
     expect(inc1?.score).toBe(0);
     expect(inc1?.checks[0]).toMatchObject({ passed: false, error: true, message: 'Could not run this check' });
-    // Remaining 8/9 weight passed -> 88.89%
-    expect(res.session?.result?.score).toBe(88.89);
+    // Remaining 8/9 weight passed -> 88.888...%, rounded down
+    expect(res.session?.result?.score).toBe(88.88);
     expect(res.session?.result?.pass).toBe(true);
   });
 
@@ -403,10 +403,10 @@ describe('ExamEngine submit', () => {
     await e.whenStarted();
     const res = await e.submit();
     const inc1 = res.session?.result?.incidents[0];
-    expect(inc1).toMatchObject({ score: 0, passed: false });
-    expect(res.session?.result?.incidents.slice(1).every((inc) => inc.score === 100 && inc.passed)).toBe(true);
-    // fixture weights [1,1,1,1,1,1,1,2]: 8 of 9 -> 88.89%
-    expect(res.session?.result?.score).toBe(88.89);
+    expect(inc1).toMatchObject({ score: 0, passed: false, guardBroken: true });
+    expect(res.session?.result?.incidents.slice(1).every((inc) => inc.score === 100 && inc.passed && inc.guardBroken === false)).toBe(true);
+    // fixture weights [1,1,1,1,1,1,1,2]: 8 of 9 -> 88.888...%, stored rounded down (AC7)
+    expect(res.session?.result?.score).toBe(88.88);
   });
 
   it('compares the unrounded score with passPercent: 69.9955% does not pass 70%', async () => {
@@ -436,7 +436,8 @@ describe('ExamEngine submit', () => {
     await e.whenStarted();
     const res = await e.submit();
     expect(res.session?.result?.incidents.map((inc) => inc.score)).toEqual([100, 100, 100, 100, 100, 59.96, 0, 0]);
-    expect(res.session?.result).toMatchObject({ score: 70, pass: false });
+    // AC7 of docs/specs/2026-12-17-stage-b-hardening.md: rounded down, so a failing score never shows as 70%.
+    expect(res.session?.result).toMatchObject({ score: 69.99, pass: false });
   });
 
   it('passes when score lands exactly on passPercent (70%)', async () => {
@@ -588,7 +589,7 @@ describe('ExamEngine persistence and unreadable state', () => {
     const first = createEngine();
     first.e.start(MOCK_ID);
     await first.e.whenStarted();
-    first.e.switch('i3-missing-addr');
+    await first.e.switch('i3-missing-addr');
     await first.e.check();
     const expected = (await first.e.session()).session!;
 
@@ -776,6 +777,17 @@ describe('ExamEngine gateClosed', () => {
 
     await e.abandon();
     expect(e.gateClosed()).toBe(false);
+  });
+});
+
+describe('floorScore (AC7)', () => {
+  it('rounds down to two decimals after dropping float noise', () => {
+    expect(floorScore(69.9955)).toBe(69.99);
+    expect(floorScore(69.99999999999999)).toBe(70);
+    expect(floorScore(0.29)).toBe(0.29);
+    expect(floorScore(200 / 3)).toBe(66.66);
+    expect(floorScore(100)).toBe(100);
+    expect(floorScore(0)).toBe(0);
   });
 });
 

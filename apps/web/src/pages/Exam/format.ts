@@ -62,3 +62,9 @@ export function formatAttemptDate(iso: string): string {
     hour12: false,
   });
 }
+
+/** The incident brief (lesson.md) opens with `# <title>`, which the runner already shows as its h1 (AC9). */
+export function withoutTitleHeading(brief: string, title: string): string {
+  const [first = '', ...rest] = brief.split('\n');
+  return first.trim() === `# ${title}`.trim() ? rest.join('\n').replace(/^\s*\n/, '') : brief;
+}
