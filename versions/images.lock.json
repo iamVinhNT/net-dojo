@@ -1,0 +1,46 @@
+{
+  "comment": "Images pinned by digest (C-D4). 'use' says where each is loaded: host = run by the app on the host Docker, dind = docker load into net-dojo-dind, kind = ctr import into every kind node (D5). Labs never pull. Source of digests: livrables/reports/2026-12-17-spike-s5-kind-offline.md.",
+  "images": {
+    "dind": {
+      "ref": "docker.io/library/docker:29-dind",
+      "digest": "sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881",
+      "use": ["host"]
+    },
+    "kind-node": {
+      "ref": "docker.io/kindest/node:v1.37.0",
+      "digest": "sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+      "use": ["host"]
+    },
+    "busybox": {
+      "ref": "docker.io/library/busybox:1.37",
+      "digest": "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+      "use": ["dind", "kind"]
+    },
+    "nginx": {
+      "ref": "docker.io/library/nginx:1.30.9-alpine",
+      "digest": "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce",
+      "use": ["dind", "kind"]
+    },
+    "envoy-gateway": {
+      "ref": "docker.io/envoyproxy/gateway:v1.10.0",
+      "digest": "sha256:c2243d43518bed91d3ed8c2db849a4b7a14ac9b96eb019f2ab104bb1ca8572b1",
+      "use": ["kind"]
+    },
+    "envoy-proxy": {
+      "ref": "docker.io/envoyproxy/envoy:distroless-v1.40.2",
+      "digest": "sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded",
+      "use": ["kind"]
+    },
+    "echo-basic": {
+      "ref": "registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0",
+      "digest": "sha256:640d843263062f4391ecd74effd68673a69800852eb4ff31b8452a3301eae83b",
+      "use": ["kind"]
+    }
+  },
+  "manifests": {
+    "envoy-gateway-install": {
+      "url": "https://github.com/envoyproxy/gateway/releases/download/v1.10.0/install.yaml",
+      "sha256": "f87f4d59b983aa760da52a2a0002c612028106fe69beefdf3d30cfb03905944e"
+    }
+  }
+}

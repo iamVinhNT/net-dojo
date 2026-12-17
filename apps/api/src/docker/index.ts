@@ -1,3 +1,4 @@
+import { KindClusterName } from '@net-dojo/shared';
 import { executeDocker } from './runner.js';
 import { ProcessError } from '../tools/exec.js';
 
@@ -14,6 +15,7 @@ export const OWNED_NAMES = [
   'net-dojo-net',
   'net-dojo-dind',
   'net-dojo-dind-cache',
+  'net-dojo-dind-net',
   'net-dojo-kind',
   'net-dojo-workstation',
 ] as const;
@@ -35,6 +37,19 @@ export function isOwnedName(name: string): boolean {
 
 export function assertOwnedName(name: string): void {
   if (!isOwnedName(name)) throw new ForeignNameError();
+}
+
+/**
+ * Kind clusters the app may create or delete (C-D3): the real `net-dojo-k8s` and test clusters
+ * `net-dojo-test-k8s-<run>`. Kind names their nodes `<cluster>-control-plane|worker*`; the app
+ * never removes those containers itself, only through `kind delete cluster --name <cluster>`.
+ */
+export function isOwnedClusterName(name: string): boolean {
+  return KindClusterName.safeParse(name).success;
+}
+
+export function assertOwnedClusterName(name: string): void {
+  if (!isOwnedClusterName(name)) throw new ForeignNameError();
 }
 
 const NO_SUCH = /\bNo such (container|object|network)\b|\bnot found\b/i;

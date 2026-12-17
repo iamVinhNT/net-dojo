@@ -294,12 +294,109 @@ export const RouteViaCheck = z
   })
   .refine((c) => c.via !== undefined || c.dev !== undefined, { message: 'route-via needs via or dev' });
 
-export const Check = z.discriminatedUnion('type', [ExecOutputCheck, ReachableCheck, DnsAnswerCheck, HttpCheck, RouteViaCheck]);
-export type Check = z.infer<typeof Check>;
-export const CHECK_TYPES = ['exec-output', 'reachable', 'dns-answer', 'http', 'route-via'] as const;
+// ---------- Kubernetes (module 12, env k8s) ----------
+// Copied from Kube Dojo ce7085b (packages/shared/src/ids.ts, lab.ts); trimmed to what module 12 needs.
 
-/** Nodes a check runs on. */
+const DNS_1123_SUBDOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const LABEL_NAME = /^[a-zA-Z0-9]([-a-zA-Z0-9_.]*[a-zA-Z0-9])?$/;
+
+/** A namespace a k8s lab owns: Reset deletes and recreates exactly these (C-D2). */
+export const LabNamespace = z.string().regex(/^lab-[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/, 'Lab namespace must be lab-<name>, a DNS-1123 label of at most 44 characters');
+export type LabNamespace = z.infer<typeof LabNamespace>;
+
+export const ResourceKind = z.string().regex(/^[a-zA-Z][a-zA-Z0-9.]{0,62}$/, 'Invalid resource kind: a letter first, then letters, digits or dots, at most 63 characters');
+export const ResourceName = z.string().max(253).regex(DNS_1123_SUBDOMAIN, 'Invalid resource name: must be a DNS-1123 subdomain');
+
+const LabelKey = z
+  .string()
+  .min(1)
+  .max(253 + 1 + 63)
+  .refine((key) => {
+    const parts = key.split('/');
+    if (parts.length > 2) return false;
+    const name = parts[parts.length - 1];
+    if (parts.length === 2 && (!parts[0] || parts[0].length > 253 || !DNS_1123_SUBDOMAIN.test(parts[0]))) return false;
+    return name !== undefined && name.length > 0 && name.length <= 63 && LABEL_NAME.test(name);
+  }, 'Invalid Kubernetes label key');
+const LabelValue = z.string().max(63).regex(LABEL_NAME, 'Invalid Kubernetes label value');
+export const LabelSelector = z.record(LabelKey, LabelValue);
+
+export const ResourceCheckTarget = z.strictObject({
+  kind: ResourceKind,
+  name: ResourceName.optional(),
+  /** Must be one of the lab's namespaces; omit for cluster-scoped kinds. */
+  namespace: LabNamespace.optional(),
+  selector: LabelSelector.optional(),
+});
+export type ResourceCheckTarget = z.infer<typeof ResourceCheckTarget>;
+
+/** Reads a Kubernetes object with kubectl in the workstation (env k8s only, AC12). */
+export const ResourceCheck = z
+  .strictObject({
+    ...CheckBase,
+    type: z.literal('resource'),
+    resource: ResourceCheckTarget,
+    jsonpath: z.string().min(1).max(512).optional(),
+    equals: z.unknown().optional(),
+    matches: z.string().min(1).optional(),
+    exists: z.literal(true).optional(),
+    absent: z.literal(true).optional(),
+  })
+  .refine((c) => [c.equals, c.matches, c.exists, c.absent].filter((v) => v !== undefined).length === 1, {
+    message: 'Resource check must specify exactly one assertion among equals, matches, exists, absent',
+  })
+  .refine((c) => (c.equals === undefined && c.matches === undefined) || c.jsonpath !== undefined, {
+    message: 'Resource check with "equals" or "matches" requires "jsonpath"',
+    path: ['jsonpath'],
+  })
+  .refine((c) => c.resource.selector === undefined || c.jsonpath === undefined || c.equals !== undefined || c.matches !== undefined, {
+    message: 'Resource check with "selector" and "jsonpath" requires "equals" or "matches" (exists and absent only count items)',
+    path: ['jsonpath'],
+  })
+  .refine((c) => c.jsonpath === undefined || c.resource.selector === undefined || c.resource.name === undefined, {
+    message: 'Resource check with "selector" and "jsonpath" must not also set "resource.name"',
+    path: ['resource', 'name'],
+  })
+  .refine((c) => c.resource.selector === undefined || c.jsonpath === undefined || !/\[\s*\?/.test(c.jsonpath), {
+    message: 'Resource check with "selector" and "jsonpath" must not use a filter expression [?(...)]; a filter can hide failing items',
+    path: ['jsonpath'],
+  })
+  .refine((c) => c.matches === undefined || isValidRegex(c.matches), { message: 'Invalid regular expression', path: ['matches'] });
+export type ResourceCheck = z.infer<typeof ResourceCheck>;
+
+function isValidRegex(r: string): boolean {
+  try {
+    new RegExp(r);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const Check = z.discriminatedUnion('type', [ExecOutputCheck, ReachableCheck, DnsAnswerCheck, HttpCheck, RouteViaCheck, ResourceCheck]);
+export type Check = z.infer<typeof Check>;
+export const CHECK_TYPES = ['exec-output', 'reachable', 'dns-answer', 'http', 'route-via', 'resource'] as const;
+
+// ---------- Targets per environment (C-D1) ----------
+
+/**
+ * In env dind and k8s the `node` of a step or check names a fixed target container, not a netns:
+ * `dind` runs `docker exec net-dojo-dind <argv>`, `workstation` runs as the non-root user of
+ * net-dojo-workstation. Sandbox labs use the nodes of their topology instead.
+ */
+export const ENV_TARGETS = { dind: ['dind'], k8s: ['workstation'] } as const;
+export type EnvTarget = (typeof ENV_TARGETS)[keyof typeof ENV_TARGETS][number];
+
+/** Check types each environment accepts: the probe types need node-shell, which only the sandbox has. */
+export const ENV_CHECK_TYPES = {
+  sandbox: ['exec-output', 'reachable', 'dns-answer', 'http', 'route-via'],
+  dind: ['exec-output'],
+  k8s: ['exec-output', 'resource'],
+} as const satisfies Record<EnvName, readonly (typeof CHECK_TYPES)[number][]>;
+
+/** Nodes (or env targets) a check runs on. */
 export function checkNodes(c: Check): string[] {
+  if (c.type === 'resource') return ['workstation'];
   return [c.type === 'exec-output' ? c.node : c.from];
 }
 
@@ -322,6 +419,8 @@ export const Lab = z
     env: EnvName,
     objectives: z.array(z.string().min(1)).min(1),
     topology: Topology.optional(),
+    /** env k8s only: the namespaces this lab owns (C-D2). */
+    namespaces: z.array(LabNamespace).min(1).max(3).optional(),
     setup: z.strictObject({ steps: z.array(Step).default([]) }).default({ steps: [] }),
     checks: z.array(Check).min(1),
     hints: z.array(z.string().min(1)).length(3, 'A lab has exactly 3 hint levels'),
@@ -330,6 +429,32 @@ export const Lab = z
   .superRefine((lab, ctx) => {
     if ((lab.env === 'sandbox') !== (lab.topology !== undefined)) {
       ctx.addIssue({ code: 'custom', path: ['topology'], message: 'A sandbox lab needs a topology; other envs take none' });
+    }
+    if ((lab.env === 'k8s') !== (lab.namespaces !== undefined)) {
+      ctx.addIssue({ code: 'custom', path: ['namespaces'], message: 'A k8s lab needs namespaces; other envs take none' });
+    }
+    if (lab.namespaces && new Set(lab.namespaces).size !== lab.namespaces.length) {
+      ctx.addIssue({ code: 'custom', path: ['namespaces'], message: 'Namespaces must be unique' });
+    }
+    const allowedTypes: readonly string[] = ENV_CHECK_TYPES[lab.env];
+    lab.checks.forEach((c, i) => {
+      if (!allowedTypes.includes(c.type)) {
+        ctx.addIssue({ code: 'custom', path: ['checks', i, 'type'], message: `Check type ${c.type} is not allowed in env ${lab.env}` });
+      }
+      if (c.type === 'resource' && c.resource.namespace !== undefined && !lab.namespaces?.includes(c.resource.namespace)) {
+        ctx.addIssue({ code: 'custom', path: ['checks', i, 'resource', 'namespace'], message: `Namespace ${c.resource.namespace} is not one of the lab's namespaces` });
+      }
+    });
+    if (lab.env !== 'sandbox') {
+      const targets: readonly string[] = ENV_TARGETS[lab.env];
+      lab.setup.steps.forEach((st, i) => {
+        if (!targets.includes(st.node)) ctx.addIssue({ code: 'custom', path: ['setup', 'steps', i, 'node'], message: `Target ${st.node} is not valid in env ${lab.env} (expected ${targets.join(', ')})` });
+      });
+      lab.checks.forEach((c, i) => {
+        for (const n of checkNodes(c)) {
+          if (!targets.includes(n)) ctx.addIssue({ code: 'custom', path: ['checks', i], message: `Check ${c.id} runs on ${n}, not a target of env ${lab.env}` });
+        }
+      });
     }
     for (const [i, c] of lab.competencies.entries()) {
       if (!c.startsWith(`net.${lab.module}.`)) ctx.addIssue({ code: 'custom', path: ['competencies', i], message: `Competency ${c} is not in module ${lab.module}` });

@@ -84,6 +84,9 @@ export function buildCheckCommand(check: Check): CheckCommand {
   const toolTimeoutMs = Math.max(check.timeoutMs, waitSec * 1000 + TOOL_TIMEOUT_HEADROOM_MS);
 
   switch (check.type) {
+    case 'resource':
+      // Placeholder until task T5 of the stage C plan: resource checks read kubectl in the workstation.
+      throw new Error('resource checks are not supported yet');
     case 'exec-output':
       return {
         node: check.node,
@@ -198,6 +201,7 @@ export async function evaluateCheck(
 }
 
 async function runSingleAttempt(check: Check, runner: NodeRunner): Promise<CheckResult> {
+  if (check.type === 'resource') return infraErrorResult(check, 'Check could not run: resource checks are not supported yet');
   const cmd = buildCheckCommand(check);
   let res: { code: number; stdout: string; stderr: string };
   try {

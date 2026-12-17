@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v5.2    Updated: 2026-12-17 12:00 +0700
+Doc: NETDOJO-ARC-001    Version: v6.0    Updated: 2026-12-17 20:45 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v6.0: giai đoạn C (spec `docs/specs/2026-12-17-phase4-stage-c.md`, plan NETDOJO-PLN-006): đích của step và check theo env, check `resource`, namespace của lab k8s, tên cluster, file khóa phiên bản, job, route xem node kind (C-D1…C-D6); D5 đã kiểm đạt trên Docker 29 (spike S5). Hợp đồng ở `packages/shared/src/{lab,api}.ts`.
 
 v5.2: vòng đời thi theo spec gia cố cuối giai đoạn B (`docs/specs/2026-12-17-stage-b-hardening.md`): xóa sandbox khi thi xong, phiên mất bộ đề thì kết thúc như Abandon, không mở shell trong lúc chấm, điểm lưu làm tròn xuống, `guardBroken`.
 
@@ -195,6 +197,9 @@ Lỗi luôn có dạng `{ error: { code, message } }`, giống Kube Dojo. Mã l�
 | `DOCKER_UNAVAILABLE` | 503 | Docker không chạy hoặc không có quyền |
 | `EXAM_STATE_UNREADABLE` | 503 | Không đọc được file phiên thi |
 | `PROGRESS_STATE_UNREADABLE` | 503 | `progress.json` hỏng, không đọc được hoặc của phiên bản mới hơn; file được giữ nguyên |
+| `JOB_RUNNING` | 409 | Đã có job tạo môi trường này đang chạy; body nêu `jobId` |
+| `TOOL_CHECKSUM_MISMATCH` | 500 | Binary ghim (kind, kubectl, ttyd) sai sha256; không chạy gì |
+| `IMAGE_PRELOAD_FAILED` | 500 | Không nạp được image ghim vào dind hay node kind; message nêu tên image |
 | `INTERNAL_ERROR` | 500 | Lỗi nội bộ |
 
 Route nào làm thay đổi trạng thái đều khai `mutating: true`, và test sẽ liệt kê danh sách các route đó.
@@ -203,14 +208,15 @@ Route nào làm thay đổi trạng thái đều khai `mutating: true`, và test
 |---|---|---|
 | `GET /api/health`, `GET /api/preflight` | | Docker, quyền, cgroup v2, AppArmor, RAM, cổng |
 | `GET /api/env` | | Trạng thái sandbox, dind, k8s |
-| `POST /api/env/k8s` | ✓ | Tạo cluster (job, SSE) |
+| `POST /api/env/k8s` | ✓ | Tạo cluster, nạp image (D5), tạo workstation: một job, trả 202 `{ jobId }`; job đang chạy thì 409 `JOB_RUNNING` (C-D5) |
 | `DELETE /api/env/:env` | ✓ | Xóa môi trường (`sandbox`, `dind`, `k8s`); UI hỏi xác nhận trước |
 | `GET /api/jobs/:id`, `GET /api/jobs/:id/events` | | Tiến trình và log job |
 | `GET /api/curriculum` | | Module, competency, số lab |
 | `GET /api/labs`, `GET /api/labs/:id` | | Danh mục và chi tiết lab |
 | `POST /api/labs/:id/start`, `check`, `reset`, `hints/:level`, `solution` | ✓ | Giống Kube Dojo |
 | `GET /api/labs/:id/topology` | | Topology khai báo cùng trạng thái thật (`ip -j addr`, `ip -j route` theo node) |
-| `GET /api/env/k8s/nodes/:node/view/:view` | | `view` ∈ `nft`, `iptables`, `routes`, `conntrack`; chỉ đọc |
+| `GET /api/env/k8s/nodes` | | Node của cluster (`kind get nodes`, lọc theo `KindNodeName`) |
+| `GET /api/env/k8s/nodes/:node/views/:view` | | `view` ∈ `nft-ruleset`, `iptables-save`, `ip-route`, `conntrack`, mỗi view một argv cố định; `node` khớp `KindNodeName` và đang tồn tại (400 sai mẫu, 404 không có); output cắt ở 256 KiB kèm `truncated`; chỉ đọc |
 | `GET /api/progress` | | Tiến độ |
 | `GET /api/mocks`, `POST /api/exam/start`, `switch`, `check`, `submit`, `abandon`, `GET /api/exam/session`, `results` | ✓ trừ `mocks` | Mục "Thi thử". `session` và `results` khai `mutating` vì chúng khóa và chấm phiên quá hạn. Mã lỗi thêm: `EXAM_ACTIVE`, `EXAM_NOT_ACTIVE`, `EXAM_MOCK_NOT_FOUND`, `EXAM_INCIDENT_NOT_FOUND`, `EXAM_BUSY` (409, `EXAM_MOCK_NOT_FOUND` và `EXAM_INCIDENT_NOT_FOUND` là 404) |
 | `POST /api/terminal/sessions` `{ env, node }`, `GET`, `DELETE /:id`, `GET /:id/ws` | ✓ | Phiên terminal |
@@ -286,7 +292,7 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-15 — D2: Lưu bằng file JSON, không có database — một người dùng, vài KB — loại: SQLite (Kube Dojo chỉ cần nó cho hosted), PostgreSQL (thừa).
 - 2026-12-15 — D3: Node kind chỉ có view chỉ đọc, không có shell — node kind là container privileged — loại: shell tương tác vào node.
 - 2026-12-15 — D4: Cổng API 4100, web 5273 — không trùng Kube Dojo — loại: dùng chung cổng (không chạy song song được).
-- 2026-12-15 — D5: Image cho lab module 12 nạp offline bằng `docker save --platform linux/amd64 <img> | docker exec -i <node> ctr -n k8s.io images import -`. `ponytail: chưa kiểm trên Docker 29 (kind load đã lỗi ở S3); nếu cách này cũng lỗi thì module 12 cần mạng lúc tạo cluster, và AC7 ghi ngoại lệ cho module 12` — loại: `kind load docker-image` (lỗi ở S3).
+- 2026-12-15 — D5: Image cho lab module 12 nạp offline bằng `docker save --platform linux/amd64 <img> | docker exec -i <node> ctr -n k8s.io images import -`. Đã kiểm đạt trên Docker 29 ở spike S5 (2026-12-17) — loại: `kind load docker-image` (lỗi ở S3).
 - 2026-12-15 — D6: Mốc chép Kube Dojo là commit `ce7085b` (2026-12-15 20:56). Cây làm việc lúc chọn chỉ còn một dòng `.playwright-mcp/*` trong `.gitignore`, không ảnh hưởng mã (PRD Q4).
   Phase 3 đã chép (đổi tên `kube-dojo` thành `net-dojo`, cổng thành 4100/5273, bỏ phần preflight, terminal và `verifyUpgradeGuards`): `apps/api/src/server/` (`server.ts`, `guards.ts`, `errors.ts`, `validation.ts`, `index.ts`), `apps/api/src/routes/registry.ts`, `routes/health.ts`, phần đầu `main.ts`, test `server.test.ts`, `server-hardening.test.ts`, `helpers/inject.ts`; `tsconfig*.json`, `vitest.config.ts`, `eslint.config.mjs` (thêm luật cấm shell); `apps/web/src/index.css` (bỏ `tw-animate-css`), `vite.config.ts`; phần token và quy tắc của `DESIGN.md`. Phần còn lại trong bảng của `context/kube-dojo-reuse.md` chép ở phase 4 khi có route cần đến.
 - 2026-12-15 — D7: Network Docker riêng `net-dojo-kind` cho kind và workstation, qua `KIND_EXPERIMENTAL_DOCKER_NETWORK` — tách khỏi network `kind` của Kube Dojo, để app không tạo network ngoài tên `net-dojo-*` (review vòng 1, B1) — loại: dùng chung `kind` như Kube Dojo.
@@ -297,3 +303,10 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-15 — D11: node-shell vào node bằng `unshare --mount` + `nsenter --net`, không dùng `ip netns exec`; image không có `/etc/netns`; chỉ `resolv.conf` được bind theo node; dịch vụ lab khởi động qua node-shell. Người dùng đồng ý ngày 2026-12-15; spike S1b đạt (`livrables/reports/2026-12-15-spikes-s1-s3.md`) — vì `ip netns exec` nạp file người học ghi được vào `/etc` trước khi bỏ cap (review vòng 2, N1) — loại: giữ `ip netns exec` và chặn ghi `/etc/netns` bằng quyền file (người học là root).
 - 2026-12-16 — D13 [superseded 2026-12-16]: Lý do superseded: review sandbox-isolation E1 cho thấy shell người học giữ `CAP_SYS_ADMIN` trong container AppArmor unconfined có thể remount `/proc/sys` rw và ghi sysctl toàn cục của host (kể cả `kernel.core_pattern`), tức là người học thoát được ra host. Người dùng quyết định bỏ `learner.sysAdmin` và `--sysadmin`; `labs/m02/netns-veth` dùng các node do app tạo sẵn. (Trước đó: lab `learner.sysAdmin: true` truyền `--sysadmin` cho `node-shell` với `unshare --mount --propagation unchanged`.)
 - 2026-12-16 — D14: API đặt bộ lọc egress bằng `nftables` trong netns gốc của `net-dojo-sandbox` ngay sau khi container chạy và trước khi dựng topology (`apps/api/src/env/egress-filter.ts`): `table arp sandbox_arp_mark` (`output`, `meta mark set <random-32bit>`) và `table netdev sandbox_egress` (`hook egress device eth0`, `policy drop`, thả gói có `ether saddr != <MAC>`, chỉ cho qua ARP khi khớp mark bí mật đó và `arp saddr ip == <IP>`, và chỉ cho qua IPv4 khi `ip saddr == <IP>` và `meta skuid 0`). Spike và review vòng 1 (2026-12-16) trên kernel 7.0.0-48-generic cho thấy: (1) không có bộ lọc thì `macvlan` (`bridge`, `passthru`) và `ipvlan` (`l2`, `l3`) tạo từ `node-shell` qua `link-netnsid 0` đều ping được gateway của bridge; (2) lọc chỉ theo MAC và IP ở `netdev egress` vẫn lọt `ipvlan l2` giả mạo IP của container (dùng chung MAC `eth0`); (3) `macvlan` KHÔNG xóa `skb->mark` khi đi qua ranh giới netns (chỉ `ipvlan l2` xóa), nên dùng `table ip sandbox_mark` với mark cố định `0x1` bị người học vượt qua bằng `macvlan mode passthru` (mượn đúng MAC của `eth0`) cộng `ping -m 1` hoặc `nft` tự gắn mark `0x1`; (4) bỏ `table ip sandbox_mark` và kiểm `meta skuid 0` trực tiếp tại `netdev egress` chặn cả `macvlan passthru` giả MAC+IP+mark lẫn `ipvlan l2/l3` giả IP (kernel không mang `skb->sk` qua `macvlan`/`ipvlan`), trong khi `ttyd` chạy bằng uid 0 ở netns gốc vẫn nhận và trả lời TCP bình thường; còn ARP từ netns gốc được bảo vệ bằng mark ngẫu nhiên 32-bit sinh riêng mỗi lần Start (không ghi log, chỉ truyền qua stdin tới `nft -f -`). Ngoài ra, `IFLA_TARGET_NETNSID` không di chuyển được `eth0` sang netns khác (`EINVAL`/`ENODEV`). Rủi ro còn lại: gói trả lời do kernel tự sinh ở netns gốc (ICMP error, TCP RST) không có `sk` nên bị drop; IPv6 bị drop theo `policy drop`; người học có `NET_ADMIN` vẫn xóa được `eth0` (chỉ gây DoS cho chính mình, không thoát ra được); mark ARP 32-bit vét cạn được trong vài phút tới vài giờ bằng `AF_PACKET` với `SO_MARK` (macvlan giữ mark qua netns), nhưng frame lọt qua vẫn buộc đúng MAC và IP của container nên chỉ là ARP của chính container, không giả được gateway hay host khác, và IPv4 vẫn bị chặn bởi `skuid 0` (review sandbox-isolation vòng 2); bộ lọc dựa vào hành vi kernel về `skb->sk` nên giữ test tích hợp `sandbox-egress.int.test.ts` trong `verify full`. Loại: chuyển sang `--network none` (không nối tới `ttyd` qua mạng được) hoặc `tc` (không cần khi `nft netdev egress` đã hoạt động).
+- 2026-12-17 — D5 đã kiểm (spike S5, `livrables/reports/2026-12-17-spike-s5-kind-offline.md`): `ctr -n k8s.io images import` chạy trên Docker 29.1.3, Pod `imagePullPolicy: Never` dùng được image đã nạp. Bỏ ghi chú `ponytail` của D5.
+- 2026-12-17 — C-D1: Lab `env: dind` và `env: k8s` không có topology. Trường `node` của step và check là tên đích cố định: `dind` (chạy `docker exec net-dojo-dind <argv>`) và `workstation` (chạy với user non-root của `net-dojo-workstation`); `ENV_TARGETS` trong `packages/shared/src/lab.ts`. `FileStep` ghi `/srv/lab/<file>` trong container đích qua `docker exec -i <c> tee`. Loại check theo env (`ENV_CHECK_TYPES`): sandbox năm loại mạng; dind chỉ `exec-output`; k8s `exec-output` và `resource`. Các loại probe cần `node-shell` nên chỉ có trong sandbox — loại: cho probe chạy trong dind/workstation (phải viết lại toàn bộ lệnh probe cho hai image khác).
+- 2026-12-17 — C-D2: Lab k8s khai `namespaces` (1–3 mục, `lab-<tên>`). Reset xóa rồi tạo lại đúng các namespace này; không đụng `kube-system`, `default` hay namespace khác. Check `resource` chỉ được đọc namespace của lab — loại: một namespace chung cho mọi lab (Reset một lab xóa bài của lab khác).
+- 2026-12-17 — C-D3: Tên: `net-dojo-dind-net` (network `--internal` của dind) thêm vào `OWNED_NAMES`; cluster `net-dojo-k8s`, test `net-dojo-test-k8s-<run>` (`KindClusterName`, `isOwnedClusterName`). App không tự xóa container node kind, chỉ gọi `kind delete cluster --name <cluster>` với tên đã qua guard.
+- 2026-12-17 — C-D4: Phiên bản ghim trong `versions/tools.lock.json` (kind v0.33.0, kubectl v1.37.0, ttyd 1.7.7, sha256 như Kube Dojo `ce7085b`) và `versions/images.lock.json` (digest image dind, node kind, image lab, Envoy Gateway v1.10.0 cùng sha256 của `install.yaml`). Image chưa có trên host được `docker pull` theo digest ở bước chuẩn bị lần đầu (cần mạng một lần, như `sandbox:build`); lab không bao giờ kéo image.
+- 2026-12-17 — C-D5: Job nền và SSE chép từ Kube Dojo `apps/api/src/jobs/`; mỗi env tối đa một job đang chạy; `EnvState` có thêm `creating` và `error` kèm `jobId` và `error`.
+- 2026-12-17 — C-D6: Giai đoạn C chạy bằng Orca worker; thứ tự gộp: hợp đồng (`packages/shared`), runtime và API, rồi web và lab. Worker không sửa `packages/shared`.

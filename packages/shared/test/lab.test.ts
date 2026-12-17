@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the mutators feed deliberately invalid shapes */
 import { describe, it, expect } from 'vitest';
-import { Lab, LabSolution, LabCidr, Topology, isAllowedLabAddress, isLabDnsName, Curriculum, CHECK_TYPES } from '../src/index.js';
+import { Lab, LabSolution, LabCidr, Topology, isAllowedLabAddress, isLabDnsName, Curriculum, CHECK_TYPES, ENV_CHECK_TYPES } from '../src/index.js';
 
 const validLab = () => ({
   id: 'm01-gateway',
@@ -52,7 +52,7 @@ describe('Lab schema', () => {
   it('parses a valid lab and fills defaults', () => {
     const lab = Lab.parse(validLab());
     expect(lab.checks[0]).toMatchObject({ timeoutMs: 3000, retryMs: 10000, weight: 1 });
-    expect(CHECK_TYPES).toHaveLength(5);
+    expect(CHECK_TYPES).toHaveLength(6); // resource added in stage C (AC12)
   });
 
   it.each([
@@ -167,5 +167,117 @@ describe('Curriculum', () => {
     bad[3]!.competencies[0]!.id = 'net.4.x';
     expect(Curriculum.safeParse({ modules: bad }).success).toBe(false);
     expect(Curriculum.safeParse({ modules: modules.slice(1) }).success).toBe(false);
+  });
+});
+
+// ---------- Stage C: env dind and k8s (spec NETDOJO-SPC-003 AC11, AC12, AC13) ----------
+
+const dindLab = () => ({
+  id: 'm11-bridge',
+  title: 'Bridge mặc định',
+  module: 11,
+  competencies: ['net.11.docker-bridge-ports'],
+  kind: 'guided',
+  level: 1,
+  minutes: 15,
+  env: 'dind',
+  objectives: ['Publish port 8080'],
+  setup: { steps: [{ node: 'dind', argv: ['docker', 'run', '-d', '--name', 'web', 'nginx:1.30.9-alpine'] }] },
+  checks: [{ id: 'c1', type: 'exec-output', description: 'port', node: 'dind', argv: ['docker', 'port', 'web'], contains: '8080' }],
+  hints: ['một', 'hai', 'ba'],
+});
+
+const k8sLab = () => ({
+  id: 'm12-service',
+  title: 'Service và kube-proxy',
+  module: 12,
+  competencies: ['net.12.service-kube-proxy'],
+  kind: 'guided',
+  level: 2,
+  minutes: 20,
+  env: 'k8s',
+  namespaces: ['lab-svc'],
+  objectives: ['Tạo Service'],
+  setup: { steps: [{ node: 'workstation', argv: ['kubectl', '-n', 'lab-svc', 'create', 'deployment', 'web', '--image=nginx:1.30.9-alpine'] }] },
+  checks: [
+    { id: 'svc', type: 'resource', description: 'svc', resource: { kind: 'Service', name: 'web', namespace: 'lab-svc' }, exists: true },
+    { id: 'port', type: 'resource', description: 'port', resource: { kind: 'Service', name: 'web', namespace: 'lab-svc' }, jsonpath: '{.spec.ports[0].port}', equals: 80 },
+    { id: 'ep', type: 'exec-output', description: 'ep', node: 'workstation', argv: ['kubectl', '-n', 'lab-svc', 'get', 'endpointslices'], contains: 'web' },
+  ],
+  hints: ['một', 'hai', 'ba'],
+});
+
+describe('Lab env dind and k8s (C-D1, C-D2)', () => {
+  it('accepts a valid dind lab and a valid k8s lab', () => {
+    expect(issues(dindLab())).toEqual([]);
+    expect(issues(k8sLab())).toEqual([]);
+  });
+
+  it('lists resource among the check types, allowed only in k8s', () => {
+    expect(CHECK_TYPES).toContain('resource');
+    expect(ENV_CHECK_TYPES.k8s).toContain('resource');
+    expect(ENV_CHECK_TYPES.dind).not.toContain('resource');
+    expect(ENV_CHECK_TYPES.sandbox).not.toContain('resource');
+  });
+
+  it('rejects a target of another env, in setup and in checks', () => {
+    const a = dindLab();
+    a.setup.steps[0]!.node = 'workstation';
+    expect(issues(a)).toEqual([expect.stringContaining('setup.steps.0.node: Target workstation is not valid in env dind')]);
+    const b = k8sLab();
+    (b.checks[2] as any).node = 'dind';
+    expect(issues(b).join('\n')).toContain('runs on dind, not a target of env k8s');
+  });
+
+  it('rejects probe check types outside the sandbox and resource outside k8s', () => {
+    const a = dindLab() as any;
+    a.checks.push({ id: 'c2', type: 'reachable', description: 'r', from: 'dind', to: '10.1.1.1', proto: 'icmp', expect: 'reachable' });
+    expect(issues(a).join('\n')).toContain('Check type reachable is not allowed in env dind');
+    const b = dindLab() as any;
+    b.checks.push({ id: 'c2', type: 'resource', description: 'r', resource: { kind: 'Pod' }, exists: true });
+    expect(issues(b).join('\n')).toContain('Check type resource is not allowed in env dind');
+    const c = validLab() as any;
+    c.checks.push({ id: 'c9', type: 'resource', description: 'r', resource: { kind: 'Pod' }, exists: true });
+    expect(issues(c).join('\n')).toContain('Check type resource is not allowed in env sandbox');
+  });
+
+  it('requires namespaces in k8s labs only, each lab-<name> and unique', () => {
+    const a = k8sLab() as any;
+    delete a.namespaces;
+    expect(issues(a).join('\n')).toContain('A k8s lab needs namespaces');
+    const b = dindLab() as any;
+    b.namespaces = ['lab-x'];
+    expect(issues(b).join('\n')).toContain('other envs take none');
+    for (const bad of ['default', 'kube-system', 'lab-', 'lab-UP', 'x-lab-a']) {
+      const c = k8sLab() as any;
+      c.namespaces = [bad];
+      expect(issues(c).join('\n')).toMatch(/namespaces\.0/);
+    }
+    const d = k8sLab() as any;
+    d.namespaces = ['lab-svc', 'lab-svc'];
+    expect(issues(d).join('\n')).toContain('Namespaces must be unique');
+  });
+
+  it('rejects a resource check on a namespace the lab does not own', () => {
+    const a = k8sLab() as any;
+    a.checks[0].resource.namespace = 'lab-other';
+    expect(issues(a).join('\n')).toContain("Namespace lab-other is not one of the lab's namespaces");
+  });
+
+  it('rejects malformed resource checks (Kube Dojo rules)', () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ resource: { kind: 'Pod' } }, 'exactly one assertion'],
+      [{ resource: { kind: 'Pod' }, exists: true, absent: true }, 'exactly one assertion'],
+      [{ resource: { kind: 'Pod', name: 'a', namespace: 'lab-svc' }, equals: 1 }, 'requires "jsonpath"'],
+      [{ resource: { kind: 'Pod', namespace: 'lab-svc', selector: { app: 'web' } }, jsonpath: '{.x}', exists: true }, 'only count items'],
+      [{ resource: { kind: 'Pod', namespace: 'lab-svc', selector: { app: 'web' } }, jsonpath: '{.items[?(@.a)]}', equals: 1 }, 'filter expression'],
+      [{ resource: { kind: 'Pod', name: 'a', namespace: 'lab-svc' }, jsonpath: '{.x}', matches: '(' }, 'Invalid regular expression'],
+      [{ resource: { kind: '9Pod' }, exists: true }, 'Invalid resource kind'],
+    ];
+    for (const [extra, msg] of cases) {
+      const lab = k8sLab() as any;
+      lab.checks = [{ id: 'r', type: 'resource', description: 'r', ...extra }];
+      expect(issues(lab).join('\n'), msg).toContain(msg);
+    }
   });
 });

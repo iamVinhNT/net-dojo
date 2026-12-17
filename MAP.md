@@ -26,6 +26,9 @@ tests/
   int/                    Integration tests against the built API and the sandbox image (helpers/sandbox.ts; NET_DOJO_SKIP_DOCKER_TESTS=1 skips Docker)
 images/
   sandbox/                Sandbox image: Dockerfile (pinned digest), node-shell + node-shell-stage2, ttyd.sha256
+versions/
+  tools.lock.json         kind, kubectl, ttyd pinned by sha256 (C-D4)
+  images.lock.json        Images pinned by digest for dind, kind nodes and labs of modules 11-12; Envoy Gateway install.yaml sha256
 CHANGELOG.md              Summary of changes ([Unreleased])
 change-log/               Detail per change: YYYY-MM-DD-HHmm-<slug>.md; README.md holds the template
 WORKTREE.md               Rules for parallel agents

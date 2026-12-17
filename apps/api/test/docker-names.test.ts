@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   isOwnedName,
+  isOwnedClusterName,
+  assertOwnedClusterName,
   removeContainer,
   removeNetwork,
   containerState,
@@ -13,7 +15,7 @@ import {
 afterEach(() => resetDockerRunner());
 
 describe('owned Docker names (PRD AC5)', () => {
-  it.each(['net-dojo-sandbox', 'net-dojo-net', 'net-dojo-dind-cache', 'net-dojo-test-img-d1-a1b2c3'])('owns %s', (n) => {
+  it.each(['net-dojo-sandbox', 'net-dojo-net', 'net-dojo-dind-cache', 'net-dojo-dind-net', 'net-dojo-test-img-d1-a1b2c3', 'net-dojo-test-dind-a1b2c3'])('owns %s', (n) => {
     expect(isOwnedName(n)).toBe(true);
   });
 
@@ -72,4 +74,19 @@ describe('owned Docker names (PRD AC5)', () => {
     });
     await expect(containerState('net-dojo-sandbox')).rejects.toBeInstanceOf(ProcessError);
   });
+});
+
+describe('owned kind cluster names (C-D3)', () => {
+  it.each(['net-dojo-k8s', 'net-dojo-test-k8s-a1b2c3'])('owns cluster %s', (n) => {
+    expect(isOwnedClusterName(n)).toBe(true);
+    expect(() => assertOwnedClusterName(n)).not.toThrow();
+  });
+
+  it.each(['kind', 'kube-dojo-1-37', 'net-dojo-k8s2', 'net-dojo-sandbox', 'net-dojo-test-k8s-', 'net-dojo-test-k8s-UPPER', 'x-net-dojo-k8s'])(
+    'refuses cluster %s',
+    (n) => {
+      expect(isOwnedClusterName(n)).toBe(false);
+      expect(() => assertOwnedClusterName(n)).toThrow(ForeignNameError);
+    },
+  );
 });
