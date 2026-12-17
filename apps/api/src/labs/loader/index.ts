@@ -528,6 +528,25 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     }
   }
 
+  // Cross-lab 3: unique lab-* namespaces across all labs (Reset of one would wipe another)
+  const nsMap = new Map<string, LoadedLab[]>();
+  for (const lab of [...loadedLabs, ...incidentLabs]) {
+    for (const ns of lab.namespaces ?? []) {
+      nsMap.set(ns, [...(nsMap.get(ns) ?? []), lab]);
+    }
+  }
+  for (const [ns, group] of nsMap) {
+    if (group.length < 2) continue;
+    const ids = group.map((l) => l.id).join(', ');
+    for (const lab of group) {
+      problems.push({
+        file: formatProblemFile(path.join(lab.dir, 'lab.yaml'), repoRoot),
+        field: 'namespaces',
+        message: `Duplicate lab namespace '${ns}' shared by: ${ids}`,
+      });
+    }
+  }
+
   // Cross-lab 3: prerequisites reference existing labs (skip if present on disk but failed validation)
   const knownOrAttemptedIds = new Set([...loadedLabs.map((l) => l.id), ...attemptedIds]);
   for (const lab of loadedLabs) {
