@@ -12,8 +12,8 @@ namespaces:
   - lab-pod-cni
 objectives:
   - "Hiểu cách mỗi node được cấp một PodCIDR riêng và CNI (kindnet) gán IP cho Pod qua cặp veth"
-  - "Quan sát bảng định tuyến (ip-route) trên node để thấy cách lưu lượng Pod đi xuyên node"
-  - "Triển khai Pod client trên node worker khác và kiểm tra kết nối HTTP Pod-to-Pod xuyên node"
+  - "(Quan sát) Xem bảng định tuyến (ip-route) trên node để thấy cách lưu lượng Pod đi xuyên node"
+  - "Triển khai Pod client trên node khác node của web và kiểm tra kết nối HTTP Pod-to-Pod xuyên node"
 setup:
   steps:
     - node: workstation
@@ -56,8 +56,8 @@ checks:
     timeoutMs: 5000
     retryMs: 2000
   - id: client-different-node
-    description: "Pod client chạy trên node khác với Pod web và không bật hostNetwork"
-    failMessage: "Pod client phải chạy trên node khác với Pod web và không được dùng hostNetwork: true"
+    description: "Pod client và Pod web chạy trên hai node khác nhau và không bật hostNetwork"
+    failMessage: "Pod client và Pod web phải chạy trên hai node khác nhau và không được dùng hostNetwork: true"
     type: exec-output
     node: workstation
     argv:
@@ -67,12 +67,17 @@ checks:
         set -eu
         K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
         web_node=$($K -n lab-pod-cni get pod web -o jsonpath='{.spec.nodeName}')
+        web_host_net=$($K -n lab-pod-cni get pod web -o jsonpath='{.spec.hostNetwork}')
+        web_ip=$($K -n lab-pod-cni get pod web -o jsonpath='{.status.podIP}')
+        web_host_ip=$($K -n lab-pod-cni get pod web -o jsonpath='{.status.hostIP}')
         client_node=$($K -n lab-pod-cni get pod client -o jsonpath='{.spec.nodeName}')
         host_net=$($K -n lab-pod-cni get pod client -o jsonpath='{.spec.hostNetwork}')
         client_ip=$($K -n lab-pod-cni get pod client -o jsonpath='{.status.podIP}')
         host_ip=$($K -n lab-pod-cni get pod client -o jsonpath='{.status.hostIP}')
         [ -n "$web_node" ] && [ -n "$client_node" ]
         [ "$web_node" != "$client_node" ]
+        [ "$web_host_net" != "true" ]
+        [ -n "$web_ip" ] && [ "$web_ip" != "$web_host_ip" ]
         [ "$host_net" != "true" ]
         [ -n "$client_ip" ] && [ "$client_ip" != "$host_ip" ]
         echo "CROSS_NODE_OK"
@@ -99,4 +104,4 @@ checks:
 hints:
   - "Xem Pod web đang chạy ở node nào và nhận IP nào bằng lệnh: kubectl -n lab-pod-cni get pod web -o wide, và xem PodCIDR của các node bằng kubectl get nodes -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR."
   - "Mở bảng xem node ip-route trên các node worker trong giao diện để quan sát route tới PodCIDR của node kia qua eth0."
-  - "Tạo Pod client dùng image busybox:1.37 (imagePullPolicy: IfNotPresent, lệnh sleep 3600) với spec.nodeName trỏ tới node worker còn lại, rồi kiểm tra bằng kubectl -n lab-pod-cni exec client -- wget -qO- http://<IP_cua_web>/."
+  - "Tạo Pod client dùng image busybox:1.37 (imagePullPolicy: IfNotPresent, lệnh sleep 3600) với spec.nodeName trỏ tới node khác node của web, rồi kiểm tra bằng kubectl -n lab-pod-cni exec client -- wget -qO- http://<IP_cua_web>/."

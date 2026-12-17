@@ -121,8 +121,13 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         emitStatus: () => {},
         emitLine: () => {},
       };
+      // ponytail: preloads busybox and nginx only until T12b fixes the default envoy preload; T16 switches to the default list
       const lock = loadImagesLock();
-      const images = [lock['busybox'], lock['nginx']].filter((x): x is NonNullable<typeof x> => Boolean(x));
+      const images = (['busybox', 'nginx'] as const).map((key) => {
+        const entry = lock[key];
+        if (!entry) throw new Error(`Missing "${key}" in versions/images.lock.json`);
+        return entry;
+      });
       const createRunner = makeCreateClusterRunner({
         clusterName,
         networkName,

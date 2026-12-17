@@ -2,17 +2,30 @@
 
 ## 1. Kiến thức nền tảng
 
-Trong mô hình mạng của Kubernetes, mọi Pod trong cluster đều có một địa chỉ IP riêng và có thể giao tiếp trực tiếp với mọi Pod khác trên bất kỳ node nào **không qua NAT**. Cụ thể:
+### Khái niệm cơ bản trong Kubernetes
 
-- **PodCIDR trên từng node**: mỗi node trong cluster được cấp một dải IP riêng (ví dụ `10.244.1.0/24` cho node thứ nhất, `10.244.2.0/24` cho node thứ hai).
-- **Vai trò của CNI (Container Network Interface)**: khi một Pod được tạo trên node, kubelet gọi plugin CNI để tạo cặp giao diện ảo `veth` nối network namespace của Pod vào không gian mạng của node và cấp cho Pod một IP nằm trong `PodCIDR` của chính node đó.
-- **kindnet trong `kind`**: cluster `kind` dùng `kindnetd` làm CNI mặc định. Thay vì đóng gói overlay (như VXLAN), `kindnetd` cấu hình định tuyến trực tiếp (L3 routing): trên mỗi node, nó thêm các route tới `PodCIDR` của các node khác với `via <IP_node_đích> dev eth0`.
+Đây là bài lab Kubernetes đầu tiên trong khóa học. Một số thuật ngữ bạn sẽ gặp xuyên suốt module 12:
+
+- **Node (`control-plane` / `worker`)**: máy chủ (trong `kind` là các container giả lập node) chạy thành phần điều khiển (`control-plane`) hoặc chạy workload của ứng dụng (`worker`).
+- **Pod**: đơn vị triển khai nhỏ nhất của Kubernetes, chứa một hoặc nhiều container dùng chung một Linux network namespace và một địa chỉ IP.
+- **Manifest & `kubectl`**: `manifest` là tệp YAML mô tả tài nguyên Kubernetes mong muốn; `kubectl` là công cụ dòng lệnh để gửi manifest và truy vấn trạng thái cluster.
+- **Deployment, `label` và `selector`**: `Deployment` quản lý số lượng bản sao Pod; `label` là cặp khóa–giá trị gắn trên Pod để `selector` (của Deployment hoặc Service) tìm đúng tập Pod.
+- **`nodeName`**: trường trong `spec` của Pod cho phép chỉ định trực tiếp tên node sẽ chạy Pod, **bỏ qua bộ lập lịch (scheduler)**.
+- **Kubernetes `namespace` vs Linux network namespace**: `namespace` trong Kubernetes (như `lab-pod-cni`) chỉ là phạm vi gom nhóm và phân tách tài nguyên ở tầng API của cluster — **không phải** Linux network namespace (`ip netns`) mà bạn đã học ở module 2.
+
+### Mô hình mạng Pod và CNI (`kindnet`)
+
+Trong mô hình mạng của Kubernetes, mọi Pod trong cluster đều có một địa chỉ IP riêng và có thể giao tiếp trực tiếp với mọi Pod khác trên bất kỳ node nào **không qua NAT**:
+
+- **PodCIDR trên từng node**: mỗi node trong cluster được cấp một dải IP riêng (ví dụ `10.244.1.0/24`, `10.244.2.0/24`).
+- **Vai trò của container runtime và CNI (Container Network Interface)**: từ Kubernetes 1.24, việc quản lý CNI không còn nằm trong `kubelet`. Khi một Pod được tạo trên node, `kubelet` yêu cầu **container runtime** (`containerd` trong `kind`) tạo Pod, và `containerd` gọi plugin **CNI** để đấu nối mạng. Trong `kind`, `kindnet` sử dụng plugin `ptp` (tạo cặp `veth` nối network namespace của Pod với node) và `host-local` (cấp IP từ `PodCIDR` của node), cấu hình tại `/etc/cni/net.d/10-kindnet.conflist` trên mỗi node.
+- **`kindnet` định tuyến xuyên node**: thay vì đóng gói overlay (như VXLAN), `kindnetd` cấu hình định tuyến L3 trực tiếp: trên mỗi node, nó thêm các route tới `PodCIDR` của các node khác với `via <IP_node_đích> dev eth0`.
 
 ## 2. Cách quan sát
 
 Trong terminal `workstation`, bạn có thể kiểm tra cấu trúc mạng Pod và node bằng `kubectl`:
 
-1. Xem `PodCIDR` của từng node và địa chỉ IP nội bộ (`INTERNAL-IP`) của node:
+1. Xem `PodCIDR` của từng node và địa chỉ IP nội bộ (`INTERNAL-IP` trên mạng `net-dojo-kind`, dải `10.200.x`):
 
 ```sh
 kubectl get nodes -o wide
@@ -25,24 +38,40 @@ kubectl get nodes -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR
 kubectl -n lab-pod-cni get pod web -o wide
 ```
 
-3. Trên giao diện Net Dojo, mở bảng xem node **`ip-route`** của các node worker (ví dụ `net-dojo-k8s-worker` và `net-dojo-k8s-worker2`). Bạn sẽ thấy các dòng route mà `kindnet` cài đặt:
+3. **(Quan sát)** Trên giao diện Net Dojo, mở bảng xem node **`ip-route`** của các node (ví dụ `net-dojo-k8s-worker` hoặc `net-dojo-k8s-worker2`). Bảng xem trả về JSON từ `ip -j route` (với các trường `dst`, `gateway`, `dev`, `scope`). Trên một node worker, bạn sẽ thấy route tới `PodCIDR` của hai node còn lại qua `eth0`, ví dụ:
 
-```text
-10.244.1.0/24 via 172.x.x.x dev eth0
-10.244.2.0/24 via 172.x.x.y dev eth0
+```json
+[
+  {
+    "dst": "10.244.0.0/24",
+    "gateway": "10.200.x.y",
+    "dev": "eth0"
+  },
+  {
+    "dst": "10.244.2.0/24",
+    "gateway": "10.200.x.z",
+    "dev": "eth0"
+  },
+  {
+    "dst": "10.244.1.2",
+    "dev": "veth1234abcd",
+    "scope": "link"
+  }
+]
 ```
 
-Và cho mỗi Pod đang chạy trên chính node đó, có một route `/32` trỏ thẳng ra giao diện `veth...` tương ứng.
+Trong đó các route `10.244.<n>.0/24` qua `gateway` `10.200.x.*` dẫn tới `PodCIDR` của hai node khác, còn các route `/32` với `scope: "link"` trỏ thẳng ra giao diện `veth...` của từng Pod đang chạy trên chính node đó.
 
 ## 3. Nhiệm vụ
 
 Trong namespace `lab-pod-cni`:
 
 1. Kiểm tra node mà Pod `web` đang chạy.
-2. Tạo một Pod tên **`client`** dùng image `busybox:1.37` (với `imagePullPolicy: IfNotPresent` và lệnh `sleep 3600`) được lập lịch lên **node worker còn lại** (khác node với `web`, và **không** bật `hostNetwork: true`).
-3. Xác nhận `client` nhận IP thuộc `PodCIDR` của node mới và gọi HTTP thành công tới Pod IP của `web` trên cổng `80`.
+2. **(Quan sát)** Mở bảng xem node `ip-route` để đối chiếu `PodCIDR` và gateway `10.200.x.*` của các node.
+3. Tạo một Pod tên **`client`** dùng image `busybox:1.37` (với `imagePullPolicy: IfNotPresent` và lệnh `sleep 3600`) được lập lịch lên **node khác node của `web`** (dùng `spec.nodeName`, và **không** bật `hostNetwork: true`).
+4. Xác nhận `client` nhận IP thuộc `PodCIDR` của node mới và gọi HTTP thành công tới Pod IP của `web` trên cổng `80`.
 
-Ví dụ manifest (thay `<worker-khac>` bằng tên node worker còn lại):
+Ví dụ manifest (thay `<node-khac>` bằng tên một node khác với node của `web`):
 
 ```sh
 cat <<'EOF' | kubectl -n lab-pod-cni apply -f -
@@ -51,7 +80,7 @@ kind: Pod
 metadata:
   name: client
 spec:
-  nodeName: <worker-khac>
+  nodeName: <node-khac>
   containers:
     - name: busybox
       image: busybox:1.37
@@ -68,10 +97,12 @@ WEB_IP=$(kubectl -n lab-pod-cni get pod web -o jsonpath='{.status.podIP}')
 kubectl -n lab-pod-cni exec client -- wget -qO- -T 3 "http://${WEB_IP}:80/"
 ```
 
-Kết quả mong đợi: `web` và `client` nằm trên hai node worker khác nhau, và lệnh `wget` trả về trang HTML có dòng `Welcome to nginx!`.
+Kết quả mong đợi: `web` và `client` nằm trên hai node khác nhau, cả hai đều không dùng `hostNetwork`, và lệnh `wget` trả về trang HTML có dòng `Welcome to nginx!`.
 
 ## Nguồn
 
+- Kubernetes Docs — Services, Load Balancing, and Networking (Pods communicate without NAT): https://kubernetes.io/docs/concepts/services-networking/
 - Kubernetes Docs — Cluster Networking: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+- Kubernetes Docs — Network Plugins (CNI & container runtime): https://kubernetes.io/docs/concepts/extend-kubernetes/compute-infrastructure/network-plugins/
 - Kubernetes Docs — Pods: https://kubernetes.io/docs/concepts/workloads/pods/
 - kind Docs — Configuration & Networking (kindnet): https://kind.sigs.k8s.io/docs/user/configuration/#networking

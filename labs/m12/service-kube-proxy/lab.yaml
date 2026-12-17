@@ -13,7 +13,7 @@ namespaces:
 objectives:
   - "Hiểu cách Service ClusterIP ánh xạ tới các Pod qua selector và EndpointSlice"
   - "Chẩn đoán và sửa Service có selector sai để lưu lượng đi tới các Pod backend"
-  - "Đọc rule nftables của kube-proxy trong bảng xem node nft-ruleset"
+  - "(Quan sát) Đọc rule nftables của kube-proxy trong bảng xem node nft-ruleset"
 setup:
   steps:
     - node: workstation
@@ -72,6 +72,19 @@ setup:
           $K -n lab-svc-kp wait --for=condition=Available deployment/backend --timeout=90s
           $K -n lab-svc-kp wait --for=condition=Ready pod/client --timeout=90s
 checks:
+  - id: svc-has-clusterip
+    description: "Service web-svc trong lab-svc-kp có địa chỉ ClusterIP (không phải Headless None hay ExternalName)"
+    failMessage: "Service web-svc phải là ClusterIP có địa chỉ IP hợp lệ, không dùng clusterIP: None"
+    type: resource
+    resource:
+      kind: Service
+      name: web-svc
+      namespace: lab-svc-kp
+    jsonpath: "{.spec.clusterIP}"
+    matches: "^[0-9]"
+    atStart: pass
+    timeoutMs: 5000
+    retryMs: 2000
   - id: svc-selector-backend
     description: "Service web-svc trong lab-svc-kp có spec.selector.app bằng backend"
     failMessage: "Service web-svc chưa có selector app=backend"

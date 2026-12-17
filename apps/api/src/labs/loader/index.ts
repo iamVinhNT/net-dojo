@@ -547,7 +547,7 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     }
   }
 
-  // Cross-lab 3: prerequisites reference existing labs (skip if present on disk but failed validation)
+  // Cross-lab 4: prerequisites reference existing labs (skip if present on disk but failed validation)
   const knownOrAttemptedIds = new Set([...loadedLabs.map((l) => l.id), ...attemptedIds]);
   for (const lab of loadedLabs) {
     for (const prereq of lab.prerequisites ?? []) {
@@ -561,7 +561,7 @@ export function validateLabs(rootDir: string): ValidateLabsResult {
     }
   }
 
-  // Cross-lab 4: prerequisites form no cycle
+  // Cross-lab 5: prerequisites form no cycle
   const graph = new Map<string, string[]>();
   for (const lab of loadedLabs) {
     graph.set(lab.id, lab.prerequisites ?? []);
