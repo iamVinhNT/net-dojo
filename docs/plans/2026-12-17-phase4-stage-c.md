@@ -378,7 +378,7 @@ Depends on: T8
 Write scope (sole owner): `eslint.config.mjs`, `tests/unit/eslint-process-call-args.test.ts`, `tests/unit/eslint-shell-ban.test.ts`
 Off limits: mọi file khác
 Shared interface/resource: none
-Status: REPAIR. Vòng 1 sandbox-isolation BLOCK: `.constructor` tới Function, `node:process`/`node:cluster` qua import động và re-export, file `.mts` ngoài glob. Gửi sửa `ctx_6fd76276e608`: chuyển sang allow-list builtin bằng `module.isBuiltin`.
+Status: ACCEPT (AC26 đạt theo chữ). Gộp `a55a0e6`. Vòng 1 BLOCK; vòng 2 BLOCK với 4 cách cố ý né (`Reflect.construct(Function)`, import URL `data:`/file tự ghi, `.tsx` ngoài glob, `require` trong `.cts`). Người dùng quyết 2026-12-17: gộp, ghi giới hạn. Lead thêm `daf8187`: glob gồm `.tsx`, test chỉ cho `.ts` trong `apps/api/src`, ghi giới hạn vào AGENTS.md và ARCHITECTURE v6.2.
 
 ### Checkpoint 2 (sau wave 2)
 - [ ] T9–T11 đã gộp; `verify changed` trên `phase4-stage-c`; chạy `test:int -- k8s-env dind-runtime` qua `flock`
@@ -440,7 +440,7 @@ Depends on: T4, T9, T10
 Write scope (sole owner): `tests/int/helpers/host-snapshot.ts`, `tests/int/host-diff.int.test.ts`, `tests/int/docker-decoy.int.test.ts`, `apps/api/test/host-snapshot.test.ts`
 Off limits: `apps/api/src`
 Shared interface/resource: Docker host, test_RAM 3 GiB
-Status: dispatched `ctx_6c3a6238efb2`
+Status: ACCEPT. Gộp `74b4e51`. Sandbox-isolation vòng 1 PASS (mutation container privileged bị bắt). Follow-up: kiểm network kind test đã bị xóa sau `deleteCluster`; assert không container `net-dojo-*` nào ở network `kind`; kiểm label `io.x-k8s.kind.cluster` cho node privileged; bộ lọc veth cũ (stage A) dựa vào tên.
 
 ### Checkpoint 3 (sau wave 3)
 - [ ] T12–T14 đã gộp; `verify changed`; `test:int -- k8s-runtime host-diff` và harness m11 qua `flock`
@@ -566,3 +566,4 @@ Ghi chú lead 2026-12-17 21:05:
 - Test chập chờn khi nhiều worker chạy song song: `apps/web/test/shell.test.tsx` (LabDetailPage, tải cao) và `tools-exec.test.ts` F1 (`pgrep` toàn máy thấy `sleep 4` của worktree khác). Follow-up cho T17: lọc `pgrep` theo PID cha hoặc dùng lệnh có dấu riêng.
 | 2026-12-17 21:20 | Checkpoint 1: gộp T4, T6, T8; `verify changed` PASSED tree `c818241df2a6` (718 test). Start T11, T8b | 22 | 4,91 | 18,2 GiB | 4 (RAM_free 10,2 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 4 |
 | 2026-12-17 21:45 | Start T14 (T11 đang chạy, T8b sửa) | 22 | 5,52 | 17,6 GiB | 4 (RAM_free 9,6 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 3 |
+| 2026-12-17 21:55 | Gộp T8b, T14; `verify changed` PASSED tree `6b71a78ea28f` (781 test). Chờ T11 | 22 | – | – | – | 1 |
