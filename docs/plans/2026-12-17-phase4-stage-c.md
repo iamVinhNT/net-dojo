@@ -476,7 +476,7 @@ Depends on: T12
 Write scope (sole owner): `labs/m12/pod-network-cni/`, `labs/m12/service-kube-proxy/`
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 3 GiB; harness m12 chạy mọi lab m12 nên lab của T16 phải hợp lệ hoặc chưa có
-Status: dispatched `ctx_7db84057a448` (thêm: nối nhánh k8s của harness, kiểm namespace `lab-*` không trùng giữa các lab)
+Status: REPAIR. Candidate `d8501a8` (harness m12 4/4, m11 5/5, `verify changed` PASSED). Correctness harness và loader vòng 1 PASS. Lab-content vòng 1 BLOCK: Service headless qua mọi check; lesson sai về chain `endpoint-*` (thực tế map `service-ips` → chain `service-*` với `numgen`), về chế độ mặc định của kube-proxy/kind (mặc định là iptables, Net Dojo tự đặt nftables), về kubelet gọi CNI (container runtime gọi). Ghi nhận: harness tạm nạp chỉ busybox và nginx vì preload envoy lỗi `ctr ... not found` (giao T12b); T16 chuyển harness sang danh sách mặc định.
 
 ### Task 16 (`sc-m12b`): Lab module 12: CoreDNS và ndots (sự cố), Gateway API và NetworkPolicy
 Type: implement    Size: M
