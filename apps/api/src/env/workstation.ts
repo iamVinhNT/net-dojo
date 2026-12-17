@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import { dataDir, findRepoRoot } from '../config/paths.js';
 import {
   assertOwnedName,
@@ -20,6 +22,161 @@ export const WORKSTATION_USER = '1000:1000';
 export const WORKSTATION_IMAGE_TAG_FILE = 'workstation-image.tag';
 export const PINNED_KUBECTL_VERSION = 'v1.37.0';
 export const PINNED_TTYD_VERSION = 'v1.7.7';
+export const ENVOY_GATEWAY_MANIFEST_NAME = 'envoy-gateway-install';
+export const ENVOY_GATEWAY_MANIFEST_CONTAINER_PATH = '/usr/local/share/net-dojo/envoy-gateway-install.yaml';
+
+const MAX_MANIFEST_BYTES = 50 * 1024 * 1024;
+const MAX_MANIFEST_REDIRECTS = 5;
+const MANIFEST_DOWNLOAD_TIMEOUT_MS = 120_000;
+
+export interface ManifestLockEntry {
+  url: string;
+  sha256: string;
+}
+
+const ManifestLockEntrySchema = z.object({
+  url: z.string().url(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+const ManifestsLockFileSchema = z.object({
+  manifests: z.record(z.string(), ManifestLockEntrySchema),
+});
+
+export class ManifestChecksumMismatchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ManifestChecksumMismatchError';
+  }
+}
+
+export function loadManifestLock(
+  name: string = ENVOY_GATEWAY_MANIFEST_NAME,
+  lockFilePath?: string,
+): ManifestLockEntry {
+  const file = lockFilePath ?? path.join(findRepoRoot(), 'versions', 'images.lock.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const parsed = ManifestsLockFileSchema.parse(raw);
+  const entry = parsed.manifests[name];
+  if (!entry) {
+    throw new Error(`Manifest "${name}" is missing from ${file}`);
+  }
+  return entry;
+}
+
+function sha256File(filePath: string): string {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+async function downloadManifestBytes(
+  url: string,
+  fetchFn: typeof fetch,
+  timeoutMs: number = MANIFEST_DOWNLOAD_TIMEOUT_MS,
+): Promise<Buffer> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let currentUrl = url;
+  let redirects = 0;
+
+  while (true) {
+    const parsed = new URL(currentUrl);
+    if (parsed.protocol !== 'https:') {
+      throw new Error(`Insecure manifest URL "${currentUrl}": must use https`);
+    }
+
+    const res = await fetchFn(currentUrl, {
+      signal,
+      redirect: 'manual',
+      headers: { 'User-Agent': 'net-dojo/0.1.0 (Linux x86_64)' },
+    });
+
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      redirects += 1;
+      if (redirects > MAX_MANIFEST_REDIRECTS) {
+        throw new Error(`Too many redirects (>${MAX_MANIFEST_REDIRECTS}) downloading manifest`);
+      }
+      const location = res.headers.get('location');
+      if (!location) {
+        throw new Error(`Redirect HTTP ${res.status} missing Location header`);
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+
+    if (!res.ok) {
+      throw new Error(`Failed to download manifest from ${currentUrl}: HTTP ${res.status} ${res.statusText}`);
+    }
+
+    const contentLengthHeader = res.headers.get('content-length');
+    if (contentLengthHeader) {
+      const contentLength = Number.parseInt(contentLengthHeader, 10);
+      if (!Number.isNaN(contentLength) && contentLength > MAX_MANIFEST_BYTES) {
+        throw new Error(`Manifest download exceeds ${MAX_MANIFEST_BYTES} byte limit (${contentLength} bytes)`);
+      }
+    }
+
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > MAX_MANIFEST_BYTES) {
+      throw new Error(`Manifest download exceeds ${MAX_MANIFEST_BYTES} byte limit (${buf.byteLength} bytes)`);
+    }
+    return buf;
+  }
+}
+
+export interface EnsureManifestOptions {
+  dataDir?: string;
+  lock?: ManifestLockEntry;
+  imagesLockPath?: string;
+  fetch?: typeof fetch;
+  allowDownload?: boolean;
+  onLog?: (msg: string) => void;
+}
+
+/**
+ * Ensures the Envoy Gateway install manifest is cached under `.data/manifests/` and matches the
+ * pinned sha256 in `versions/images.lock.json`. Fails before writing anything on sha256 mismatch.
+ */
+export async function ensureEnvoyGatewayManifest(options: EnsureManifestOptions = {}): Promise<string> {
+  const baseDataDir = options.dataDir ?? dataDir();
+  const lock = options.lock ?? loadManifestLock(ENVOY_GATEWAY_MANIFEST_NAME, options.imagesLockPath);
+  const manifestDir = path.join(baseDataDir, 'manifests');
+  const targetPath = path.join(manifestDir, `${ENVOY_GATEWAY_MANIFEST_NAME}.yaml`);
+
+  if (fs.existsSync(targetPath)) {
+    assertRegularFileNoSymlink(targetPath, 'Cached Envoy Gateway manifest');
+    const actual = sha256File(targetPath);
+    if (actual === lock.sha256) {
+      return targetPath;
+    }
+    if (options.allowDownload === false && !options.fetch) {
+      throw new ManifestChecksumMismatchError(
+        `Checksum mismatch for cached ${ENVOY_GATEWAY_MANIFEST_NAME}: expected ${lock.sha256}, got ${actual}`,
+      );
+    }
+  } else if (options.allowDownload === false && !options.fetch) {
+    throw new Error(`Envoy Gateway manifest is missing at ${targetPath}`);
+  }
+
+  options.onLog?.(`Downloading ${ENVOY_GATEWAY_MANIFEST_NAME} manifest...`);
+  const bytes = await downloadManifestBytes(lock.url, options.fetch ?? globalThis.fetch);
+  const actual = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (actual !== lock.sha256) {
+    throw new ManifestChecksumMismatchError(
+      `Checksum mismatch for ${ENVOY_GATEWAY_MANIFEST_NAME}: expected ${lock.sha256}, got ${actual}`,
+    );
+  }
+
+  fs.mkdirSync(manifestDir, { recursive: true, mode: 0o755 });
+  const tmp = `${targetPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tmp, bytes, { mode: 0o644 });
+    fs.renameSync(tmp, targetPath);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
+
+  return targetPath;
+}
 
 const WORKSTATION_IMAGE_TAG_REGEX = /^net-dojo-workstation:[0-9a-f]{16}$/;
 const KIND_NETWORK_RE = /^(net-dojo-kind|net-dojo-test-[a-z0-9][a-z0-9-]{0,40})$/;
@@ -110,6 +267,10 @@ export interface BuildWorkstationOptions {
   workstationDir?: string;
   installMissingTools?: boolean;
   toolResolver?: (tool: string, version: string) => string;
+  manifestResolver?: () => string;
+  manifestLock?: ManifestLockEntry;
+  imagesLockPath?: string;
+  fetch?: typeof fetch;
   buildImage?: (contextDir: string, tag: string) => Promise<void>;
 }
 
@@ -167,6 +328,28 @@ export function buildWorkstationImage(
     assertRegularFileNoSymlink(kubectlBin, 'kubectl binary');
     assertRegularFileNoSymlink(ttydBin, 'ttyd binary');
 
+    const manifestLock =
+      options.manifestLock ?? loadManifestLock(ENVOY_GATEWAY_MANIFEST_NAME, options.imagesLockPath);
+    let manifestPath: string;
+    if (options.manifestResolver) {
+      manifestPath = options.manifestResolver();
+      assertRegularFileNoSymlink(manifestPath, 'Envoy Gateway manifest');
+      const actual = sha256File(manifestPath);
+      if (actual !== manifestLock.sha256) {
+        throw new ManifestChecksumMismatchError(
+          `Checksum mismatch for ${ENVOY_GATEWAY_MANIFEST_NAME}: expected ${manifestLock.sha256}, got ${actual}`,
+        );
+      }
+    } else {
+      manifestPath = await ensureEnvoyGatewayManifest({
+        dataDir: baseDataDir,
+        lock: manifestLock,
+        fetch: options.fetch,
+        allowDownload: shouldInstall,
+        onLog: log,
+      });
+    }
+
     fs.mkdirSync(baseDataDir, { recursive: true });
     const staging = fs.mkdtempSync(path.join(baseDataDir, 'workstation-build-'));
     try {
@@ -183,6 +366,11 @@ export function buildWorkstationImage(
       fs.chmodSync(path.join(binTargetDir, 'kubectl'), 0o755);
       fs.copyFileSync(ttydBin, path.join(binTargetDir, 'ttyd'));
       fs.chmodSync(path.join(binTargetDir, 'ttyd'), 0o755);
+
+      const manifestsTargetDir = path.join(staging, 'manifests');
+      fs.mkdirSync(manifestsTargetDir, { mode: 0o755 });
+      fs.copyFileSync(manifestPath, path.join(manifestsTargetDir, 'envoy-gateway-install.yaml'));
+      fs.chmodSync(path.join(manifestsTargetDir, 'envoy-gateway-install.yaml'), 0o644);
 
       const hash = contextHash(staging);
       const tag = `${WORKSTATION_IMAGE_REPO}:${hash}`;

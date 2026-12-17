@@ -14,6 +14,7 @@ import {
 } from '@net-dojo/shared';
 import { executeDocker, ProcessError } from '../docker/index.js';
 import { deleteDind, dindState } from '../env/dind.js';
+import { installEnvoyGateway } from '../env/gateway.js';
 import {
   DEFAULT_KIND_CLUSTER,
   DEFAULT_KIND_NETWORK,
@@ -55,6 +56,24 @@ let listKindNodesOverride: (() => Promise<KindNodeName[]>) | null = null;
 
 export function _setListKindNodesForTesting(fn: (() => Promise<KindNodeName[]>) | null): void {
   listKindNodesOverride = fn;
+}
+
+export interface CreateK8sDeps {
+  buildWorkstationImage: typeof buildWorkstationImage;
+  ensureWorkstation: typeof ensureWorkstation;
+  installEnvoyGateway: typeof installEnvoyGateway;
+}
+
+const defaultCreateK8sDeps: CreateK8sDeps = {
+  buildWorkstationImage,
+  ensureWorkstation,
+  installEnvoyGateway,
+};
+
+let createK8sDepsOverride: Partial<CreateK8sDeps> | null = null;
+
+export function _setCreateK8sDepsForTesting(deps: Partial<CreateK8sDeps> | null): void {
+  createK8sDepsOverride = deps;
 }
 
 async function defaultListKindNodes(): Promise<KindNodeName[]> {
@@ -196,6 +215,7 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
     }
 
     const createClusterRunner = makeCreateClusterRunner();
+    const deps = { ...defaultCreateK8sDeps, ...createK8sDepsOverride };
     const { job, alreadyRunning } = startEnvJob(
       'k8s',
       K8S_JOB_CREATE,
@@ -205,12 +225,18 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
         await ensureKindNetwork();
         await createClusterRunner(ctx);
         ctx.emitStatus('Building workstation image');
-        await buildWorkstationImage({ onLog: (msg) => ctx.emitLine(msg) });
+        await deps.buildWorkstationImage({ onLog: (msg) => ctx.emitLine(msg) });
         ctx.emitStatus('Starting workstation');
-        await ensureWorkstation({
+        await deps.ensureWorkstation({
           container: DEFAULT_WORKSTATION_CONTAINER,
           network: DEFAULT_KIND_NETWORK,
           kubeconfigPath: defaultKubeconfigPath(),
+        });
+        ctx.emitStatus('Installing Envoy Gateway');
+        await deps.installEnvoyGateway({
+          container: DEFAULT_WORKSTATION_CONTAINER,
+          signal: ctx.signal,
+          onLog: (msg) => ctx.emitLine(msg),
         });
       },
     );
