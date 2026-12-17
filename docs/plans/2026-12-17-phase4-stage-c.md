@@ -222,7 +222,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/env/dind.ts`, `apps/api/test/env-dind.test.ts`, `tests/int/dind-env.int.test.ts`
 Off limits: `env/sandbox.ts`, `docker/`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 1 GiB
-Status: REPAIR vòng 2. Vòng 1: correctness BLOCK (`ensureDind` không idempotent), sandbox-isolation PASS kèm 6 follow-up. Bản sửa `830ec3a` (worker: `verify changed` PASSED tree `14f1f3edaf57`, `dind-env` 4/4); review correctness và sandbox-isolation vòng 2 đang chạy.
+Status: ACCEPT. Gộp `ba5b62a`. Vòng 1: correctness BLOCK, sandbox-isolation PASS; vòng 2: correctness PASS, sandbox-isolation PASS. Follow-up: lọc ID từ dind bằng `^[0-9a-f]{12,64}$`; `hasAllDindImages` so Id với digest ghim; kiểm drift cả container đang chạy; bỏ qua `docker save` khi cache dind đã đúng digest (offline); decoy `--network none`.
 
 ### Task 5 (`sc-eval`): Loader theo env và check `resource`
 Type: implement    Size: M
@@ -267,7 +267,7 @@ Depends on: T1
 Write scope (sole owner): `apps/web/`, `tests/e2e/`
 Off limits: `apps/api/`, `packages/shared`
 Shared interface/resource: fake API trong `tests/e2e/helpers` (chỉ T6 sửa)
-Status: REPAIR. Vòng 1: correctness BLOCK và UI BLOCK (lỗi Create cluster/Retry bị nuốt khi thẻ k8s đã hiện); AC18, AC24 đạt. Gửi sửa `ctx_7e7673b9bf4f` kèm 10 follow-up.
+Status: ACCEPT. Gộp `bacab9b`. Vòng 1: correctness BLOCK, UI BLOCK; vòng 2: correctness PASS, UI PASS. Follow-up: Reconnect không có fallback POST khi job mất; badge vẫn "Creating" sau khi stream đứt; ở 375 px alert lỗi Retry nằm ngoài khung nhìn (scrollIntoView); AC24 chữ "tên nêu lý do" lệch với cách tách tên/mô tả (cần làm rõ spec).
 
 ### Task 7 (`sc-m03`): 3 regex m03 chạy tuyến tính
 Type: implement    Size: XS
@@ -299,7 +299,7 @@ Depends on: T1
 Write scope (sole owner): `eslint.config.mjs`, `tests/unit/` (file của luật), comment trong `apps/api/src/tools/exec.ts` nếu cần
 Off limits: logic của `exec.ts`
 Shared interface/resource: `exec.ts`: T2 không sửa file này
-Status: REPAIR vòng 2. Vòng 1: correctness PASS, sandbox-isolation BLOCK (B1–B5: bypass bằng alias, spread đối số, khóa tính toán, `process[...]`, `exec.ts` miễn cả khối). Bản sửa `c8491f4` (worker: 48 test lint, `verify changed` PASSED tree `f90ee3d6c134`); review sandbox-isolation vòng 2 đang chạy.
+Status: ACCEPT một phần. Gộp `6f09bc1`. Vòng 1: correctness PASS, sandbox-isolation BLOCK (B1–B5); vòng 2: B1–B5 đóng, sandbox-isolation BLOCK với 3 bypass mới. Người dùng quyết 2026-12-17: gộp và mở T8b.
 
 ### Checkpoint 1 (sau wave 1)
 - [ ] T2–T8 đã gộp vào `phase4-stage-c`, mỗi task có review PASS
@@ -323,7 +323,7 @@ Depends on: T2
 Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, test tương ứng
 Off limits: `env/k8s.ts`
 Shared interface/resource: Docker host (khóa `flock`)
-Status: dispatched `ctx_51a378c513d7`
+Status: REPAIR vòng 2. Vòng 1: correctness BLOCK (`/home/dojo/work` không ghi được), sandbox-isolation PASS. Bản sửa `39e399c`; review correctness vòng 2 đang chạy.
 
 ### Task 10 (`sc-k8s-cluster`): Tạo và xóa cluster kind
 Type: implement    Size: L
@@ -344,7 +344,7 @@ Depends on: T0 (gate D5), T2, T3
 Write scope (sole owner): `apps/api/src/env/k8s.ts`, `apps/api/test/env-k8s.test.ts`, `tests/int/k8s-env.int.test.ts`
 Off limits: `env/workstation.ts`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 3 GiB
-Status: dispatched `ctx_7d364fb99fff`
+Status: candidate `753457c` (worker_done; `k8s-env` int 1/1). Review correctness và sandbox-isolation vòng 1 đang chạy.
 
 ### Task 11 (`sc-dind-runtime`): Chạy lab dind, terminal dind, route env dind
 Type: implement    Size: L
@@ -365,7 +365,20 @@ Depends on: T4, T5
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/{env,labs,terminal}.ts`, test tương ứng, `tests/int/dind-runtime.int.test.ts`
 Off limits: `env/dind.ts` (chỉ gọi), `exam/`
 Shared interface/resource: `routes/env.ts` (T12 sửa tiếp sau khi T11 đã gộp)
-Status: todo
+Status: dispatched `ctx_e8b170130468`
+
+### Task 8b (`sc-lint2`): Đóng các bypass lint còn lại
+Type: implement    Size: S
+Covers: AC26 (hoàn tất)
+Description: Review sandbox-isolation vòng 2 của T8 tìm ra 3 bypass mới (destructure/alias `process`, `eval`/`new Function`, re-export `child_process`). Người dùng quyết 2026-12-17: gộp T8 và mở task này. Sửa: allow-list thuộc tính `process`/`globalThis`/`global`; bật `no-eval`, `no-implied-eval`, `no-new-func`; cấm re-export `child_process`; thêm `inspector` vào danh sách module cấm.
+Acceptance:
+- [ ] fixture vi phạm của từng bypass bị flag; `npm run lint` sạch, `exec.ts` không đổi
+Verify: - [ ] `verify changed`  - [ ] `npx vitest run tests/unit`
+Depends on: T8
+Write scope (sole owner): `eslint.config.mjs`, `tests/unit/eslint-process-call-args.test.ts`, `tests/unit/eslint-shell-ban.test.ts`
+Off limits: mọi file khác
+Shared interface/resource: none
+Status: dispatched `ctx_8b88fc2e4d74`
 
 ### Checkpoint 2 (sau wave 2)
 - [ ] T9–T11 đã gộp; `verify changed` trên `phase4-stage-c`; chạy `test:int -- k8s-env dind-runtime` qua `flock`
@@ -551,3 +564,4 @@ Không có câu nào chặn plan. OQ1 và OQ2 của spec được T0 trả lời
 Ghi chú lead 2026-12-17 21:05:
 - `d633626`, `cba7521` (lead, cho T10): `exec.ts` nhận override `KIND_EXPERIMENTAL_DOCKER_NETWORK` chỉ khi là `net-dojo-kind` hoặc `net-dojo-test-*`; `KUBECONFIG` vẫn cấm. Review sandbox-isolation vòng 1 PASS; follow-up (`--kubeconfig` tuyệt đối không rỗng, xóa network kind theo tên) đã gửi T10.
 - Test chập chờn khi nhiều worker chạy song song: `apps/web/test/shell.test.tsx` (LabDetailPage, tải cao) và `tools-exec.test.ts` F1 (`pgrep` toàn máy thấy `sleep 4` của worktree khác). Follow-up cho T17: lọc `pgrep` theo PID cha hoặc dùng lệnh có dấu riêng.
+| 2026-12-17 21:20 | Checkpoint 1: gộp T4, T6, T8; `verify changed` PASSED tree `c818241df2a6` (718 test). Start T11, T8b | 22 | 4,91 | 18,2 GiB | 4 (RAM_free 10,2 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 4 |
