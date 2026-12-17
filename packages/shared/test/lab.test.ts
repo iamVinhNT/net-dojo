@@ -289,6 +289,7 @@ describe('Lab env dind and k8s (C-D1, C-D2)', () => {
       [{ resource: { kind: 'Pod', namespace: 'lab-svc', selector: { app: 'web' } }, jsonpath: '{.items[?(@.a)]}', equals: 1 }, 'filter expression'],
       [{ resource: { kind: 'Pod', name: 'a', namespace: 'lab-svc' }, jsonpath: '{.x}', matches: '(' }, 'Invalid regular expression'],
       [{ resource: { kind: '9Pod' }, exists: true }, 'Invalid resource kind'],
+      [{ resource: { kind: 'Pod', name: 'a', namespace: 'lab-svc', selector: { app: 'web' } }, exists: true }, 'must not set both'],
     ];
     for (const [extra, msg] of cases) {
       const lab = k8sLab() as any;

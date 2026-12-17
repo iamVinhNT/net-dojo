@@ -359,8 +359,9 @@ export const ResourceCheck = z
     message: 'Resource check with "selector" and "jsonpath" requires "equals" or "matches" (exists and absent only count items)',
     path: ['jsonpath'],
   })
-  .refine((c) => c.jsonpath === undefined || c.resource.selector === undefined || c.resource.name === undefined, {
-    message: 'Resource check with "selector" and "jsonpath" must not also set "resource.name"',
+  .refine((c) => c.resource.selector === undefined || c.resource.name === undefined, {
+    // kubectl refuses a name together with a selector, so the check could only end as an infra error.
+    message: 'Resource check must not set both "resource.name" and "resource.selector"',
     path: ['resource', 'name'],
   })
   .refine((c) => c.resource.selector === undefined || c.jsonpath === undefined || !/\[\s*\?/.test(c.jsonpath), {
