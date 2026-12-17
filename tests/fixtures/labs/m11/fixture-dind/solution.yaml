@@ -1,0 +1,12 @@
+explanation: "Start the lab-worker container inside dind."
+steps:
+  - node: dind
+    argv:
+      - /usr/local/bin/docker
+      - run
+      - -d
+      - --name
+      - lab-worker
+      - docker.io/library/busybox:1.37
+      - sleep
+      - "120"

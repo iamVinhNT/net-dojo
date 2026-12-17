@@ -188,6 +188,30 @@ export function buildTtydExecArgs(opts: {
   ];
 }
 
+/**
+ * Builds the fixed argv for starting ttyd directly inside net-dojo-dind with shell `sh`.
+ * The credential is passed via NET_DOJO_TTYD_CREDENTIAL in the environment, never in argv.
+ */
+export function buildDindTtydExecArgs(opts: {
+  ip: string;
+  port: number;
+}): string[] {
+  if (!net.isIPv4(opts.ip)) {
+    throw new Error(`Invalid container IPv4 address: ${opts.ip}`);
+  }
+  if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) {
+    throw new Error(`Invalid ttyd port: ${opts.port}`);
+  }
+  return [
+    '/bin/sh',
+    '-c',
+    `c="$${TTYD_CREDENTIAL_ENV}"; unset ${TTYD_CREDENTIAL_ENV}; exec ${TTYD_BIN} -i "$1" -p "$2" -c "$c" -W sh`,
+    '_',
+    opts.ip,
+    String(opts.port),
+  ];
+}
+
 function allocatePort(): number {
   const used = new Set<number>(reservedPorts);
   for (const s of sessions.values()) {
@@ -325,7 +349,7 @@ export async function startSession(
     throw new EnvNotReadyError('Server is shutting down');
   }
 
-  if (env !== 'sandbox') {
+  if (env !== 'sandbox' && env !== 'dind') {
     throw new EnvNotReadyError(`Environment "${env}" is not ready for terminal sessions`);
   }
 
@@ -333,7 +357,6 @@ export async function startSession(
 
   const opts = { ...testingSessionOptions, ...options };
   const runtime = opts.runtime ?? getLabRuntime();
-  const networkName = opts.networkName ?? SANDBOX_NETWORK;
   const waitForTtyd = opts.waitForTtyd ?? defaultWaitForTtyd;
   const idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
   const hardTimeoutMs = opts.hardTimeoutMs ?? DEFAULT_HARD_TIMEOUT_MS;
@@ -342,30 +365,54 @@ export async function startSession(
     // The exam owns the sandbox: a shell may open on any node of its 8 incidents.
     const examOwner = opts.examOwner ?? (() => getExamEngine().owner());
     const exam = examOwner();
-    if (exam) {
-      if (!exam.nodes.has(node)) {
-        throw new TerminalBadRequestError(`Node "${node}" is not in the running exam`);
-      }
-    } else {
-      const activeLab = runtime.getActiveLab();
-      if (!activeLab || activeLab.env !== 'sandbox') {
-        throw new EnvNotReadyError('No active sandbox lab is running');
-      }
+    let containerName: string;
+    let networkName: string;
 
-      if (!activeLab.topology || !activeLab.topology.nodes.includes(node)) {
+    if (env === 'dind') {
+      if (exam) {
+        throw new EnvNotReadyError('Dind terminal is not available during an exam');
+      }
+      const activeLab = runtime.getActiveLab();
+      if (!activeLab || activeLab.env !== 'dind') {
+        throw new EnvNotReadyError('No active dind lab is running');
+      }
+      if (node !== 'dind') {
         throw new TerminalBadRequestError(
-          `Node "${node}" is not in the active lab topology`,
+          `Node "${node}" is not a valid target for env "dind"`,
         );
       }
+      const dindNames = runtime.getDindNames();
+      containerName = dindNames.container;
+      networkName = opts.networkName ?? dindNames.network;
+    } else {
+      networkName = opts.networkName ?? SANDBOX_NETWORK;
+      if (exam) {
+        if (!exam.nodes.has(node)) {
+          throw new TerminalBadRequestError(`Node "${node}" is not in the running exam`);
+        }
+      } else {
+        const activeLab = runtime.getActiveLab();
+        if (!activeLab || activeLab.env !== 'sandbox') {
+          throw new EnvNotReadyError('No active sandbox lab is running');
+        }
+
+        if (!activeLab.topology || !activeLab.topology.nodes.includes(node)) {
+          throw new TerminalBadRequestError(
+            `Node "${node}" is not in the active lab topology`,
+          );
+        }
+      }
+      containerName = runtime.getContainerName() || SANDBOX_CONTAINER;
     }
 
-    const containerName = runtime.getContainerName() || SANDBOX_CONTAINER;
     assertOwnedName(containerName);
     assertOwnedName(networkName);
 
     const state = await activeDockerOps.containerState(containerName);
     if (state !== 'running') {
-      throw new EnvNotReadyError('Sandbox container is not running');
+      throw new EnvNotReadyError(
+        env === 'dind' ? 'Dind container is not running' : 'Sandbox container is not running',
+      );
     }
 
     if (sessions.size >= MAX_TERMINAL_SESSIONS) {
@@ -380,11 +427,10 @@ export async function startSession(
     const token = crypto.randomBytes(32).toString('hex');
     const credential = `netdojo:${crypto.randomBytes(16).toString('hex')}`;
 
-    const argv = buildTtydExecArgs({
-      ip,
-      port,
-      node,
-    });
+    const argv =
+      env === 'dind'
+        ? buildDindTtydExecArgs({ ip, port })
+        : buildTtydExecArgs({ ip, port, node });
 
     await activeDockerOps.execDetached(containerName, argv, {
       [TTYD_CREDENTIAL_ENV]: credential,
@@ -541,20 +587,38 @@ export async function markSessionDeadAndScheduleTeardown(
  * callers already hold it.
  */
 export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
-  const toClose = [...sessions.values()].filter((s) => s.env === 'sandbox');
+  const toClose = [...sessions.values()];
   await Promise.all(
     toClose.map((session) =>
       teardownSession(session, {
         killProcess: opts.killProcesses ?? true,
         closeCode: 1001,
-        closeReason: 'Sandbox environment reset',
+        closeReason: session.env === 'dind' ? 'Dind environment reset' : 'Sandbox environment reset',
       }),
     ),
   );
   reservedPorts.clear();
 }
 
+/**
+ * Closes all dind terminal sessions immediately (called before Delete removes the dind container).
+ * Must not acquire the sandbox lock because callers already hold it.
+ */
+export async function closeDindSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
+  const toClose = [...sessions.values()].filter((s) => s.env === 'dind');
+  await Promise.all(
+    toClose.map((session) =>
+      teardownSession(session, {
+        killProcess: opts.killProcesses ?? true,
+        closeCode: 1001,
+        closeReason: 'Dind environment reset',
+      }),
+    ),
+  );
+}
+
 export async function shutdownTerminal(): Promise<void> {
   isShuttingDown = true;
   await closeSandboxSessions({ killProcesses: true });
+  await closeDindSessions({ killProcesses: true });
 }

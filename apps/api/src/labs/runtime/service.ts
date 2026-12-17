@@ -1,11 +1,24 @@
 import type {
   Check,
+  EnvState,
   Lab,
   LabAttempt,
   LabCheckResponse,
   ProgressFile,
+  Step,
 } from '@net-dojo/shared';
 import { progressFile } from '../../config/paths.js';
+import { executeDocker } from '../../docker/index.js';
+import {
+  DindError,
+  dindState,
+  ensureDind,
+  resetDindWorkload,
+  resolveDindNames,
+  type DindNames,
+  type DindStateOptions,
+  type EnsureDindOptions,
+} from '../../env/dind.js';
 import {
   SANDBOX_CONTAINER,
   sandboxState,
@@ -15,6 +28,7 @@ import {
 } from '../../env/sandbox.js';
 import { ProgressStore, type ProgressLogger } from '../../progress/index.js';
 import {
+  createDindRunner,
   createDockerNodeRunner,
   evaluateChecks,
   type EvaluateOptions,
@@ -27,6 +41,7 @@ import {
   InvalidHintLevelError,
   LabNotFoundError,
   LabNotStartedError,
+  LabRuntimeError,
   LabSetupFailedError,
 } from './errors.js';
 import { withSandboxLock } from './lock.js';
@@ -36,6 +51,31 @@ export interface SandboxOps {
   containerName: string;
   startSandbox: (lab: Lab, opts?: SandboxTargetOptions) => Promise<void>;
   sandboxState?: (opts?: SandboxTargetOptions) => Promise<SandboxState>;
+}
+
+export interface DindOps {
+  names: DindNames;
+  ensureDind: (names?: Partial<DindNames>, opts?: EnsureDindOptions) => Promise<void>;
+  resetDindWorkload: (names?: Partial<DindNames>) => Promise<void>;
+  dindState?: (names?: Partial<DindNames>, opts?: DindStateOptions) => Promise<EnvState>;
+  runDindSteps?: (containerName: string, steps: readonly Step[]) => Promise<void>;
+}
+
+/** Runs setup steps sequentially inside the dind container via `docker exec`. */
+export async function runDindSteps(containerName: string, steps: readonly Step[]): Promise<void> {
+  for (const step of steps) {
+    if ('file' in step) {
+      await executeDocker(['exec', containerName, 'mkdir', '-p', `/srv/lab/${step.node}`], {
+        timeoutMs: 15_000,
+      });
+      await executeDocker(
+        ['exec', '-i', containerName, 'tee', `/srv/lab/${step.node}/${step.file}`],
+        { input: step.content, timeoutMs: 15_000 },
+      );
+    } else {
+      await executeDocker(['exec', containerName, ...step.argv], { timeoutMs: 30_000 });
+    }
+  }
 }
 
 export type EvaluateChecksFn = (
@@ -52,8 +92,10 @@ export interface LabRuntimeOptions {
   getLabs?: () => readonly LoadedLab[];
   progress?: ProgressStore;
   sandbox?: SandboxOps;
+  dind?: DindOps;
   evaluateChecks?: EvaluateChecksFn;
   createNodeRunner?: CreateRunnerFn;
+  createDindRunner?: CreateRunnerFn;
   now?: () => Date;
   logger?: ProgressLogger;
   onBeforeSandboxRecreate?: () => Promise<void> | void;
@@ -63,8 +105,10 @@ export class LabRuntime {
   private readonly getLabs: () => readonly LoadedLab[];
   private readonly progress: ProgressStore;
   private readonly sandbox: SandboxOps;
+  private readonly dind: DindOps;
   private readonly evaluate: EvaluateChecksFn;
   private readonly createRunner: CreateRunnerFn;
+  private readonly createDindRunnerFn: CreateRunnerFn;
   private readonly now: () => Date;
   private readonly logger: ProgressLogger;
   private onBeforeSandboxRecreate: () => Promise<void> | void;
@@ -84,8 +128,15 @@ export class LabRuntime {
       startSandbox,
       sandboxState,
     };
+    this.dind = options.dind ?? {
+      names: resolveDindNames(),
+      ensureDind,
+      resetDindWorkload,
+      dindState,
+    };
     this.evaluate = options.evaluateChecks ?? evaluateChecks;
     this.createRunner = options.createNodeRunner ?? createDockerNodeRunner;
+    this.createDindRunnerFn = options.createDindRunner ?? createDindRunner;
     this.onBeforeSandboxRecreate =
       options.onBeforeSandboxRecreate ?? (() => defaultOnBeforeSandboxRecreate());
   }
@@ -96,6 +147,10 @@ export class LabRuntime {
 
   getContainerName(): string {
     return this.sandbox.containerName;
+  }
+
+  getDindNames(): DindNames {
+    return this.dind.names;
   }
 
   getActiveLab(): LoadedLab | null {
@@ -126,11 +181,23 @@ export class LabRuntime {
   }
 
   onSandboxDeleted(): void {
-    this.attempts.onSandboxDeleted();
+    const env = this.getActiveLab()?.env;
+    if (!env || env === 'sandbox') {
+      this.attempts.onSandboxDeleted();
+    }
+  }
+
+  onDindDeleted(): void {
+    if (this.getActiveLab()?.env === 'dind') {
+      this.attempts.onSandboxDeleted();
+    }
   }
 
   async startLab(labId: string): Promise<{ attempt: LabAttempt }> {
     const lab = this.findLab(labId);
+    if (lab.env === 'dind') {
+      return this.startDindLab(lab);
+    }
     if (lab.env !== 'sandbox') {
       throw new EnvNotReadyError(`Environment "${lab.env}" is not ready yet`);
     }
@@ -154,6 +221,32 @@ export class LabRuntime {
     });
   }
 
+  private async startDindLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
+    return withSandboxLock(async () => {
+      try {
+        await this.onBeforeSandboxRecreate();
+        await this.dind.ensureDind(this.dind.names);
+        await this.dind.resetDindWorkload(this.dind.names);
+        const runStepsFn = this.dind.runDindSteps ?? runDindSteps;
+        await runStepsFn(this.dind.names.container, lab.setup.steps);
+      } catch (err) {
+        const state = this.dind.dindState
+          ? await this.dind.dindState(this.dind.names).catch(() => null)
+          : null;
+        if (state?.state !== 'running') {
+          this.attempts.failStart(lab.id);
+        }
+        this.logger.error({ err, labId: lab.id }, 'Lab dind setup failed');
+        if (err instanceof DindError) {
+          throw new LabRuntimeError(err.message, err.code, 500);
+        }
+        throw new LabSetupFailedError('Lab dind setup failed');
+      }
+      const attempt = this.attempts.startAttempt(lab.id, this.now());
+      return { attempt };
+    });
+  }
+
   async checkLab(labId: string): Promise<LabCheckResponse> {
     const lab = this.findLab(labId);
 
@@ -162,7 +255,10 @@ export class LabRuntime {
         throw new LabNotStartedError();
       }
 
-      const runner = this.createRunner(this.sandbox.containerName);
+      const runner =
+        lab.env === 'dind'
+          ? this.createDindRunnerFn(this.dind.names.container)
+          : this.createRunner(this.sandbox.containerName);
       const evaluation = await this.evaluate(lab.checks, runner);
       const hasError = evaluation.checks.some((c) => Boolean(c.error));
       const allPassed =
@@ -185,6 +281,9 @@ export class LabRuntime {
 
   async resetLab(labId: string): Promise<{ attempt: LabAttempt }> {
     const lab = this.findLab(labId);
+    if (lab.env === 'dind') {
+      return this.resetDindLab(lab);
+    }
 
     return withSandboxLock(async () => {
       if (this.attempts.getActiveLabId() !== lab.id) {
@@ -203,6 +302,35 @@ export class LabRuntime {
         }
         this.logger.error({ err, labId: lab.id }, 'Lab sandbox reset failed');
         throw new LabSetupFailedError('Lab sandbox reset failed');
+      }
+
+      const attempt = this.attempts.resetAttempt(lab.id, this.now());
+      return { attempt };
+    });
+  }
+
+  private async resetDindLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
+    return withSandboxLock(async () => {
+      if (this.attempts.getActiveLabId() !== lab.id) {
+        throw new LabNotStartedError();
+      }
+
+      try {
+        await this.dind.resetDindWorkload(this.dind.names);
+        const runStepsFn = this.dind.runDindSteps ?? runDindSteps;
+        await runStepsFn(this.dind.names.container, lab.setup.steps);
+      } catch (err) {
+        const state = this.dind.dindState
+          ? await this.dind.dindState(this.dind.names).catch(() => null)
+          : null;
+        if (state?.state !== 'running') {
+          this.attempts.failStart(lab.id);
+        }
+        this.logger.error({ err, labId: lab.id }, 'Lab dind reset failed');
+        if (err instanceof DindError) {
+          throw new LabRuntimeError(err.message, err.code, 500);
+        }
+        throw new LabSetupFailedError('Lab dind reset failed');
       }
 
       const attempt = this.attempts.resetAttempt(lab.id, this.now());
