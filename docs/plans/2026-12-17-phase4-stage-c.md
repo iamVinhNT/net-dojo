@@ -365,7 +365,7 @@ Depends on: T4, T5
 Write scope (sole owner): `apps/api/src/labs/runtime/`, `apps/api/src/terminal/`, `apps/api/src/routes/{env,labs,terminal}.ts`, test tương ứng, `tests/int/dind-runtime.int.test.ts`
 Off limits: `env/dind.ts` (chỉ gọi), `exam/`
 Shared interface/resource: `routes/env.ts` (T12 sửa tiếp sau khi T11 đã gộp)
-Status: dispatched `ctx_e8b170130468`
+Status: candidate `0f19561` (worker_done gửi lại sau khi terminal điều phối đổi; `verify changed` PASSED tree `c52e02ad2315`, int `dind-runtime terminal` 3/3 sau `sandbox:build`). Review correctness và sandbox-isolation vòng 1 đang chạy.
 
 ### Task 8b (`sc-lint2`): Đóng các bypass lint còn lại
 Type: implement    Size: S
@@ -424,7 +424,7 @@ Depends on: T11
 Write scope (sole owner): `labs/m11/`
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 1 GiB
-Status: todo
+Status: dispatched `ctx_ad8b6225213c` sớm (trước khi T11 gộp, người dùng bảo làm tiếp): viết nội dung và `labs:validate` trước, harness sau khi T11 gộp.
 
 ### Task 14 (`sc-isolation`): Test cô lập cho dind, workstation và node kind
 Type: implement    Size: M
@@ -567,3 +567,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 21:20 | Checkpoint 1: gộp T4, T6, T8; `verify changed` PASSED tree `c818241df2a6` (718 test). Start T11, T8b | 22 | 4,91 | 18,2 GiB | 4 (RAM_free 10,2 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 4 |
 | 2026-12-17 21:45 | Start T14 (T11 đang chạy, T8b sửa) | 22 | 5,52 | 17,6 GiB | 4 (RAM_free 9,6 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 3 |
 | 2026-12-17 21:55 | Gộp T8b, T14; `verify changed` PASSED tree `6b71a78ea28f` (781 test). Chờ T11 | 22 | – | – | – | 1 |
+| 2026-12-17 22:45 | Start T13 sớm (T11 đang review) | 22 | 0,83 | 18,2 GiB | 4 | 2 |
