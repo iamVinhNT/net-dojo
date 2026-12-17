@@ -187,7 +187,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/tools/` (trừ `exec.ts`), `apps/api/test/tools-install*.test.ts`
 Off limits: `exec.ts`, `packages/shared`, `versions/`
 Shared interface/resource: `versions/tools.lock.json` (chỉ đọc)
-Status: candidate `16e98dc` (worker_done 20:47, `verify changed` PASSED tree `63b9964e75ea`); review correctness và security vòng 1 đang chạy
+Status: REPAIR. Vòng 1: correctness BLOCK (`writeTempFile` báo thành công khi ghi lỗi, tái hiện bằng `/dev/full`; lỗi thừa hưởng từ Kube Dojo), security PASS. Gửi sửa `ctx_9944cca31dd9`: lỗi chặn, hash file đã cài, hạn tổng 10 phút, lstat `.data/bin`, không retry lỗi vĩnh viễn, bỏ nhánh tar (YAGNI).
 
 ### Task 3 (`sc-jobs`): Job nền và SSE
 Type: implement    Size: S
@@ -242,7 +242,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, test và fixture tương ứng
 Off limits: `labs/runtime/`, `packages/shared`
 Shared interface/resource: none
-Status: candidate `5efdaf0` (worker_done 20:46); worker đang rebase và verify lại (`ctx_c83b61f0198f`); review correctness vòng 1 đang chạy
+Status: REPAIR (follow-up trước khi gộp). Vòng 1 correctness PASS (`b10fe60`). Gửi sửa: jsonpath dùng `Object.hasOwn`, timeout trong container (`timeout -s KILL`, `--request-timeout`), NotFound chỉ khi đúng object (kind sai là lỗi hạ tầng), bỏ code chết. Lead sửa schema: cấm `name` cùng `selector` (`331b06f`).
 
 ### Task 6 (`sc-web`): Trang Environment, trang lab module 11–12, AC24
 Type: implement    Size: L
