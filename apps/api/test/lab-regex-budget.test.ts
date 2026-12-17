@@ -88,6 +88,36 @@ describe('lab regex budget (AC15)', () => {
     }
     expect(slow).toEqual([]);
   });
+
+  // AC25 of docs/specs/2026-12-17-phase4-stage-c.md: the three m03 regexes must be anchored and stay under 10 ms.
+  it('m03 AC25 regexes are anchored and stay under 10 ms on 64 KiB of their own tokens', async () => {
+    const M03_BUDGET_MS = 10;
+    const labs = loadAllLabs(defaultLabsDir());
+    const targets: Array<[string, string]> = [
+      ['nat-conntrack-incident', 'conntrack-nat-fixed'],
+      ['nat-conntrack-incident', 'filter-forward-preserved'],
+      ['dnat-port-forward', 'conntrack-dnat-router'],
+    ];
+    const slow: string[] = [];
+    for (const [labId, checkId] of targets) {
+      const check = labs.find((l) => l.id === labId)?.checks.find((c) => c.id === checkId);
+      if (check?.type !== 'exec-output' || check.regex === undefined) {
+        throw new Error(`${labId}:${checkId} has no regex`);
+      }
+      expect(check.regex, `${labId}:${checkId}`).toMatch(/^\^\(\?=/);
+      const once = { ...check, retryMs: 0 };
+      for (const stdout of payloadsFor(check.regex)) {
+        let ms = Infinity;
+        for (let i = 0; i < 3; i++) {
+          const t0 = performance.now();
+          await evaluateCheck(once, async () => ({ code: 0, stdout, stderr: '' }));
+          ms = Math.min(ms, performance.now() - t0);
+        }
+        if (ms >= M03_BUDGET_MS) slow.push(`${labId}:${checkId} ${ms.toFixed(0)} ms`);
+      }
+    }
+    expect(slow).toEqual([]);
+  });
 });
 
 // Real `conntrack -L` layouts (libnetfilter_conntrack src/conntrack/snprintf_default.c): accounting
