@@ -187,7 +187,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/tools/` (trừ `exec.ts`), `apps/api/test/tools-install*.test.ts`
 Off limits: `exec.ts`, `packages/shared`, `versions/`
 Shared interface/resource: `versions/tools.lock.json` (chỉ đọc)
-Status: REPAIR. Vòng 1: correctness BLOCK (`writeTempFile` báo thành công khi ghi lỗi, tái hiện bằng `/dev/full`; lỗi thừa hưởng từ Kube Dojo), security PASS. Gửi sửa `ctx_9944cca31dd9`: lỗi chặn, hash file đã cài, hạn tổng 10 phút, lstat `.data/bin`, không retry lỗi vĩnh viễn, bỏ nhánh tar (YAGNI).
+Status: ACCEPT. Gộp `2f78753`. Vòng 1: correctness BLOCK (`writeTempFile` báo thành công khi ghi lỗi), security PASS; vòng 2 correctness PASS (`fa04574`). `verify changed` PASSED tree `6b361f3617f7`; worktree và nhánh đã xóa. Follow-up: test ghi lỗi chỉ phủ lỗi lúc mở file; hạn 10 phút tính cho mỗi lần thử; 4xx vẫn retry.
 
 ### Task 3 (`sc-jobs`): Job nền và SSE
 Type: implement    Size: S
@@ -222,7 +222,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/env/dind.ts`, `apps/api/test/env-dind.test.ts`, `tests/int/dind-env.int.test.ts`
 Off limits: `env/sandbox.ts`, `docker/`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 1 GiB
-Status: dispatched `ctx_1c5433f2bd69`
+Status: REPAIR. Vòng 1 correctness BLOCK: `ensureDind` không idempotent sau lỗi giữa chừng (trạng thái `running` dù thiếu ttyd/image). Gửi sửa `ctx_2e33b9f760d8`: marker sẵn sàng trong container, chạy lại bước còn thiếu, kiểm image sau tag, khóa theo tên. Review sandbox-isolation vòng 1 đang chạy.
 
 ### Task 5 (`sc-eval`): Loader theo env và check `resource`
 Type: implement    Size: M
@@ -242,7 +242,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, test và fixture tương ứng
 Off limits: `labs/runtime/`, `packages/shared`
 Shared interface/resource: none
-Status: REPAIR (follow-up trước khi gộp). Vòng 1 correctness PASS (`b10fe60`). Gửi sửa: jsonpath dùng `Object.hasOwn`, timeout trong container (`timeout -s KILL`, `--request-timeout`), NotFound chỉ khi đúng object (kind sai là lỗi hạ tầng), bỏ code chết. Lead sửa schema: cấm `name` cùng `selector` (`331b06f`).
+Status: ACCEPT. Gộp `a5ad90b`. Vòng 1 correctness PASS; phần sửa follow-up (`ffd673d`) re-review PASS. `verify changed` PASSED tree `6ce0fa96f011`; worktree và nhánh đã xóa. Follow-up: so NotFound bằng `"<name>" not found`; kiểm `docker exec` trả 127 hay 126 khi thiếu `/usr/bin/timeout` (T11 int test).
 
 ### Task 6 (`sc-web`): Trang Environment, trang lab module 11–12, AC24
 Type: implement    Size: L
@@ -267,7 +267,7 @@ Depends on: T1
 Write scope (sole owner): `apps/web/`, `tests/e2e/`
 Off limits: `apps/api/`, `packages/shared`
 Shared interface/resource: fake API trong `tests/e2e/helpers` (chỉ T6 sửa)
-Status: dispatched `ctx_02c4f335e50c`
+Status: candidate `9f6f97e` (worker_done); review correctness và UI vòng 1 đang chạy
 
 ### Task 7 (`sc-m03`): 3 regex m03 chạy tuyến tính
 Type: implement    Size: XS
@@ -281,7 +281,7 @@ Depends on: T1 (chỉ để tách nhánh sau hợp đồng)
 Write scope (sole owner): `labs/m03/`, `apps/api/test/lab-regex-budget.test.ts`
 Off limits: mọi mã
 Shared interface/resource: Docker host (khóa `flock`)
-Status: dispatched (sc-m03)
+Status: candidate `81ddac3` (worker_done); review lab-content vòng 1 đang chạy
 
 ### Task 8 (`sc-lint`): Luật ESLint cho spread và options qua biến
 Type: implement    Size: S
@@ -299,7 +299,7 @@ Depends on: T1
 Write scope (sole owner): `eslint.config.mjs`, `tests/unit/` (file của luật), comment trong `apps/api/src/tools/exec.ts` nếu cần
 Off limits: logic của `exec.ts`
 Shared interface/resource: `exec.ts`: T2 không sửa file này
-Status: dispatched (sc-lint)
+Status: candidate `24e9cbc` (worker_done). Vòng 1 correctness PASS; review sandbox-isolation đang chạy. `verify changed` của worker fail ở `lab-regex-budget.test.ts` quá 5 s khi load ~33 (reviewer: do tải, chạy riêng 12/12 trong 3,7 s)
 
 ### Checkpoint 1 (sau wave 1)
 - [ ] T2–T8 đã gộp vào `phase4-stage-c`, mỗi task có review PASS
