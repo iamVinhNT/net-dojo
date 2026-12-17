@@ -339,6 +339,9 @@ test('handles 503 EXAM_STATE_UNREADABLE, 409 EXAM_BUSY, and 409 EXAM_IN_PROGRESS
   await expect(page.getByTestId('lab-reset-button')).toBeDisabled();
   // AC10 (stage B hardening): the terminal panel says an exam runs instead of "Start the lab first".
   await expect(page.getByTestId('terminal-exam-running')).toContainText('An exam is running');
+  await page.getByTestId('tab-topology').click();
+  await expect(page.getByTestId('topology-exam-running')).toContainText('An exam is running');
+  await expect(page.getByTestId('topology-exam-running').getByRole('link', { name: 'Go to the exam' })).toHaveAttribute('href', '/exam');
   await expect(page.getByText(/Start the lab first/)).toHaveCount(0);
 });
 
@@ -425,6 +428,11 @@ for (const width of [1280, 375] as const) {
     await setupCommonRoutes(page);
 
     const activeSession = makeSession({ remainingSeconds: 1800 });
+    // AC9 (stage B hardening): a long title clamps to 2 lines in the list and shows once in the content,
+    // even when the brief starts with the same title as a heading.
+    const longTitle = 'Ứng dụng nội bộ không kết nối được tới cơ sở dữ liệu sau khi đổi cấu hình tường lửa ở router biên';
+    activeSession.incidents[0]!.title = longTitle;
+    activeSession.incidents[0]!.brief = `# ${longTitle}\n\n## Symptoms\n\nTraffic fails.`;
     await page.route('**/api/exam/session', (route) =>
       route.fulfill({
         status: 200,
@@ -440,7 +448,13 @@ for (const width of [1280, 375] as const) {
       await expect(page.getByTestId('exam-incident-select')).toBeVisible();
     } else {
       await expect(page.getByTestId('exam-incident-list')).toBeVisible();
+      const item = page.getByTestId('exam-incident-item-1').locator('span[title]');
+      await expect(item).toHaveAttribute('title', longTitle);
+      const lines = await item.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+      expect(lines).toBeLessThanOrEqual(2.05);
     }
+    await expect(page.getByRole('heading', { level: 1, name: longTitle })).toBeVisible();
+    await expect(page.locator('section[aria-labelledby="exam-brief-heading"]')).not.toContainText(longTitle);
 
     const overflow = await page.evaluate(() => {
       const doc = document.documentElement;
