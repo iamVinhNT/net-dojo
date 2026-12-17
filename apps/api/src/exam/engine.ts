@@ -462,16 +462,18 @@ export class ExamEngine {
     this.write(next);
     if (session.status === 'active') {
       this.clearTimer();
+      // Take the lock in this same tick, before any await: the gate opened with the write above, and a
+      // lab Start that got the lock in between would otherwise lose its fresh sandbox to this cleanup.
+      // A lock already held means such a Start (or Check) runs and owns the sandbox, so do not remove it.
+      let release: (() => void) | undefined;
+      try {
+        release = acquireSandboxLock();
+      } catch (err) {
+        if (!(err instanceof LabBusyError)) throw err;
+      }
       this.orphanCleanup = (async () => {
         await Promise.resolve(this.closeTerminals()).catch((err: unknown) => this.logger.error({ err }, 'Closing terminals failed'));
-        // The gate is open again: a lab Start holding the lock rebuilds the sandbox anyway, so do not race it.
-        let release: () => void;
-        try {
-          release = acquireSandboxLock();
-        } catch (err) {
-          if (err instanceof LabBusyError) return;
-          throw err;
-        }
+        if (!release) return;
         try {
           await this.removeExamSandbox();
         } finally {

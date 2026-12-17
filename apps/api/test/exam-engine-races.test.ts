@@ -6,7 +6,8 @@ import { EXAM_ERROR_CODES } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
 import { ExamEngine, type ExamEngineOptions } from '../src/exam/engine.js';
 import { validateLabs } from '../src/labs/loader/index.js';
-import { clearSandboxLock } from '../src/labs/runtime/lock.js';
+import { acquireSandboxLock, clearSandboxLock } from '../src/labs/runtime/lock.js';
+import { LabBusyError } from '../src/labs/runtime/errors.js';
 import type { CreateRunnerFn, EvaluateChecksFn } from '../src/labs/runtime/service.js';
 
 // Regressions from the Task 6/7a review (round 1): expiry while the sandbox lock is held, and
@@ -190,6 +191,33 @@ it('AC4: a session whose mock disappeared ends like Abandon and opens the gate',
   expect((await e.results()).results).toHaveLength(0);
   expect(removed).toBe(1);
   expect(closed).toBeGreaterThan(closedBefore);
+});
+
+it('AC4: orphan cleanup holds the sandbox lock while terminals close, so a lab Start cannot slip in', async () => {
+  let list = mocks;
+  let removed = 0;
+  let finishClose!: () => void;
+  let closing = false;
+  const { e } = engine({
+    getMocks: () => list,
+    deleteSandbox: async () => void removed++,
+    closeTerminals: () => {
+      if (list.length > 0) return;
+      closing = true;
+      return new Promise<void>((r) => (finishClose = r));
+    },
+  });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  list = [];
+  expect(e.gateClosed()).toBe(false);
+  await tick();
+  expect(closing).toBe(true);
+  expect(() => acquireSandboxLock()).toThrowError(LabBusyError);
+  finishClose();
+  await e.session();
+  expect(removed).toBe(1);
+  acquireSandboxLock()();
 });
 
 it('AC5: the sandbox is removed once after Submit, after time-out and after Abandon', async () => {
