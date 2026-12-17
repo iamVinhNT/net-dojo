@@ -323,7 +323,7 @@ Depends on: T2
 Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, test tương ứng
 Off limits: `env/k8s.ts`
 Shared interface/resource: Docker host (khóa `flock`)
-Status: REPAIR vòng 2. Vòng 1: correctness BLOCK (`/home/dojo/work` không ghi được), sandbox-isolation PASS. Bản sửa `39e399c`; review correctness vòng 2 đang chạy.
+Status: ACCEPT. Gộp `a46da7b`. Vòng 1: correctness BLOCK (`/home/dojo/work` không ghi được), sandbox-isolation PASS; vòng 2 correctness PASS. Checkpoint int `dind-env workstation` 5/5. Follow-up: int test chưa chạy nhánh no-op của `ensureWorkstation` trên Docker thật.
 
 ### Task 10 (`sc-k8s-cluster`): Tạo và xóa cluster kind
 Type: implement    Size: L
@@ -344,7 +344,7 @@ Depends on: T0 (gate D5), T2, T3
 Write scope (sole owner): `apps/api/src/env/k8s.ts`, `apps/api/test/env-k8s.test.ts`, `tests/int/k8s-env.int.test.ts`
 Off limits: `env/workstation.ts`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 3 GiB
-Status: candidate `753457c` (worker_done; `k8s-env` int 1/1). Review correctness và sandbox-isolation vòng 1 đang chạy.
+Status: ACCEPT. Gộp `f44ec30`. Vòng 1: correctness BLOCK (không rollback khi create lỗi), sandbox-isolation PASS; vòng 2 correctness PASS. `verify changed` PASSED tree `163480814a8e`. Follow-up: (1) nhánh host-tag-khác-digest luôn lỗi (`ctr import` tar lưu theo digest không có tên; dùng `--digests` hoặc retag trên host); (2) `createCluster` trên cluster đang chạy sẽ rollback xóa nó: route T12 phải từ chối khi state không phải `absent`; (3) workstation phải xóa trước network `net-dojo-kind`; (4) cluster kind tải module `nf_tables`/`nft_*` lần đầu trên host mới: ghi vào D8.
 
 ### Task 11 (`sc-dind-runtime`): Chạy lab dind, terminal dind, route env dind
 Type: implement    Size: L
@@ -378,7 +378,7 @@ Depends on: T8
 Write scope (sole owner): `eslint.config.mjs`, `tests/unit/eslint-process-call-args.test.ts`, `tests/unit/eslint-shell-ban.test.ts`
 Off limits: mọi file khác
 Shared interface/resource: none
-Status: dispatched `ctx_8b88fc2e4d74`
+Status: REPAIR. Vòng 1 sandbox-isolation BLOCK: `.constructor` tới Function, `node:process`/`node:cluster` qua import động và re-export, file `.mts` ngoài glob. Gửi sửa `ctx_6fd76276e608`: chuyển sang allow-list builtin bằng `module.isBuiltin`.
 
 ### Checkpoint 2 (sau wave 2)
 - [ ] T9–T11 đã gộp; `verify changed` trên `phase4-stage-c`; chạy `test:int -- k8s-env dind-runtime` qua `flock`
@@ -440,7 +440,7 @@ Depends on: T4, T9, T10
 Write scope (sole owner): `tests/int/helpers/host-snapshot.ts`, `tests/int/host-diff.int.test.ts`, `tests/int/docker-decoy.int.test.ts`, `apps/api/test/host-snapshot.test.ts`
 Off limits: `apps/api/src`
 Shared interface/resource: Docker host, test_RAM 3 GiB
-Status: todo
+Status: dispatched `ctx_6c3a6238efb2`
 
 ### Checkpoint 3 (sau wave 3)
 - [ ] T12–T14 đã gộp; `verify changed`; `test:int -- k8s-runtime host-diff` và harness m11 qua `flock`
@@ -565,3 +565,4 @@ Ghi chú lead 2026-12-17 21:05:
 - `d633626`, `cba7521` (lead, cho T10): `exec.ts` nhận override `KIND_EXPERIMENTAL_DOCKER_NETWORK` chỉ khi là `net-dojo-kind` hoặc `net-dojo-test-*`; `KUBECONFIG` vẫn cấm. Review sandbox-isolation vòng 1 PASS; follow-up (`--kubeconfig` tuyệt đối không rỗng, xóa network kind theo tên) đã gửi T10.
 - Test chập chờn khi nhiều worker chạy song song: `apps/web/test/shell.test.tsx` (LabDetailPage, tải cao) và `tools-exec.test.ts` F1 (`pgrep` toàn máy thấy `sleep 4` của worktree khác). Follow-up cho T17: lọc `pgrep` theo PID cha hoặc dùng lệnh có dấu riêng.
 | 2026-12-17 21:20 | Checkpoint 1: gộp T4, T6, T8; `verify changed` PASSED tree `c818241df2a6` (718 test). Start T11, T8b | 22 | 4,91 | 18,2 GiB | 4 (RAM_free 10,2 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 4 |
+| 2026-12-17 21:45 | Start T14 (T11 đang chạy, T8b sửa) | 22 | 5,52 | 17,6 GiB | 4 (RAM_free 9,6 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 3 |
