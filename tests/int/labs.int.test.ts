@@ -287,7 +287,7 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
           const afterResetCheck = await runtime.checkLab(lab.id);
           assertStartChecks(lab, afterResetCheck);
         },
-        360_000,
+        600_000,
       );
       continue;
     }

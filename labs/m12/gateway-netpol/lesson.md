@@ -57,3 +57,4 @@ Kết quả mong đợi: Service của Envoy proxy có kiểu `ClusterIP`; `clie
 - Envoy Gateway Documentation: https://gateway.envoyproxy.io/docs/
 - Kubernetes Docs — Network Policies: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 - Kubernetes Docs — Ingress: https://kubernetes.io/docs/concepts/services-networking/ingress/
+- Kubernetes Blog — Ingress NGINX Retirement: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/

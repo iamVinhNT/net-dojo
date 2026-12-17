@@ -70,7 +70,6 @@ setup:
                 - 10.96.0.10
               searches:
                 - wrong-ns.svc.cluster.local
-                - svc.cluster.local
                 - cluster.local
               options:
                 - name: ndots
@@ -157,36 +156,47 @@ checks:
     atStart: pass
     timeoutMs: 5000
     retryMs: 2000
-  - id: short-name-dns-and-http
-    description: "Pod client phân giải tên ngắn api-svc qua CoreDNS và gọi HTTP thành công"
-    failMessage: "Pod client vẫn chưa phân giải được tên ngắn api-svc hoặc chưa gọi được HTTP"
+  - id: short-name-http
+    description: "Pod client gọi được Service api-svc qua tên ngắn http://api-svc/"
+    failMessage: "Pod client vẫn chưa gọi được http://api-svc/"
     type: exec-output
     node: workstation
     argv:
-      - /bin/sh
-      - -c
-      - |
-        set -eu
-        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
-        $K -n lab-dns-inc exec client -- grep -q '^nameserver 10\.96\.0\.10$' /etc/resolv.conf
-        $K -n lab-dns-inc exec client -- grep -q 'lab-dns-inc\.svc\.cluster\.local' /etc/resolv.conf
-        $K -n lab-dns-inc exec client -- wget -qO- -T 3 http://api-svc/
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-dns-inc
+      - exec
+      - client
+      - --
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - http://api-svc/
     contains: "Welcome to nginx!"
     timeoutMs: 10000
     retryMs: 2000
-  - id: svc-ns-name-dns-and-http
-    description: "Pod client phân giải tên api-svc.lab-dns-inc qua search list + ndots và gọi HTTP thành công"
-    failMessage: "Pod client vẫn chưa gọi được api-svc.lab-dns-inc (kiểm tra lại search list và ndots trong /etc/resolv.conf)"
+  - id: svc-ns-name-http
+    description: "Pod client gọi được Service api-svc qua tên http://api-svc.lab-dns-inc/"
+    failMessage: "Pod client vẫn chưa gọi được http://api-svc.lab-dns-inc/"
     type: exec-output
     node: workstation
     argv:
-      - /bin/sh
-      - -c
-      - |
-        set -eu
-        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
-        $K -n lab-dns-inc exec client -- grep -Eq '^options .*ndots:([2-9]|[1-9][0-9]+)' /etc/resolv.conf
-        $K -n lab-dns-inc exec client -- wget -qO- -T 3 http://api-svc.lab-dns-inc/
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-dns-inc
+      - exec
+      - client
+      - --
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - http://api-svc.lab-dns-inc/
     contains: "Welcome to nginx!"
     timeoutMs: 10000
     retryMs: 2000

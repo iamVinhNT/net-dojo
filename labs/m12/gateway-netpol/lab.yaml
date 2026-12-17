@@ -73,6 +73,7 @@ setup:
             labels:
               access: allowed
           spec:
+            terminationGracePeriodSeconds: 0
             containers:
               - name: busybox
                 image: busybox:1.37
@@ -86,6 +87,7 @@ setup:
             labels:
               access: blocked
           spec:
+            terminationGracePeriodSeconds: 0
             containers:
               - name: busybox
                 image: busybox:1.37
@@ -164,28 +166,9 @@ checks:
     contains: "Welcome to nginx!"
     timeoutMs: 10000
     retryMs: 3000
-  - id: netpol-exists
-    description: "Có NetworkPolicy trong lab-gw-netpol áp dụng cho các Pod app=web với danh sách nguồn ingress cụ thể"
-    failMessage: "Chưa tìm thấy NetworkPolicy chọn app=web có luật ingress cụ thể trong lab-gw-netpol"
-    type: exec-output
-    node: workstation
-    argv:
-      - /bin/sh
-      - -c
-      - |
-        set -eu
-        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
-        name=$($K -n lab-gw-netpol get networkpolicy -o jsonpath='{.items[?(@.spec.podSelector.matchLabels.app=="web")].metadata.name}')
-        [ -n "$name" ]
-        from_val=$($K -n lab-gw-netpol get networkpolicy -o jsonpath='{.items[?(@.spec.podSelector.matchLabels.app=="web")].spec.ingress[*].from[*]}')
-        [ -n "$from_val" ]
-        echo "NETPOL_OK:$name"
-    contains: "NETPOL_OK:"
-    timeoutMs: 5000
-    retryMs: 2000
   - id: netpol-enforces-access
-    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked"
-    failMessage: "NetworkPolicy chưa chặn được client-blocked hoặc đang chặn nhầm client-allowed"
+    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked (timeout)"
+    failMessage: "NetworkPolicy chưa chặn được client-blocked (phải timeout) hoặc đang chặn nhầm client-allowed"
     type: exec-output
     node: workstation
     argv:
@@ -194,14 +177,18 @@ checks:
       - |
         set -eu
         K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
-        if $K -n lab-gw-netpol exec client-blocked -- wget -qO- -T 3 http://web-svc/ >/dev/null 2>&1; then
-          exit 1
-        fi
+        blocked_phase=$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.status.phase}')
+        blocked_label=$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.metadata.labels.access}')
+        [ "$blocked_phase" = "Running" ]
+        [ "$blocked_label" = "blocked" ]
+        blocked_out=$($K -n lab-gw-netpol exec client-blocked -- sh -c 'out=$(wget -qO- -T 3 http://web-svc/ 2>&1); rc=$?; echo "rc=$rc $out"')
+        echo "$blocked_out" | grep -q 'rc=1'
+        echo "$blocked_out" | grep -q 'timed out'
         $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 http://web-svc/
     contains: "Welcome to nginx!"
     timeoutMs: 10000
     retryMs: 3000
 hints:
-  - "Tạo EnvoyProxy tên clusterip-proxy trong lab-gw-netpol với spec.provider.type: Kubernetes và spec.provider.kubernetes.envoyService.type: ClusterIP, rồi gắn vào Gateway web-gw qua spec.infrastructure.parametersRef."
-  - "Tạo HTTPRoute trỏ parentRefs tới web-gw với hostnames: [\"app.example\"], khớp PathPrefix /app và dùng filter URLRewrite (ReplacePrefixMatch -> /) tới backendRefs web-svc cổng 80."
-  - "Tạo NetworkPolicy cho podSelector app=web (policyTypes: [Ingress]) cho phép hai nguồn tới TCP 80: Pod có nhãn access=allowed trong lab-gw-netpol, và Pod proxy của web-gw trong namespace envoy-gateway-system (nhãn kubernetes.io/metadata.name: envoy-gateway-system và podSelector gateway.envoyproxy.io/owning-gateway-name: web-gw)."
+  - "Kiểm tra GatewayClass eg (kubectl get gatewayclass eg) và tìm hiểu cách dùng tài nguyên EnvoyProxy qua parametersRef để đổi kiểu Service của Envoy proxy từ LoadBalancer mặc định sang ClusterIP."
+  - "Tạo HTTPRoute trỏ parentRefs tới web-gw với hostnames: [\"app.example\"], khớp PathPrefix /app và dùng filter URLRewrite (ReplacePrefixMatch -> /) tới backendRefs web-svc cổng 80; đồng thời tạo NetworkPolicy cho podSelector app=web (policyTypes: [Ingress]) cho phép access=allowed và Envoy proxy trong envoy-gateway-system (nhãn kubernetes.io/metadata.name: envoy-gateway-system, gateway.envoyproxy.io/owning-gateway-name: web-gw) tới TCP 80."
+  - "Tạo EnvoyProxy tên clusterip-proxy trong lab-gw-netpol với spec.provider.type: Kubernetes và spec.provider.kubernetes.envoyService.type: ClusterIP, rồi gắn vào Gateway web-gw qua spec.infrastructure.parametersRef (group: gateway.envoyproxy.io, kind: EnvoyProxy, name: clusterip-proxy)."

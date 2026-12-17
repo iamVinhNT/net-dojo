@@ -13,6 +13,7 @@ steps:
         metadata:
           name: client
         spec:
+          terminationGracePeriodSeconds: 0
           dnsPolicy: ClusterFirst
           containers:
             - name: busybox
