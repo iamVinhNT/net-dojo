@@ -202,7 +202,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/jobs/`, `apps/api/test/jobs.test.ts`
 Off limits: `routes/`
 Shared interface/resource: kiểu `Job` trong `packages/shared` (chỉ đọc)
-Status: dispatched `ctx_3a458b3da0ff`
+Status: candidate `75f5fa5` (worker_done 20:42); review correctness vòng 1 đang chạy
 
 ### Task 4 (`sc-dind-env`): Vòng đời `net-dojo-dind`
 Type: implement    Size: L
@@ -267,7 +267,7 @@ Depends on: T1
 Write scope (sole owner): `apps/web/`, `tests/e2e/`
 Off limits: `apps/api/`, `packages/shared`
 Shared interface/resource: fake API trong `tests/e2e/helpers` (chỉ T6 sửa)
-Status: todo
+Status: dispatched `ctx_02c4f335e50c`
 
 ### Task 7 (`sc-m03`): 3 regex m03 chạy tuyến tính
 Type: implement    Size: XS
@@ -543,3 +543,4 @@ Không có câu nào chặn plan. OQ1 và OQ2 của spec được T0 trả lời
 |---|---|---|---|---|---|---|
 | 2026-12-17 20:18 | Đo khi lập plan | 22 | 4,4 | 18 GiB | 4 | 0 |
 | 2026-12-17 20:41 | Start wave 1 lượt 1: T4, T2, T3, T5 (Run `run_ff21a188ef53`) | 22 | 6,16 | 18,9 GiB | 4 | 4 |
+| 2026-12-17 20:43 | T3 xong; start T6. Sửa `check-context.sh` (`2271108`) cho worktree thiếu `sources/` | 22 | 4,56 | 14,4 GiB | 4 (RAM_free 9,4 GiB sau khi trừ 1 GiB test dind của T4) | 4 |
