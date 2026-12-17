@@ -19,6 +19,8 @@ interface DockerInspectEntry {
     Privileged: boolean;
     ReadonlyRootfs: boolean;
     CapDrop: string[] | null;
+    CapAdd: string[] | null;
+    SecurityOpt: string[] | null;
     NetworkMode: string;
   };
   Mounts: Array<{
@@ -45,13 +47,13 @@ describe.skipIf(skipDocker)('workstation integration (AC8)', () => {
   it(
     'builds the workstation image, runs with AC8 isolation, and provides kubectl and timeout',
     async () => {
-      const buildResult = await buildWorkstationImage();
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-ws-int-'));
+      const buildResult = await buildWorkstationImage({ dataDir: tempDir });
       expect(buildResult.tag).toMatch(/^net-dojo-workstation:[0-9a-f]{16}$/);
 
       const netRes = await run('docker', ['--context', 'default', 'network', 'create', network]);
       expect(netRes.code).toBe(0);
 
-      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-ws-int-'));
       const kubeconfigPath = path.join(tempDir, 'kubeconfig');
       fs.writeFileSync(
         kubeconfigPath,
@@ -71,6 +73,7 @@ describe.skipIf(skipDocker)('workstation integration (AC8)', () => {
         network,
         kubeconfigPath,
         imageTag: buildResult.tag,
+        baseDataDir: tempDir,
       });
 
       expect(await workstationState(container)).toBe('running');
@@ -83,13 +86,40 @@ describe.skipIf(skipDocker)('workstation integration (AC8)', () => {
       expect(inspected.HostConfig.Privileged).toBe(false);
       expect(inspected.HostConfig.ReadonlyRootfs).toBe(true);
       expect(inspected.HostConfig.CapDrop).toContain('ALL');
+      expect(inspected.HostConfig.CapAdd ?? []).toEqual([]);
+      expect(inspected.HostConfig.SecurityOpt).toContain('no-new-privileges');
       expect(inspected.HostConfig.NetworkMode).toBe(network);
       expect(inspected.Mounts).toHaveLength(1);
       expect(inspected.Mounts[0]).toMatchObject({
         Type: 'bind',
+        Source: fs.realpathSync(kubeconfigPath),
         Destination: '/etc/net-dojo/kubeconfig',
         RW: false,
       });
+
+      const touchDefaultRes = await run('docker', [
+        '--context',
+        'default',
+        'exec',
+        '--user',
+        '1000:1000',
+        container,
+        'touch',
+        'x',
+      ]);
+      expect(touchDefaultRes.code).toBe(0);
+
+      const touchWorkRes = await run('docker', [
+        '--context',
+        'default',
+        'exec',
+        '--user',
+        '1000:1000',
+        container,
+        'touch',
+        '/home/dojo/work/x',
+      ]);
+      expect(touchWorkRes.code).toBe(0);
 
       const kubectlRes = await run('docker', [
         '--context',

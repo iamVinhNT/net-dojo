@@ -62,7 +62,7 @@ RUN out=$(find / -xdev -perm /6000 -type f) && test -z "$out" && \
     if command -v getcap >/dev/null 2>&1; then caps=$(getcap -r / 2>/dev/null) && test -z "$caps"; fi
 
 USER dojo
-WORKDIR /home/dojo/work
+WORKDIR /home/dojo
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["/usr/bin/sleep", "infinity"]

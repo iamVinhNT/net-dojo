@@ -127,6 +127,15 @@ describe('env/workstation', () => {
       }),
     ).toThrow(ForeignNameError);
 
+    expect(() =>
+      buildWorkstationRunArgs({
+        container: 'net-dojo-workstation',
+        network: 'net-dojo-net',
+        kubeconfigPath: kubeconfig,
+        imageTag: 'net-dojo-workstation:0123456789abcdef',
+      }),
+    ).toThrow(/network/i);
+
     await expect(workstationState('kube-dojo-workstation')).rejects.toThrow(ForeignNameError);
     await expect(deleteWorkstation('kube-dojo-workstation')).rejects.toThrow(ForeignNameError);
     await expect(
@@ -145,6 +154,14 @@ describe('env/workstation', () => {
         imageTag: 'net-dojo-workstation:0123456789abcdef',
       }),
     ).rejects.toThrow(ForeignNameError);
+    await expect(
+      ensureWorkstation({
+        container: 'net-dojo-workstation',
+        network: 'net-dojo-net',
+        kubeconfigPath: kubeconfig,
+        imageTag: 'net-dojo-workstation:0123456789abcdef',
+      }),
+    ).rejects.toThrow(/network/i);
   });
 
   it('rejects missing, symlinked, or malformed kubeconfig paths', () => {
@@ -198,6 +215,7 @@ describe('env/workstation', () => {
     const resolver = (tool: string) => (tool === 'kubectl' ? fakeKubectl : fakeTtyd);
 
     const builtTags: string[] = [];
+    const stagedDirs: string[] = [];
     const runner: DockerRunner = async (cmd, args) => {
       calls.push({ cmd, args });
       if (args.includes('image') && args.includes('inspect')) {
@@ -215,11 +233,13 @@ describe('env/workstation', () => {
       dataDir: data,
       installMissingTools: false,
       toolResolver: resolver,
-      buildImage: async (_ctx, tag) => {
+      buildImage: async (ctx, tag) => {
+        stagedDirs.push(ctx);
         builtTags.push(tag);
       },
     });
     expect(first.built).toBe(true);
+    expect(stagedDirs[0]?.startsWith(data)).toBe(true);
     expect(first.tag).toMatch(/^net-dojo-workstation:[0-9a-f]{16}$/);
     expect(fs.readFileSync(workstationImageTagPath(data), 'utf8').trim()).toBe(first.tag);
     expect(readWorkstationImageTag(data)).toBe(first.tag);
@@ -252,23 +272,34 @@ describe('env/workstation', () => {
     expect(third.tag).not.toBe(first.tag);
   });
 
-  it('ensureWorkstation is idempotent when running and recreates when stopped', async () => {
+  it('ensureWorkstation is idempotent when matching and recreates on stopped or config mismatch', async () => {
     const data = makeTempDir('ws-ensure-');
     tempDirs.push(data);
     process.env.NET_DOJO_DATA_DIR = data;
     const kubeconfig = path.join(data, 'kubeconfig');
     fs.writeFileSync(kubeconfig, 'apiVersion: v1\n', { mode: 0o600 });
-    fs.writeFileSync(
-      workstationImageTagPath(data),
-      'net-dojo-workstation:0123456789abcdef\n',
-    );
+    const realKubeconfig = fs.realpathSync(kubeconfig);
+    const expectedTag = 'net-dojo-workstation:0123456789abcdef';
+    fs.writeFileSync(workstationImageTagPath(data), `${expectedTag}\n`);
 
     let state: 'absent' | 'running' | 'stopped' = 'absent';
+    let currentImage = expectedTag;
+    let currentNetwork = 'net-dojo-kind';
+    let currentMount = `bind:${realKubeconfig}:/etc/net-dojo/kubeconfig:false;`;
+
     setDockerRunner(async (cmd, args) => {
       calls.push({ cmd, args });
       if (args[2] === 'container' && args[3] === 'inspect') {
         if (state === 'absent') {
           throw new ProcessError('no such', 1, '', 'Error: No such container: net-dojo-workstation');
+        }
+        const fmt = args[5] ?? '';
+        if (fmt.includes('.Config.Image')) {
+          return {
+            exitCode: 0,
+            stdout: `/net-dojo-workstation\t${state === 'running' ? 'true' : 'false'}\t${currentImage}\t${currentNetwork}\t${currentMount}\n`,
+            stderr: '',
+          };
         }
         return {
           exitCode: 0,
@@ -282,6 +313,9 @@ describe('env/workstation', () => {
       }
       if (args[2] === 'run') {
         state = 'running';
+        currentImage = expectedTag;
+        currentNetwork = 'net-dojo-kind';
+        currentMount = `bind:${realKubeconfig}:/etc/net-dojo/kubeconfig:false;`;
         return { exitCode: 0, stdout: 'cid\n', stderr: '' };
       }
       return { exitCode: 0, stdout: '', stderr: '' };
@@ -292,10 +326,31 @@ describe('env/workstation', () => {
     expect(calls.some((c) => c.args.includes('run'))).toBe(true);
     expect(await workstationState()).toBe('running');
 
-    // Already running -> no-op
+    // Already running with matching image, network, and mount -> no-op
     calls = [];
     await ensureWorkstation();
     expect(calls.some((c) => c.args.includes('run'))).toBe(false);
+
+    // Running on another network -> removes and recreates
+    currentNetwork = 'net-dojo-test-other';
+    calls = [];
+    await ensureWorkstation();
+    expect(calls.some((c) => c.args.includes('rm'))).toBe(true);
+    expect(calls.some((c) => c.args.includes('run'))).toBe(true);
+
+    // Running with older image -> removes and recreates
+    currentImage = 'net-dojo-workstation:fedcba9876543210';
+    calls = [];
+    await ensureWorkstation();
+    expect(calls.some((c) => c.args.includes('rm'))).toBe(true);
+    expect(calls.some((c) => c.args.includes('run'))).toBe(true);
+
+    // Running with wrong mount -> removes and recreates
+    currentMount = 'bind:/tmp/other:/etc/net-dojo/kubeconfig:false;';
+    calls = [];
+    await ensureWorkstation();
+    expect(calls.some((c) => c.args.includes('rm'))).toBe(true);
+    expect(calls.some((c) => c.args.includes('run'))).toBe(true);
 
     // Stopped -> removes and recreates
     state = 'stopped';

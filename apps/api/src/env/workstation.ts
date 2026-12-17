@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { dataDir, findRepoRoot } from '../config/paths.js';
 import {
@@ -23,6 +22,16 @@ export const PINNED_KUBECTL_VERSION = 'v1.37.0';
 export const PINNED_TTYD_VERSION = 'v1.7.7';
 
 const WORKSTATION_IMAGE_TAG_REGEX = /^net-dojo-workstation:[0-9a-f]{16}$/;
+const KIND_NETWORK_RE = /^(net-dojo-kind|net-dojo-test-[a-z0-9][a-z0-9-]{0,40})$/;
+
+function assertKindNetwork(network: string): void {
+  assertOwnedName(network);
+  if (!KIND_NETWORK_RE.test(network)) {
+    throw new Error(
+      `Invalid workstation network "${network}": must be net-dojo-kind or net-dojo-test-*`,
+    );
+  }
+}
 const ALLOWED_WORKSTATION_FILES = [
   'Dockerfile',
   'entrypoint.sh',
@@ -158,7 +167,8 @@ export function buildWorkstationImage(
     assertRegularFileNoSymlink(kubectlBin, 'kubectl binary');
     assertRegularFileNoSymlink(ttydBin, 'ttyd binary');
 
-    const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-workstation-'));
+    fs.mkdirSync(baseDataDir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(baseDataDir, 'workstation-build-'));
     try {
       for (const filename of ALLOWED_WORKSTATION_FILES) {
         const src = path.join(workstationDir, filename);
@@ -222,7 +232,7 @@ export interface WorkstationRunArgsOptions {
  */
 export function buildWorkstationRunArgs(options: WorkstationRunArgsOptions): string[] {
   assertOwnedName(options.container);
-  assertOwnedName(options.network);
+  assertKindNetwork(options.network);
   const realKubeconfig = validateKubeconfigPath(options.kubeconfigPath);
 
   return [
@@ -271,6 +281,35 @@ export interface EnsureWorkstationOptions {
   baseDataDir?: string;
 }
 
+async function workstationMatchesConfig(
+  container: string,
+  expected: { imageTag: string; network: string; realKubeconfig: string },
+): Promise<boolean> {
+  try {
+    const res = await executeDocker(
+      [
+        'container',
+        'inspect',
+        '--format',
+        '{{.Name}}\t{{.State.Running}}\t{{.Config.Image}}\t{{.HostConfig.NetworkMode}}\t{{range .Mounts}}{{.Type}}:{{.Source}}:{{.Destination}}:{{.RW}};{{end}}',
+        container,
+      ],
+      { timeoutMs: 15_000 },
+    );
+    const [gotName, running, gotImage, gotNetwork, gotMounts] = res.stdout.trimEnd().split('\t');
+    const wantMount = `bind:${expected.realKubeconfig}:${WORKSTATION_KUBECONFIG_MOUNT}:false;`;
+    return (
+      gotName === `/${container}` &&
+      running === 'true' &&
+      gotImage === expected.imageTag &&
+      gotNetwork === expected.network &&
+      gotMounts === wantMount
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ensures the workstation container is running on the specified network with kubeconfig mounted read-only.
  */
@@ -281,17 +320,21 @@ export async function ensureWorkstation(options: EnsureWorkstationOptions = {}):
     options.kubeconfigPath ?? path.join(options.baseDataDir ?? dataDir(), 'kubeconfig');
 
   assertOwnedName(container);
-  assertOwnedName(network);
+  assertKindNetwork(network);
+
+  const realKubeconfig = validateKubeconfigPath(kubeconfigPath);
+  const imageTag = options.imageTag ?? readWorkstationImageTag(options.baseDataDir);
 
   const state = await workstationState(container);
   if (state === 'running') {
-    return;
-  }
-  if (state === 'stopped') {
+    if (await workstationMatchesConfig(container, { imageTag, network, realKubeconfig })) {
+      return;
+    }
+    await removeContainer(container);
+  } else if (state === 'stopped') {
     await removeContainer(container);
   }
 
-  const imageTag = options.imageTag ?? readWorkstationImageTag(options.baseDataDir);
   const runArgs = buildWorkstationRunArgs({
     container,
     network,
