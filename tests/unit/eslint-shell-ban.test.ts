@@ -40,7 +40,10 @@ describe('ESLint shell ban (PRD AC35)', () => {
     // T8b: eval/new Function/implied-eval, inspector, process/globalThis allow-list, re-exports
     "eval('process.getBuiltinModule(\"child_process\").exec(\"id\")');",
     "export const fn = new Function('return process')();",
-    "globalThis.setTimeout('process.exit(1)', 0);",
+    "export const r = (() => {}).constructor('return process')();",
+    "import { getBuiltinModule } from 'node:process';\nexport { getBuiltinModule };",
+    "import proc from 'node:process';\nexport { proc };",
+    "import cluster from 'node:cluster';\nexport { cluster };",
     "import inspector from 'node:inspector';\nexport { inspector };",
     "import inspector from 'inspector';\nexport { inspector };",
     "import inspector from 'node:inspector/promises';\nexport { inspector };",

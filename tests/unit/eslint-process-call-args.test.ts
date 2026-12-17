@@ -164,7 +164,7 @@ describe('ESLint process-call-args rule (AC26)', () => {
     [
       'B5: node:module import in exec.ts',
       "import { createRequire } from 'node:module';\nexport const r = createRequire(import.meta.url);\n",
-      'no-restricted-imports',
+      'net-dojo/allowed-builtins',
     ],
     [
       'B5: process.getBuiltinModule in exec.ts',
@@ -174,7 +174,7 @@ describe('ESLint process-call-args rule (AC26)', () => {
     [
       'B5: non-literal dynamic import in exec.ts',
       "const n = 'node:child_process';\nexport const m = await import(n);\n",
-      'no-restricted-syntax',
+      'net-dojo/allowed-builtins',
     ],
     [
       'B5: process["getBuiltinModule"] in exec.ts',
@@ -220,25 +220,111 @@ describe('ESLint process-call-args rule (AC26)', () => {
     [
       'T8b: export { spawn } from node:child_process in exec.ts',
       "export { spawn } from 'node:child_process';\n",
-      'no-restricted-syntax',
+      'net-dojo/allowed-builtins',
     ],
     [
       'T8b: export * from node:child_process in exec.ts',
       "export * from 'node:child_process';\n",
-      'no-restricted-syntax',
+      'net-dojo/allowed-builtins',
     ],
     [
       'T8b: export * as cp from node:child_process in exec.ts',
       "export * as cp from 'node:child_process';\n",
-      'no-restricted-syntax',
+      'net-dojo/allowed-builtins',
     ],
     [
       'T8b: export { exec } from node:child_process/promises in exec.ts',
       "export { exec } from 'node:child_process/promises';\n",
+      'net-dojo/allowed-builtins',
+    ],
+    // T8b round 1: .constructor and builtin allow-list
+    [
+      'T8b-r1: arrow .constructor in exec.ts',
+      "export const r = (() => {}).constructor('return process')();\n",
       'no-restricted-syntax',
+    ],
+    [
+      'T8b-r1: Function.prototype.constructor in exec.ts',
+      "export const r = Function.prototype.constructor('return process')();\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b-r1: async function .constructor in exec.ts',
+      "export const AF = (async function () {}).constructor;\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b-r1: computed literal ["constructor"] in exec.ts',
+      "export const r = (() => {})['constructor']('return process')();\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b-r1: computed template [`constructor`] in exec.ts',
+      "export const r = (() => {})[`constructor`]('return process')();\n",
+      'no-restricted-syntax',
+    ],
+    [
+      'T8b-r1: import { getBuiltinModule } from node:process in exec.ts',
+      "import { getBuiltinModule } from 'node:process';\nexport { getBuiltinModule };\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: import proc from node:process in exec.ts',
+      "import proc from 'node:process';\nexport { proc };\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: export { default as proc } from node:process in exec.ts',
+      "export { default as proc } from 'node:process';\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: dynamic import(node:process) in exec.ts',
+      "export const p = await import('node:process');\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: import cluster from node:cluster in exec.ts',
+      "import cluster from 'node:cluster';\nexport { cluster };\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: export * from node:cluster in exec.ts',
+      "export * from 'node:cluster';\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: import from node:test in exec.ts',
+      "import { run } from 'node:test';\nexport { run };\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: import from node:sqlite in exec.ts',
+      "import { DatabaseSync } from 'node:sqlite';\nexport { DatabaseSync };\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: import from node:wasi in exec.ts',
+      "import { WASI } from 'node:wasi';\nexport { WASI };\n",
+      'net-dojo/allowed-builtins',
+    ],
+    [
+      'T8b-r1: dynamic concat import in exec.ts',
+      "export const m = await import('node:' + 'vm');\n",
+      'net-dojo/allowed-builtins',
     ],
   ])('rejects %s', async (_name, code, expectedRule) => {
     expect(await errorRuleIds(code, execFilePath)).toContain(expectedRule);
+  });
+
+  it('rejects bypasses in .mts files under apps/api/src', async () => {
+    const mtsPath = path.join(root, 'apps/api/src/labs/probe.mts');
+    expect(await errorRuleIds("import { spawn } from 'node:child_process';\nspawn('ls');\n", mtsPath)).toContain(
+      'net-dojo/allowed-builtins',
+    );
+    expect(await errorRuleIds("export const r = (() => {}).constructor('return 1')();\n", mtsPath)).toContain(
+      'no-restricted-syntax',
+    );
   });
 
   it('does not flag unrelated .spawn() methods in apps/api/src', async () => {
@@ -289,7 +375,7 @@ describe('ESLint process-call-args rule (AC26)', () => {
     ],
     [
       'allowed process properties and globalThis.fetch',
-      "import process from 'node:process';\nexport const info = { env: process.env, argv: process.argv, cwd: process.cwd(), pid: process.pid, platform: process.platform, arch: process.arch, uid: process.getuid?.() };\nprocess.on('SIGINT', () => process.exit(0));\nprocess.kill(process.pid, 0);\nexport const f = globalThis.fetch;\n",
+      "export const info = { env: process.env, argv: process.argv, cwd: process.cwd(), pid: process.pid, platform: process.platform, arch: process.arch, uid: process.getuid?.() };\nprocess.on('SIGINT', () => process.exit(0));\nprocess.kill(process.pid, 0);\nexport const f = globalThis.fetch;\n",
     ],
   ])('accepts valid fixture: %s', async (_name, code) => {
     expect(await errorRuleIds(code, execFilePath)).toEqual([]);

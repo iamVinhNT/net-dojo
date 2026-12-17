@@ -1,5 +1,4 @@
 import path from 'node:path';
-import process from 'node:process';
 import { computeCoverage, getDefaultCurriculumPath, loadCurriculum } from '../curriculum/index.js';
 import { defaultLabsDir, validateLabs } from '../labs/loader/index.js';
 
