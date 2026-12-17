@@ -54,6 +54,8 @@ Status: đang làm. Review vòng 1 (2026-12-17):
 - UI: PASS. Thêm e2e cho AC9 và panel Topology của AC10, commit `4d4aab2`.
 - sandbox-isolation: PASS. Sửa follow-up 1 (host-diff chỉ bỏ bridge ngoài xuất hiện hoặc biến mất giữa hai ảnh, bridge có ở cả hai vẫn so), 3 (shell mở xong sau hạn thì bị kill), 4 (test nhánh khóa bận của AC4).
 - lab-content: BLOCK m06 và i3, đã sửa (xem Task 5).
+
+Review vòng 2 (cuối): sandbox-isolation PASS (sửa thêm hai follow-up: host-diff chỉ bỏ port `veth*` của bridge ngoài; port của ttyd không kill được thì giữ lại, không cấp lại); lab-content PASS (m06 7 kiểu tên CA, i3 có cache qua 3/3, tắt cache trượt 3/3).
 - Còn mở, để sau: test host-diff chưa báo khi app tạo network không mang tiền tố như `kind` (D7, giai đoạn C); `ExamGatedControl` chưa có tên truy cập; tên sự cố dài trên trang Result chưa có `title`.
 
 ## Để sau

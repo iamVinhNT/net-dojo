@@ -167,6 +167,15 @@ describe('host-snapshot ignores foreign Docker networks and IPv6 temporary addre
     expect(a).toEqual(b);
   });
 
+  it('still reports a non-veth interface enslaved to a foreign bridge', () => {
+    const before = buildHostSnapshot(foreignNet() as never, fb);
+    const plusDummy = foreignNet();
+    plusDummy.links.push({ ifname: 'dummy0', master: 'br-f0354cc33590' } as never);
+    const [b, a] = withoutTransientForeignBridges(before, buildHostSnapshot(plusDummy as never, fb));
+    expect(a.links).toContain('dummy0');
+    expect(a).not.toEqual(b);
+  });
+
   it('still reports a route or address added on a foreign bridge present in both snapshots', () => {
     const before = buildHostSnapshot(foreignNet() as never, fb);
     const withRoute = buildHostSnapshot(foreignNet({ r4: [{ dst: '203.0.113.0/24', dev: 'br-f0354cc33590' }] }) as never, fb);

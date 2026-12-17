@@ -53,7 +53,7 @@ export function isDockerBridgeName(name: string): boolean {
  * Returns interface names to ignore in host-diff:
  * - our own test bridges and any interface whose master is one of them
  * - veth* interfaces whose master is a baseline bridge or a Docker bridge (AC12)
- * - any interface whose master is a foreign bridge (AC13); the foreign bridge itself stays, see
+ * - veth* ports of a foreign bridge (AC13); the foreign bridge itself stays, see
  *   withoutTransientForeignBridges
  */
 export function filterIgnoredHostLinks(
@@ -69,7 +69,9 @@ export function filterIgnoredHostLinks(
   const ignored = new Set<string>(skip);
 
   for (const entry of links) {
-    if (skip.has(entry.ifname) || (entry.master && (skip.has(entry.master) || opts.foreignBridges?.has(entry.master)))) {
+    // Docker gives its bridges veth ports only; another interface enslaved to a foreign bridge still counts.
+    const foreignPort = entry.ifname.startsWith('veth') && !!entry.master && !!opts.foreignBridges?.has(entry.master);
+    if (skip.has(entry.ifname) || (entry.master && skip.has(entry.master)) || foreignPort) {
       ignored.add(entry.ifname);
       continue;
     }

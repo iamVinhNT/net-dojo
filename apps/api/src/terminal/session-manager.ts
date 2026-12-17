@@ -392,14 +392,16 @@ export async function startSession(
 
     const ready = await waitForTtyd(ip, port);
     if (!ready) {
-      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => {});
+      // A ttyd that may still listen keeps its port out of the pool.
+      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => void reservedPorts.add(port));
       throw new TerminalStartFailedError('ttyd did not start listening within timeout');
     }
 
     // The deadline may pass while ttyd starts; the expiry closes terminals before this shell is
     // registered, so re-check and do not leave a shell open after the exam ended.
     if (exam && !examOwner()) {
-      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => {});
+      // A ttyd that may still listen keeps its port out of the pool.
+      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => void reservedPorts.add(port));
       throw new EnvNotReadyError('The exam ended while the terminal was starting');
     }
 
