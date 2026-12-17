@@ -90,7 +90,20 @@ describe('tools/exec', () => {
       expect(
         buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: 'net-dojo-kind' }).KIND_EXPERIMENTAL_DOCKER_NETWORK
       ).toBe('net-dojo-kind');
-      for (const bad of ['kind', 'kube-dojo-kind', 'net-dojo-', 'net-dojo-kind x', '']) {
+      expect(
+        buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: 'net-dojo-test-kind-1a2b' }).KIND_EXPERIMENTAL_DOCKER_NETWORK
+      ).toBe('net-dojo-test-kind-1a2b');
+      for (const bad of [
+        'kind',
+        'kube-dojo-kind',
+        'net-dojo-',
+        'net-dojo-kind x',
+        'net-dojo-kind\n',
+        '',
+        'net-dojo-net',
+        'net-dojo-dind-net',
+        `net-dojo-test-${'a'.repeat(60)}`,
+      ]) {
         expect(() => buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: bad })).toThrow(
           /KIND_EXPERIMENTAL_DOCKER_NETWORK/
         );

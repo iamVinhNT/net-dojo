@@ -57,8 +57,10 @@ const OVERRIDE_ONLY_ENV_VARS = [
   'KIND_EXPERIMENTAL_DOCKER_NETWORK',
 ] as const;
 
-// D7: kind must only ever join an app-owned network, never the shared `kind` network.
-const KIND_NETWORK_RE = /^net-dojo-[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+// D7: kind joins only its own network (or an integration-test one), never the shared `kind`
+// network or another app network such as net-dojo-net. Test pattern copied from docker/index.ts,
+// which imports this module.
+const KIND_NETWORK_RE = /^(net-dojo-kind|net-dojo-test-[a-z0-9][a-z0-9-]{0,40})$/;
 
 const ALLOWED_OVERRIDE_ENV_SET = new Set<string>([
   ...ALLOWED_ENV_VARS,
@@ -124,7 +126,7 @@ export interface StreamHandle extends Promise<number> {
  * Builds a strict child process environment.
  * Allows only: PATH, HOME, DOCKER_HOST, LANG, TMPDIR, DOCKER_CONFIG, XDG_RUNTIME_DIR
  * from parent process.env, plus NET_DOJO_TTYD_CREDENTIAL and KIND_EXPERIMENTAL_DOCKER_NETWORK
- * from explicit overrides only (the latter must name a net-dojo-* network).
+ * from explicit overrides only (the latter must be net-dojo-kind or a net-dojo-test-* name).
  * Strips KUBECONFIG and any variable starting with KUBE or HELM.
  * Any override key outside the allow-list throws, and any override key matching
  * KUBE or HELM case-insensitively throws.
@@ -158,7 +160,7 @@ export function buildChildEnv(overrides?: Record<string, string>): Record<string
       }
       if (key === 'KIND_EXPERIMENTAL_DOCKER_NETWORK' && !KIND_NETWORK_RE.test(val)) {
         throw new Error(
-          `Environment override KIND_EXPERIMENTAL_DOCKER_NETWORK must name a net-dojo-* network`
+          `Environment override KIND_EXPERIMENTAL_DOCKER_NETWORK must be net-dojo-kind or a net-dojo-test-* name`
         );
       }
       env[key] = val;
