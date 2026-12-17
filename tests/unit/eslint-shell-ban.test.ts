@@ -43,7 +43,7 @@ describe('ESLint shell ban (PRD AC35)', () => {
 
   it('lets tools/exec.ts import child_process', async () => {
     const [result] = await eslint.lintText(
-      "import { spawn } from 'node:child_process';\nexport const s = spawn;\n",
+      "import { spawn } from 'node:child_process';\nspawn('ls', [], { shell: false });\n",
       { filePath: path.join(root, 'apps/api/src/tools/exec.ts') },
     );
     expect(result?.messages.filter((m) => m.severity === 2)).toEqual([]);
