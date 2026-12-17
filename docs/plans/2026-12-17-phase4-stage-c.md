@@ -420,7 +420,7 @@ Depends on: T12
 Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, bước job trong `apps/api/src/routes/env.ts` (hoặc nơi T12 ghép job), test tương ứng
 Off limits: `exam/`, `packages/shared/`
 Shared interface/resource: Docker host, test_RAM 4 GiB (cluster cộng controller)
-Status: dispatched `ctx_e0655dd3eb16`
+Status: candidate `d7742f7` (worker: int `workstation k8s-runtime gateway` 3/3; RAM cluster + controller 1336 MiB, image thêm 115,5 MiB, trong giới hạn OQ2). Sửa luôn `importImages` (giữ digest multi-arch, `ctr import --local --digests --index-name`). Review correctness và sandbox-isolation vòng 1 đang chạy.
 
 ### Task 13 (`sc-m11`): Lab module 11
 Type: implement    Size: M
@@ -476,7 +476,7 @@ Depends on: T12
 Write scope (sole owner): `labs/m12/pod-network-cni/`, `labs/m12/service-kube-proxy/`
 Off limits: mã, `versions/`
 Shared interface/resource: Docker host, test_RAM 3 GiB; harness m12 chạy mọi lab m12 nên lab của T16 phải hợp lệ hoặc chưa có
-Status: REPAIR. Candidate `d8501a8` (harness m12 4/4, m11 5/5, `verify changed` PASSED). Correctness harness và loader vòng 1 PASS. Lab-content vòng 1 BLOCK: Service headless qua mọi check; lesson sai về chain `endpoint-*` (thực tế map `service-ips` → chain `service-*` với `numgen`), về chế độ mặc định của kube-proxy/kind (mặc định là iptables, Net Dojo tự đặt nftables), về kubelet gọi CNI (container runtime gọi). Ghi nhận: harness tạm nạp chỉ busybox và nginx vì preload envoy lỗi `ctr ... not found` (giao T12b); T16 chuyển harness sang danh sách mặc định.
+Status: ACCEPT. Gộp `2a8470d`. Correctness harness và loader vòng 1 PASS. Lab-content: vòng 1 BLOCK (Service headless qua check; 3 lỗi sự thật); vòng 2 BLOCK còn 2 lỗi chữ (link nguồn network-plugins 404; ví dụ `ip -j route` ghi `scope: link`, node thật là `host`). Người dùng quyết 2026-12-18: lead sửa rồi gộp, không mở vòng 3; lead sửa ở `db4e59f` (kèm 3 câu chữ nhỏ), kiểm link 200, `labs:validate` OK. `verify changed` PASSED tree `071f60125193` (808 test). Follow-up: harness tạm nạp chỉ busybox và nginx (ghi `ponytail`), T16 chuyển sang danh sách mặc định sau khi T12b gộp.
 
 ### Task 16 (`sc-m12b`): Lab module 12: CoreDNS và ndots (sự cố), Gateway API và NetworkPolicy
 Type: implement    Size: M
@@ -587,3 +587,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 23:05 | Gộp T11; start T12 | 22 | 4,93 | 16,1 GiB | 4 (RAM_free 8,1 GiB sau khi tính test kind 3 GiB và dind 1 GiB) | 2 |
 | 2026-12-17 23:55 | Gộp T13; T12 vòng 2 review | 22 | - | - | - | 1 |
 | 2026-12-17 23:58 | Gộp T12; start T12b, T15 | 22 | 5,35 | 17,7 GiB | 4 (RAM_free 6,7 GiB sau test kind 4 + 3 GiB) | 2 |
+| 2026-12-18 05:45 | Gộp T15; T12b review | 22 | - | - | - | 1 |
