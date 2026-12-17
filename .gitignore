@@ -8,4 +8,8 @@ dist/
 coverage/
 *.tsbuildinfo
 playwright-report/
+.playwright-mcp/
 test-results/
+HANDOFF.md
+# Third-party course with an unsettled license (context/open-decisions.md Q1); kept local only.
+/sources/
