@@ -139,7 +139,7 @@ Verify: - [ ] `kind get clusters` trước và sau  - [ ] `docker network ls` tr
 Depends on: none
 Write scope (sole owner): `livrables/reports/`    Off limits: mọi mã
 Shared interface/resource: Docker host (chạy lúc chưa có worker nào)
-Status: todo
+Status: done (2026-12-17). D5 đạt, chọn Envoy Gateway v1.10.0; báo cáo `livrables/reports/2026-12-17-spike-s5-kind-offline.md`.
 Gate: nếu D5 không chạy, lead dừng luồng k8s (T9, T10, T12, T15, T16) và hỏi người dùng theo OQ1. Luồng dind và follow-up vẫn chạy tiếp.
 
 ### Task 1: Hợp đồng dùng chung và ARCHITECTURE v6
@@ -166,7 +166,7 @@ Depends on: none (chạy song song với T0)
 Write scope (sole owner): `packages/shared/`, `apps/api/src/docker/index.ts`, `versions/`, `docs/ARCHITECTURE.md`, `MAP.md`, test schema
 Off limits: phần còn lại
 Shared interface/resource: đây là hợp đồng mà mọi task sau dùng
-Status: todo
+Status: done (2026-12-17). Commit `75b0910`, `f6ce1cb` (C-D7), `33a5b2f` (follow-up review). Review vòng 1 correctness PASS; follow-up 1–2 sửa ngay, 3–4 giao T5, 5 ghi vào C-D3. `verify changed` PASSED tree `765cd87b4e0b`.
 
 ### Checkpoint 0
 - [ ] T0 và T1 đã commit trên `phase4-stage-c`; `verify changed` PASS
@@ -187,7 +187,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/tools/` (trừ `exec.ts`), `apps/api/test/tools-install*.test.ts`
 Off limits: `exec.ts`, `packages/shared`, `versions/`
 Shared interface/resource: `versions/tools.lock.json` (chỉ đọc)
-Status: todo
+Status: dispatched `ctx_6cc53699ae10`
 
 ### Task 3 (`sc-jobs`): Job nền và SSE
 Type: implement    Size: S
@@ -202,7 +202,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/jobs/`, `apps/api/test/jobs.test.ts`
 Off limits: `routes/`
 Shared interface/resource: kiểu `Job` trong `packages/shared` (chỉ đọc)
-Status: todo
+Status: dispatched `ctx_3a458b3da0ff`
 
 ### Task 4 (`sc-dind-env`): Vòng đời `net-dojo-dind`
 Type: implement    Size: L
@@ -222,7 +222,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/env/dind.ts`, `apps/api/test/env-dind.test.ts`, `tests/int/dind-env.int.test.ts`
 Off limits: `env/sandbox.ts`, `docker/`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 1 GiB
-Status: todo
+Status: dispatched `ctx_1c5433f2bd69`
 
 ### Task 5 (`sc-eval`): Loader theo env và check `resource`
 Type: implement    Size: M
@@ -242,7 +242,7 @@ Depends on: T1
 Write scope (sole owner): `apps/api/src/labs/evaluator/`, `apps/api/src/labs/loader/`, test và fixture tương ứng
 Off limits: `labs/runtime/`, `packages/shared`
 Shared interface/resource: none
-Status: todo
+Status: dispatched `ctx_64b9eee85025`
 
 ### Task 6 (`sc-web`): Trang Environment, trang lab module 11–12, AC24
 Type: implement    Size: L
@@ -542,3 +542,4 @@ Không có câu nào chặn plan. OQ1 và OQ2 của spec được T0 trả lời
 | Lúc | Sự kiện | nproc | load1 | MemAvailable | slots | Worker đang chạy |
 |---|---|---|---|---|---|---|
 | 2026-12-17 20:18 | Đo khi lập plan | 22 | 4,4 | 18 GiB | 4 | 0 |
+| 2026-12-17 20:41 | Start wave 1 lượt 1: T4, T2, T3, T5 (Run `run_ff21a188ef53`) | 22 | 6,16 | 18,9 GiB | 4 | 4 |
