@@ -47,12 +47,6 @@ function assertKindNetworkName(networkName: string): void {
   }
 }
 
-function dockerPlatform(): string {
-  if (process.arch === 'x64') return 'linux/amd64';
-  if (process.arch === 'arm64') return 'linux/arm64';
-  throw new Error(`Unsupported architecture for docker save: ${process.arch}`);
-}
-
 export function defaultKubeconfigPath(): string {
   return path.join(dataDir(), 'kubeconfig');
 }
@@ -347,10 +341,12 @@ export async function importImages(
     const tarPath = path.join(baseDataDir, `.tmp-kind-image-${crypto.randomBytes(6).toString('hex')}.tar`);
     try {
       const { saveTarget, needsTagInNode } = await ensureHostImage(image, ctx?.signal);
-      await executeDocker(
-        ['save', '--platform', dockerPlatform(), '-o', tarPath, saveTarget],
-        { timeoutMs: 120_000, signal: ctx?.signal },
-      );
+      // Save without --platform so the OCI index preserves the exact locked multi-arch digest
+      // (needed when manifests/controllers reference image:tag@sha256:...).
+      await executeDocker(['save', '-o', tarPath, saveTarget], {
+        timeoutMs: 120_000,
+        signal: ctx?.signal,
+      });
 
       // /tmp in kindest/node is a systemd tmpfs not visible to `docker cp`; /var/tmp is on the rootfs.
       const nodeTarPath = `/var/tmp/net-dojo-preload-${crypto.randomBytes(4).toString('hex')}.tar`;
@@ -361,15 +357,32 @@ export async function importImages(
             timeoutMs: 120_000,
             signal: ctx?.signal,
           });
-          const importRes = await executeDocker(
-            ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'import', nodeTarPath],
-            { timeoutMs: 120_000, signal: ctx?.signal },
-          );
+          const importArgs = [
+            'exec',
+            node,
+            'ctr',
+            '-n',
+            'k8s.io',
+            'images',
+            'import',
+            ...(needsTagInNode ? ['--local', '--digests', '--index-name', image.ref] : []),
+            nodeTarPath,
+          ];
+          const importRes = await executeDocker(importArgs, {
+            timeoutMs: 120_000,
+            signal: ctx?.signal,
+          });
           if (needsTagInNode) {
-            const match = /unpacking\s+(\S+)\s+\(/.exec(importRes.stdout);
-            const importedRef = match?.[1] ?? image.digest;
+            const match = /unpacking\s+(\S+)\s+\(/.exec(`${importRes.stdout}\n${importRes.stderr}`);
+            if (match?.[1] && match[1] !== image.ref) {
+              await executeDocker(
+                ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'tag', '--force', match[1], image.ref],
+                { timeoutMs: 30_000, signal: ctx?.signal },
+              );
+            }
+            const { repo } = splitImageRepoTag(image.ref);
             await executeDocker(
-              ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'tag', '--force', importedRef, image.ref],
+              ['exec', node, 'ctr', '-n', 'k8s.io', 'images', 'tag', '--force', image.ref, `${repo}@${image.digest}`],
               { timeoutMs: 30_000, signal: ctx?.signal },
             );
           }

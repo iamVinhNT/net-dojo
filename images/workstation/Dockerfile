@@ -38,6 +38,10 @@ COPY bin/kubectl /usr/local/bin/kubectl
 COPY bin/ttyd /usr/local/bin/ttyd
 RUN chmod 0755 /usr/local/bin/kubectl /usr/local/bin/ttyd
 
+# Copy verified Envoy Gateway install manifest (prepared by apps/api/src/env/workstation.ts)
+COPY manifests/envoy-gateway-install.yaml /usr/local/share/net-dojo/envoy-gateway-install.yaml
+RUN chmod 0644 /usr/local/share/net-dojo/envoy-gateway-install.yaml
+
 # Copy entrypoint script
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh

@@ -10,6 +10,7 @@ import {
   type DockerRunner,
 } from '../src/docker/index.js';
 import {
+  ManifestChecksumMismatchError,
   buildWorkstationImage,
   buildWorkstationRunArgs,
   deleteWorkstation,
@@ -18,6 +19,7 @@ import {
   workstationImageTagPath,
   workstationState,
 } from '../src/env/workstation.js';
+import crypto from 'node:crypto';
 
 interface RecordedCall {
   cmd: string;
@@ -209,10 +211,15 @@ describe('env/workstation', () => {
     makeFakeWorkstationDir(wsDir);
     const fakeKubectl = path.join(bin, 'kubectl-v1.37.0');
     const fakeTtyd = path.join(bin, 'ttyd-v1.7.7');
+    const fakeManifest = path.join(bin, 'envoy-gateway-install.yaml');
+    const manifestBytes = Buffer.from('apiVersion: v1\nkind: Namespace\nmetadata:\n  name: envoy-gateway-system\n');
+    const manifestSha = crypto.createHash('sha256').update(manifestBytes).digest('hex');
     fs.writeFileSync(fakeKubectl, '#!/bin/sh\necho kubectl\n', { mode: 0o755 });
     fs.writeFileSync(fakeTtyd, '#!/bin/sh\necho ttyd\n', { mode: 0o755 });
+    fs.writeFileSync(fakeManifest, manifestBytes, { mode: 0o644 });
 
     const resolver = (tool: string) => (tool === 'kubectl' ? fakeKubectl : fakeTtyd);
+    const manifestLock = { url: 'https://example.com/install.yaml', sha256: manifestSha };
 
     const builtTags: string[] = [];
     const stagedDirs: string[] = [];
@@ -233,6 +240,8 @@ describe('env/workstation', () => {
       dataDir: data,
       installMissingTools: false,
       toolResolver: resolver,
+      manifestResolver: () => fakeManifest,
+      manifestLock,
       buildImage: async (ctx, tag) => {
         stagedDirs.push(ctx);
         builtTags.push(tag);
@@ -250,6 +259,8 @@ describe('env/workstation', () => {
       dataDir: data,
       installMissingTools: false,
       toolResolver: resolver,
+      manifestResolver: () => fakeManifest,
+      manifestLock,
       buildImage: async () => {
         throw new Error('should not rebuild');
       },
@@ -264,12 +275,72 @@ describe('env/workstation', () => {
       dataDir: data,
       installMissingTools: false,
       toolResolver: resolver,
+      manifestResolver: () => fakeManifest,
+      manifestLock,
       buildImage: async (_ctx, tag) => {
         builtTags.push(tag);
       },
     });
     expect(third.built).toBe(true);
     expect(third.tag).not.toBe(first.tag);
+
+    // Modifying the manifest + lock produces a different tag
+    const newManifestBytes = Buffer.from('apiVersion: v1\nkind: Namespace\nmetadata:\n  name: envoy-gateway-system\n  labels:\n    v: "2"\n');
+    const newManifestSha = crypto.createHash('sha256').update(newManifestBytes).digest('hex');
+    fs.writeFileSync(fakeManifest, newManifestBytes, { mode: 0o644 });
+    const fourth = await buildWorkstationImage({
+      workstationDir: wsDir,
+      dataDir: data,
+      installMissingTools: false,
+      toolResolver: resolver,
+      manifestResolver: () => fakeManifest,
+      manifestLock: { url: 'https://example.com/install.yaml', sha256: newManifestSha },
+      buildImage: async (_ctx, tag) => {
+        builtTags.push(tag);
+      },
+    });
+    expect(fourth.built).toBe(true);
+    expect(fourth.tag).not.toBe(third.tag);
+  });
+
+  it('fails before docker build and writes nothing when manifest sha256 mismatches', async () => {
+    const wsDir = makeTempDir('ws-bad-manifest-');
+    const data = makeTempDir('ws-bad-data-');
+    const bin = makeTempDir('ws-bad-bin-');
+    tempDirs.push(wsDir, data, bin);
+
+    makeFakeWorkstationDir(wsDir);
+    const fakeKubectl = path.join(bin, 'kubectl-v1.37.0');
+    const fakeTtyd = path.join(bin, 'ttyd-v1.7.7');
+    fs.writeFileSync(fakeKubectl, '#!/bin/sh\necho kubectl\n', { mode: 0o755 });
+    fs.writeFileSync(fakeTtyd, '#!/bin/sh\necho ttyd\n', { mode: 0o755 });
+
+    const resolver = (tool: string) => (tool === 'kubectl' ? fakeKubectl : fakeTtyd);
+    let buildCalled = false;
+
+    const fakeFetch: typeof fetch = async () =>
+      new Response('tampered-manifest-bytes', { status: 200 });
+
+    await expect(
+      buildWorkstationImage({
+        workstationDir: wsDir,
+        dataDir: data,
+        installMissingTools: false,
+        toolResolver: resolver,
+        manifestLock: {
+          url: 'https://example.com/install.yaml',
+          sha256: 'a'.repeat(64),
+        },
+        fetch: fakeFetch,
+        buildImage: async () => {
+          buildCalled = true;
+        },
+      }),
+    ).rejects.toThrow(ManifestChecksumMismatchError);
+
+    expect(buildCalled).toBe(false);
+    expect(fs.existsSync(path.join(data, 'manifests', 'envoy-gateway-install.yaml'))).toBe(false);
+    expect(fs.existsSync(workstationImageTagPath(data))).toBe(false);
   });
 
   it('ensureWorkstation is idempotent when matching and recreates on stopped or config mismatch', async () => {

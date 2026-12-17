@@ -6,13 +6,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ERROR_CODES, NODE_VIEW_MAX_BYTES, type KindNodeView } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
 import { ProcessError, resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
-import { resetKindRunner, setKindRunner } from '../src/env/k8s.js';
+import { loadImagesLock, resetKindRunner, setKindRunner } from '../src/env/k8s.js';
 import { resetExamEngine, setExamEngine, type ExamEngine, type ExamOwner } from '../src/exam/index.js';
-import { resetJobManager, shutdownJobs, startJob } from '../src/jobs/index.js';
+import { listJobs, resetJobManager, shutdownJobs, startJob } from '../src/jobs/index.js';
 import { clearLabCache, reloadLabs } from '../src/labs/loader/index.js';
 import { clearSandboxLock, resetLabRuntime } from '../src/labs/runtime/index.js';
 import { _resetJobSseStreamsForTesting } from '../src/routes/jobs.js';
-import { _setListKindNodesForTesting, KIND_NODE_VIEW_ARGV } from '../src/routes/env.js';
+import {
+  _setCreateK8sDepsForTesting,
+  _setListKindNodesForTesting,
+  KIND_NODE_VIEW_ARGV,
+} from '../src/routes/env.js';
 import { listRoutes } from '../src/routes/index.js';
 import { buildServer } from '../src/server/index.js';
 import { _resetSessionManagerForTesting } from '../src/terminal/session-manager.js';
@@ -46,6 +50,7 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
     resetJobManager();
     _resetJobSseStreamsForTesting();
     _setListKindNodesForTesting(null);
+    _setCreateK8sDepsForTesting(null);
     _resetSessionManagerForTesting();
     reloadLabs(FIXTURES_DIR);
   });
@@ -55,6 +60,7 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
     resetJobManager();
     _resetJobSseStreamsForTesting();
     _setListKindNodesForTesting(null);
+    _setCreateK8sDepsForTesting(null);
     resetDockerRunner();
     resetKindRunner();
     resetExamEngine();
@@ -634,6 +640,99 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json().truncated).toBe(true);
       expect(Buffer.byteLength(res.json().output, 'utf8')).toBe(NODE_VIEW_MAX_BYTES);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('POST /api/env/k8s runs steps in order: cluster -> workstation -> gateway', async () => {
+    const order: string[] = [];
+    const kindImages = Object.values(loadImagesLock()).filter((img) => img.use.includes('kind'));
+
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      if (args[0] === 'context' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'unix:///var/run/docker.sock\n', stderr: '' };
+      }
+      if (args[0] === 'network' && args[1] === 'inspect') {
+        return { exitCode: 0, stdout: 'net-dojo-kind\n', stderr: '' };
+      }
+      if (args[0] === 'image' && args[1] === 'inspect') {
+        const target = args[args.length - 1] ?? '';
+        const match = kindImages.find((img) => img.ref === target);
+        if (match) {
+          return { exitCode: 0, stdout: JSON.stringify([`${match.ref}@${match.digest}`]), stderr: '' };
+        }
+      }
+      if (args[0] === 'exec' && args[2] === 'crictl') {
+        const lines = kindImages.map((img) => {
+          const idx = img.ref.lastIndexOf(':');
+          return `${img.ref.slice(0, idx)} ${img.ref.slice(idx + 1)} abc`;
+        });
+        return { exitCode: 0, stdout: `IMAGE TAG IMAGE ID\n${lines.join('\n')}\n`, stderr: '' };
+      }
+      if (args[0] === 'save' || args[0] === 'cp' || args[0] === 'exec') {
+        return { exitCode: 0, stdout: '', stderr: '' };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'No such container' };
+    });
+
+    setKindRunner({
+      toolBinaryAbsent: () => false,
+      toolPath: () => '/fake/kind',
+      installTool: async (opts) => ({
+        tool: opts.tool,
+        version: opts.version,
+        path: '/fake/kind',
+        downloaded: false,
+        sha256: '0'.repeat(64),
+      }),
+      run: async (_bin, args) => {
+        if (args[0] === 'get' && args[1] === 'clusters') {
+          return { exitCode: 0, stdout: '', stderr: '' };
+        }
+        if (args[0] === 'get' && args[1] === 'kubeconfig') {
+          return { exitCode: 0, stdout: 'apiVersion: v1\nkind: Config\nclusters: []\n', stderr: '' };
+        }
+        if (args[0] === 'get' && args[1] === 'nodes') {
+          return { exitCode: 0, stdout: 'net-dojo-k8s-control-plane\n', stderr: '' };
+        }
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+      runStream: () => {
+        order.push('cluster:create');
+        return makeStreamHandle(Promise.resolve(0));
+      },
+    });
+
+    _setCreateK8sDepsForTesting({
+      buildWorkstationImage: async () => {
+        order.push('workstation:build');
+        return { tag: 'net-dojo-workstation:0123456789abcdef', hash: '0123456789abcdef', built: false };
+      },
+      ensureWorkstation: async () => {
+        order.push('workstation:ensure');
+      },
+      installEnvoyGateway: async (opts) => {
+        order.push(`gateway:install:${opts?.container}`);
+      },
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const res = await injectLocal(server, { method: 'POST', url: '/api/env/k8s', payload: {} });
+      expect(res.statusCode).toBe(202);
+      const { jobId } = res.json() as { jobId: string };
+      const job = listJobs().find((j) => j.id === jobId);
+      expect(job).toBeDefined();
+      await job!.promise;
+      expect(job!.state, job!.error).toBe('succeeded');
+      expect(order).toEqual([
+        'cluster:create',
+        'workstation:build',
+        'workstation:ensure',
+        'gateway:install:net-dojo-workstation',
+      ]);
     } finally {
       await server.close();
     }
