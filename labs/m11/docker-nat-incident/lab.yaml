@@ -1,0 +1,132 @@
+id: docker-nat-incident
+title: "Sự cố mất kết nối tới cổng đã publish trên Docker"
+module: 11
+competencies:
+  - net.11.docker-nat-rules
+kind: incident
+level: 2
+minutes: 20
+order: 3
+env: dind
+objectives:
+  - "Kiểm tra trạng thái container, ánh xạ cổng và rule NAT của Docker bằng docker inspect và iptables"
+  - "Khoanh vùng điểm nghẽn trên đường đi gói tin giữa hai mạng Docker qua cổng publish"
+  - "Khôi phục kết nối từ client tới dịch vụ web mà không thay đổi cấu trúc mạng hay container"
+setup:
+  steps:
+    - node: dind
+      argv:
+        - /usr/sbin/iptables
+        - -F
+        - DOCKER-USER
+    - node: dind
+      argv:
+        - /usr/local/bin/docker
+        - network
+        - create
+        - --driver
+        - bridge
+        - --subnet
+        - 10.11.2.0/24
+        - web-net
+    - node: dind
+      argv:
+        - /usr/local/bin/docker
+        - network
+        - create
+        - --driver
+        - bridge
+        - --subnet
+        - 10.11.3.0/24
+        - client-net
+    - node: dind
+      argv:
+        - /usr/local/bin/docker
+        - run
+        - -d
+        - --name
+        - web
+        - --network
+        - web-net
+        - -p
+        - "8080:80"
+        - nginx:1.30.9-alpine
+    - node: dind
+      argv:
+        - /usr/local/bin/docker
+        - run
+        - -d
+        - --name
+        - client
+        - --network
+        - client-net
+        - busybox:1.37
+        - sleep
+        - "3600"
+    - node: dind
+      argv:
+        - /usr/sbin/iptables
+        - -I
+        - DOCKER-USER
+        - -s
+        - 10.11.3.0/24
+        - -d
+        - 10.11.2.0/24
+        - -p
+        - tcp
+        - --dport
+        - "80"
+        - -j
+        - DROP
+checks:
+  - id: client-http-web
+    description: "Container client truy cập được http://10.11.3.1:8080/ và nhận phản hồi Welcome to nginx!"
+    failMessage: "Container client chưa truy cập được http://10.11.3.1:8080/ hoặc kết nối bị timeout"
+    type: exec-output
+    node: dind
+    argv:
+      - /usr/local/bin/docker
+      - exec
+      - client
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - "http://10.11.3.1:8080/"
+    contains: "Welcome to nginx!"
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: nat-dnat-preserved
+    description: "Rule DNAT cổng 8080 -> 10.11.2.x:80 của Docker vẫn được giữ nguyên"
+    failMessage: "Rule DNAT của container web trong chain DOCKER bị xoá hoặc sai cổng"
+    atStart: pass
+    type: exec-output
+    node: dind
+    argv:
+      - /usr/sbin/iptables
+      - -t
+      - nat
+      - -S
+      - DOCKER
+    regex: "--dport 8080 -j DNAT --to-destination 10\\.11\\.2\\.\\d+:80"
+    timeoutMs: 3000
+    retryMs: 1000
+  - id: client-network-preserved
+    description: "Container client vẫn chỉ gắn vào mạng client-net như ban đầu"
+    failMessage: "Container client không còn nằm riêng trên mạng client-net"
+    atStart: pass
+    type: exec-output
+    node: dind
+    argv:
+      - /usr/local/bin/docker
+      - inspect
+      - -f
+      - "{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}"
+      - client
+    regex: "^client-net\\r?\\n?$"
+    timeoutMs: 3000
+    retryMs: 1000
+hints:
+  - "Thử gọi dịch vụ từ container client (docker exec client wget -qO- -T 3 http://10.11.3.1:8080/): kết nối bị timeout dù docker ps và docker port web vẫn báo web đang chạy và publish 80/tcp -> 0.0.0.0:8080."
+  - "Kiểm tra cả bảng nat (iptables -t nat -S DOCKER) lẫn bảng filter (iptables -nvL FORWARD và iptables -nvL DOCKER-USER) xem gói tin có bị chặn sau bước DNAT hay không."
+  - "Xem rule trong chain DOCKER-USER bằng iptables -nvL DOCKER-USER --line-numbers và xoá rule đang chặn lưu lượng tới cổng 80 bằng iptables -D DOCKER-USER <số_thứ_tự>."

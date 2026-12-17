@@ -1,0 +1,12 @@
+steps:
+  - node: dind
+    argv:
+      - /usr/local/bin/docker
+      - run
+      - -d
+      - --name
+      - web
+      - -p
+      - "8080:80"
+      - nginx:1.30.9-alpine
+explanation: "Khởi chạy container nginx:1.30.9-alpine tên web trên mạng bridge mặc định với cờ -p 8080:80. Docker tự tạo rule DNAT trong chain DOCKER (bảng nat) để chuyển lưu lượng cổng 8080 vào cổng 80 của container, đồng thời các container khác trên bridge vẫn gọi trực tiếp được qua IP nội bộ của web."
