@@ -1,0 +1,207 @@
+id: gateway-netpol
+title: "Định tuyến Gateway API và kiểm soát truy cập bằng NetworkPolicy"
+module: 12
+competencies:
+  - net.12.ingress-gateway-netpol
+kind: guided
+level: 3
+minutes: 25
+order: 4
+env: k8s
+namespaces:
+  - lab-gw-netpol
+objectives:
+  - "Tạo EnvoyProxy (kiểu ClusterIP), Gateway và HTTPRoute để định tuyến lưu lượng HTTP theo Host và đường dẫn qua Envoy Gateway"
+  - "Viết NetworkPolicy giới hạn chỉ Pod hợp lệ và Envoy proxy được phép truy cập backend"
+  - "Kiểm chứng luồng lưu lượng thực tế: qua Gateway đúng Host/path thì thành công, Pod bị chặn gọi trực tiếp thì bị từ chối"
+setup:
+  steps:
+    - node: workstation
+      argv:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+          cat <<'EOF' | $K apply -f -
+          apiVersion: gateway.networking.k8s.io/v1
+          kind: GatewayClass
+          metadata:
+            name: eg
+          spec:
+            controllerName: gateway.envoyproxy.io/gatewayclass-controller
+          EOF
+          cat <<'EOF' | $K -n lab-gw-netpol apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: web
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: web
+            template:
+              metadata:
+                labels:
+                  app: web
+              spec:
+                containers:
+                  - name: nginx
+                    image: nginx:1.30.9-alpine
+                    imagePullPolicy: IfNotPresent
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: web-svc
+          spec:
+            type: ClusterIP
+            selector:
+              app: web
+            ports:
+              - name: http
+                port: 80
+                targetPort: 80
+          ---
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: client-allowed
+            labels:
+              access: allowed
+          spec:
+            containers:
+              - name: busybox
+                image: busybox:1.37
+                imagePullPolicy: IfNotPresent
+                command: ["sleep", "3600"]
+          ---
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: client-blocked
+            labels:
+              access: blocked
+          spec:
+            containers:
+              - name: busybox
+                image: busybox:1.37
+                imagePullPolicy: IfNotPresent
+                command: ["sleep", "3600"]
+          EOF
+          $K -n lab-gw-netpol wait --for=condition=Available deployment/web --timeout=90s
+          $K -n lab-gw-netpol wait --for=condition=Ready pod/client-allowed pod/client-blocked --timeout=90s
+checks:
+  - id: backend-ready
+    description: "Deployment web trong lab-gw-netpol đang chạy sẵn sàng"
+    failMessage: "Deployment web chưa có bản sao nào sẵn sàng"
+    type: resource
+    resource:
+      kind: Deployment
+      name: web
+      namespace: lab-gw-netpol
+    jsonpath: "{.status.availableReplicas}"
+    equals: "1"
+    atStart: pass
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: gateway-programmed
+    description: "Gateway web-gw trong lab-gw-netpol đã được Envoy Gateway lập trình (Programmed=True)"
+    failMessage: "Gateway web-gw chưa tồn tại hoặc chưa đạt trạng thái Programmed=True"
+    type: resource
+    resource:
+      kind: Gateway
+      name: web-gw
+      namespace: lab-gw-netpol
+    jsonpath: '{.status.conditions[?(@.type=="Programmed")].status}'
+    equals: "True"
+    timeoutMs: 5000
+    retryMs: 3000
+  - id: proxy-service-clusterip
+    description: "Service của Envoy proxy cho web-gw dùng kiểu ClusterIP (qua EnvoyProxy parametersRef), không tạo LoadBalancer"
+    failMessage: "Service của Envoy proxy chưa phải kiểu ClusterIP — hãy gắn EnvoyProxy với provider.kubernetes.envoyService.type: ClusterIP"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - envoy-gateway-system
+      - get
+      - svc
+      - -l
+      - gateway.envoyproxy.io/owning-gateway-name=web-gw,gateway.envoyproxy.io/owning-gateway-namespace=lab-gw-netpol
+      - -o
+      - jsonpath={.items[0].spec.type}
+    equals: "ClusterIP"
+    timeoutMs: 5000
+    retryMs: 3000
+  - id: httproute-through-gateway
+    description: "HTTPRoute định tuyến qua Gateway với Host app.example và đường dẫn /app tới web-svc (từ chối Host/đường dẫn khác)"
+    failMessage: "Yêu cầu qua Envoy Gateway với Host: app.example và đường dẫn /app chưa trả về backend hoặc không lọc đúng Host/đường dẫn"
+    type: exec-output
+    node: workstation
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        proxy_svc=$($K -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=web-gw,gateway.envoyproxy.io/owning-gateway-namespace=lab-gw-netpol -o jsonpath='{.items[0].metadata.name}')
+        [ -n "$proxy_svc" ]
+        proxy_url="http://${proxy_svc}.envoy-gateway-system.svc.cluster.local"
+        if $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 --header="Host: wrong.example" "${proxy_url}/app" >/dev/null 2>&1; then
+          exit 1
+        fi
+        if $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 --header="Host: app.example" "${proxy_url}/wrong" >/dev/null 2>&1; then
+          exit 1
+        fi
+        $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 --header="Host: app.example" "${proxy_url}/app"
+    contains: "Welcome to nginx!"
+    timeoutMs: 10000
+    retryMs: 3000
+  - id: netpol-exists
+    description: "Có NetworkPolicy trong lab-gw-netpol áp dụng cho các Pod app=web với danh sách nguồn ingress cụ thể"
+    failMessage: "Chưa tìm thấy NetworkPolicy chọn app=web có luật ingress cụ thể trong lab-gw-netpol"
+    type: exec-output
+    node: workstation
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        name=$($K -n lab-gw-netpol get networkpolicy -o jsonpath='{.items[?(@.spec.podSelector.matchLabels.app=="web")].metadata.name}')
+        [ -n "$name" ]
+        from_val=$($K -n lab-gw-netpol get networkpolicy -o jsonpath='{.items[?(@.spec.podSelector.matchLabels.app=="web")].spec.ingress[*].from[*]}')
+        [ -n "$from_val" ]
+        echo "NETPOL_OK:$name"
+    contains: "NETPOL_OK:"
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: netpol-enforces-access
+    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked"
+    failMessage: "NetworkPolicy chưa chặn được client-blocked hoặc đang chặn nhầm client-allowed"
+    type: exec-output
+    node: workstation
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        if $K -n lab-gw-netpol exec client-blocked -- wget -qO- -T 3 http://web-svc/ >/dev/null 2>&1; then
+          exit 1
+        fi
+        $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 http://web-svc/
+    contains: "Welcome to nginx!"
+    timeoutMs: 10000
+    retryMs: 3000
+hints:
+  - "Tạo EnvoyProxy tên clusterip-proxy trong lab-gw-netpol với spec.provider.type: Kubernetes và spec.provider.kubernetes.envoyService.type: ClusterIP, rồi gắn vào Gateway web-gw qua spec.infrastructure.parametersRef."
+  - "Tạo HTTPRoute trỏ parentRefs tới web-gw với hostnames: [\"app.example\"], khớp PathPrefix /app và dùng filter URLRewrite (ReplacePrefixMatch -> /) tới backendRefs web-svc cổng 80."
+  - "Tạo NetworkPolicy cho podSelector app=web (policyTypes: [Ingress]) cho phép hai nguồn tới TCP 80: Pod có nhãn access=allowed trong lab-gw-netpol, và Pod proxy của web-gw trong namespace envoy-gateway-system (nhãn kubernetes.io/metadata.name: envoy-gateway-system và podSelector gateway.envoyproxy.io/owning-gateway-name: web-gw)."
