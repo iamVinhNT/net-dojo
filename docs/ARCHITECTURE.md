@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v6.0    Updated: 2026-12-17 20:45 +0700
+Doc: NETDOJO-ARC-001    Version: v6.1    Updated: 2026-12-17 20:40 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v6.1: C-D7, kubectl chỉ chạy trong workstation; kubeconfig nội bộ.
 
 v6.0: giai đoạn C (spec `docs/specs/2026-12-17-phase4-stage-c.md`, plan NETDOJO-PLN-006): đích của step và check theo env, check `resource`, namespace của lab k8s, tên cluster, file khóa phiên bản, job, route xem node kind (C-D1…C-D6); D5 đã kiểm đạt trên Docker 29 (spike S5). Hợp đồng ở `packages/shared/src/{lab,api}.ts`.
 
@@ -310,3 +312,4 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-17 — C-D4: Phiên bản ghim trong `versions/tools.lock.json` (kind v0.33.0, kubectl v1.37.0, ttyd 1.7.7, sha256 như Kube Dojo `ce7085b`) và `versions/images.lock.json` (digest image dind, node kind, image lab, Envoy Gateway v1.10.0 cùng sha256 của `install.yaml`). Image chưa có trên host được `docker pull` theo digest ở bước chuẩn bị lần đầu (cần mạng một lần, như `sandbox:build`); lab không bao giờ kéo image.
 - 2026-12-17 — C-D5: Job nền và SSE chép từ Kube Dojo `apps/api/src/jobs/`; mỗi env tối đa một job đang chạy; `EnvState` có thêm `creating` và `error` kèm `jobId` và `error`.
 - 2026-12-17 — C-D6: Giai đoạn C chạy bằng Orca worker; thứ tự gộp: hợp đồng (`packages/shared`), runtime và API, rồi web và lab. Worker không sửa `packages/shared`.
+- 2026-12-17 — C-D7: Mọi lệnh kubectl của app chạy trong workstation, không chạy trên host: user `dojo` (uid:gid `1000:1000`, chép từ Kube Dojo `ce7085b`), kubeconfig mount read-only ở `/etc/net-dojo/kubeconfig`. Vì vậy `.data/kubeconfig` chứa kubeconfig nội bộ của cluster (`kind get kubeconfig --internal`, server `https://<cluster>-control-plane:6443`), ghi lại sau khi `kind create cluster --kubeconfig .data/kubeconfig`. Đích `workstation` của C-D1 chạy `docker exec --user 1000:1000 net-dojo-workstation <argv>` — loại: kubectl trên host (thêm một đường chạy binary trên host và cần kubeconfig thứ hai).
