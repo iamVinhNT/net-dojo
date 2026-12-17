@@ -323,7 +323,7 @@ Depends on: T2
 Write scope (sole owner): `images/workstation/`, `apps/api/src/env/workstation.ts`, test tương ứng
 Off limits: `env/k8s.ts`
 Shared interface/resource: Docker host (khóa `flock`)
-Status: todo
+Status: dispatched `ctx_51a378c513d7`
 
 ### Task 10 (`sc-k8s-cluster`): Tạo và xóa cluster kind
 Type: implement    Size: L
@@ -344,7 +344,7 @@ Depends on: T0 (gate D5), T2, T3
 Write scope (sole owner): `apps/api/src/env/k8s.ts`, `apps/api/test/env-k8s.test.ts`, `tests/int/k8s-env.int.test.ts`
 Off limits: `env/workstation.ts`, `routes/`
 Shared interface/resource: Docker host (khóa `flock`), test_RAM 3 GiB
-Status: todo
+Status: dispatched `ctx_7d364fb99fff`
 
 ### Task 11 (`sc-dind-runtime`): Chạy lab dind, terminal dind, route env dind
 Type: implement    Size: L
@@ -546,3 +546,4 @@ Không có câu nào chặn plan. OQ1 và OQ2 của spec được T0 trả lời
 | 2026-12-17 20:43 | T3 xong; start T6. Sửa `check-context.sh` (`2271108`) cho worktree thiếu `sources/` | 22 | 4,56 | 14,4 GiB | 4 (RAM_free 9,4 GiB sau khi trừ 1 GiB test dind của T4) | 4 |
 | 2026-12-17 20:48 | T2, T5 xong; start T7 | 22 | 13,50 | 14,3 GiB | 4 (CPU_free 8,5 → 4) | 4 |
 | 2026-12-17 20:52 | T3 gộp và dọn; start T8 | 22 | 13,37 | 15,6 GiB | 4 | 4 |
+| 2026-12-17 20:58 | Start wave 2 lượt 1: T10, T9 (T11 chờ T4) | 22 | 7,92 | 14,8 GiB | 4 (RAM_free 9,8 GiB trước T10; 6,8 GiB sau khi tính 3 GiB kind) | 3 |
