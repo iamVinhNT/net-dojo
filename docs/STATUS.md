@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-17 08:30 +0700. Lộ trình theo skill `new-project`.
+Cập nhật: 2026-12-17 11:45 +0700. Lộ trình theo skill `new-project`.
 
 | Phase | Trạng thái | Bằng chứng |
 |---|---|---|
@@ -46,6 +46,6 @@ Giai đoạn A xong (2026-12-16), chưa push. Checkpoint cuối:
 
 - 21 lab module 4–10, bộ đề `net-mock-1` (8 sự cố module 3–10), trang Exam và Result, engine thi. Mỗi module và bộ đề qua `lab-content-reviewer` tối đa hai vòng; m09 và m10 lead kiểm phần sửa cuối.
 - Người dùng chọn (2026-12-17): check giữ nền (`atStart: pass`) không có điểm, fail thì sự cố về 0%. Design 1.2, ARCHITECTURE v5.1.
-- Follow-up chuyển sang giai đoạn C: xem `livrables/reviews/2026-12-17-stage-b-r1.md` và `-r2.md` (tiêu đề sự cố bị cắt, empty state khi đang thi, link "Review module N", 404 terminal sau Start, PID namespace chung giữa 8 sự cố, sandbox còn chạy sau Submit, Submit quá hạn gặp `EXAM_BUSY`, mock bị xóa khi đang thi). Follow-up cũ của từng module ghi trong plan giai đoạn B.
+- Gia cố cuối giai đoạn B (spec `docs/specs/2026-12-17-stage-b-hardening.md`, plan cùng tên): đã làm các follow-up của review giai đoạn B, trừ PID namespace và `/srv/lab` riêng cho từng sự cố (Q-BH1, để sau). Trạng thái review và verify ghi trong Task 6 của plan.
 
 Tiếp theo: người dùng duyệt giai đoạn B (gộp `phase4-stage-b` vào `main` và push do người dùng quyết), rồi sang giai đoạn C. Q1 giấy phép nguồn vẫn mở. Follow-up cũ: luật lint chưa thấy spread và options từ biến (`exec.ts` phải review tay); `DOCKER_HOST` mặc định cho kind (giai đoạn C).

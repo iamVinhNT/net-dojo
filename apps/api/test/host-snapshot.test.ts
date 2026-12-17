@@ -3,6 +3,7 @@ import {
   buildHostSnapshot,
   filterIgnoredHostLinks,
   parseForeignBridgeNames,
+  withoutTransientForeignBridges,
   isDockerBridgeName,
   isOnlyVethDiff,
   parseTestNetworkBridgeNames,
@@ -79,6 +80,7 @@ describe('host-snapshot veth filter (AC12)', () => {
         ipv4ConfAllForwarding: '0',
         ipv6ConfAllForwarding: '0',
       },
+      foreignBridges: [],
     };
     const withTransientVeth: HostSnapshot = {
       ...base,
@@ -140,17 +142,39 @@ describe('host-snapshot ignores foreign Docker networks and IPv6 temporary addre
   });
   const opts = (foreign: string[]) => ({ testBridges: new Set<string>(), foreignBridges: new Set(foreign) });
 
-  it('ignores a foreign Docker bridge, its veths and its routes', () => {
-    const before = buildHostSnapshot(raw({}) as never, opts([]));
-    const after = buildHostSnapshot(
-      raw({
-        links: [{ ifname: 'br-f0354cc33590' }, { ifname: 'veth1234567', master: 'br-f0354cc33590' }],
-        addrs: [{ ifname: 'br-f0354cc33590', addr_info: [{ family: 'inet', local: '172.20.0.1', prefixlen: 16 }] }],
-        r4: [{ dst: '172.20.0.0/16', dev: 'br-f0354cc33590' }],
-      }) as never,
-      opts(['br-f0354cc33590']),
-    );
-    expect(after).toEqual(before);
+  const foreignNet = (extra: { addr?: string; r4?: unknown[] } = {}) =>
+    raw({
+      links: [{ ifname: 'br-f0354cc33590' }, { ifname: 'veth1234567', master: 'br-f0354cc33590' }],
+      addrs: [{ ifname: 'br-f0354cc33590', addr_info: [{ family: 'inet', local: extra.addr ?? '172.20.0.1', prefixlen: 16 }] }],
+      r4: [{ dst: '172.20.0.0/16', dev: 'br-f0354cc33590' }, ...(extra.r4 ?? [])],
+    });
+  const fb = opts(['br-f0354cc33590']);
+
+  it('ignores a foreign Docker bridge that came or went, with its veths and routes', () => {
+    const before = buildHostSnapshot(raw({}) as never, fb);
+    const after = buildHostSnapshot(foreignNet() as never, fb);
+    const [b, a] = withoutTransientForeignBridges(before, after);
+    expect(a).toEqual(b);
+    const [b2, a2] = withoutTransientForeignBridges(after, before);
+    expect(a2).toEqual(b2);
+  });
+
+  it('ignores veths joining a foreign bridge present in both snapshots', () => {
+    const before = buildHostSnapshot(foreignNet() as never, fb);
+    const plusVeth = foreignNet();
+    plusVeth.links.push({ ifname: 'vethabcdef0', master: 'br-f0354cc33590' } as never);
+    const [b, a] = withoutTransientForeignBridges(before, buildHostSnapshot(plusVeth as never, fb));
+    expect(a).toEqual(b);
+  });
+
+  it('still reports a route or address added on a foreign bridge present in both snapshots', () => {
+    const before = buildHostSnapshot(foreignNet() as never, fb);
+    const withRoute = buildHostSnapshot(foreignNet({ r4: [{ dst: '203.0.113.0/24', dev: 'br-f0354cc33590' }] }) as never, fb);
+    const [b, a] = withoutTransientForeignBridges(before, withRoute);
+    expect(a).not.toEqual(b);
+    const withAddr = buildHostSnapshot(foreignNet({ addr: '172.20.0.2' }) as never, fb);
+    const [b2, a2] = withoutTransientForeignBridges(before, withAddr);
+    expect(a2).not.toEqual(b2);
   });
 
   it('ignores a rotated IPv6 temporary address but not a changed stable one', () => {

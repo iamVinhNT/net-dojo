@@ -10,6 +10,7 @@
 - Route `/api/terminal/*`, kể cả GET, kiểm Origin và Sec-Fetch-Site; danh sách phiên không còn trả token; regex `exec-output` chỉ chạy trên 64 KiB đầu và regex lab có lookahead được neo; credential ttyd không còn trong argv của tiến trình API chạy trên host ([chi tiết](change-log/2026-12-16-1701-stage-a-hardening-h4.md)).
 
 ### Fixed
+- Gia cố cuối giai đoạn B: vòng đời thi không kẹt (Submit sau hạn, phiên mất bộ đề, xóa sandbox khi thi xong, không mở shell lúc chấm), điểm lưu làm tròn xuống và nhãn "Broke a working part", UI trang thi, host-diff bỏ qua network Docker ngoài và IPv6 tạm thời, đối chứng ipvlan l3 ổn định, lối tắt và check sai của lab m05–m10 và bộ đề ([chi tiết](change-log/2026-12-17-1130-stage-b-hardening.md)).
 - Regex conntrack và nft của module 3 chạy tuyến tính, chấp nhận dòng có accounting; test ngân sách thời gian cho mọi regex lab ([chi tiết](change-log/2026-12-16-2126-m03-regex-budget.md)).
 - Tiến độ lab không mất mà không báo (`progressSaved: false`, hồi phục sau file hỏng, Check lỗi hạ tầng không tính lượt, Start lỗi giữ lab đang chạy); badge Passed lấy từ tiến độ đã lưu; topology xếp chồng không còn cạnh chạy sau box và nhãn đè nhau; viền focus cho hint, solution, Check results ([chi tiết](change-log/2026-12-16-1525-stage-a-hardening-h3.md)).
 

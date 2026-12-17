@@ -142,6 +142,26 @@ describe('Terminal while the exam owns the sandbox', () => {
     expect(session.node).toBe(examNode);
   });
 
+  it('a shell whose exam ended while ttyd started is killed, not registered (sandbox review r1 follow-up 3)', async () => {
+    let killed = 0;
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.18.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => void killed++,
+    });
+    const owner: ExamOwner = { nodes: new Set([examNode]), incidents: new Set([incident.id]), current: incident };
+    let ended = false;
+    await expect(
+      startSession('sandbox', examNode, {
+        runtime: runtime(),
+        examOwner: () => (ended ? null : owner),
+        waitForTtyd: async () => ((ended = true), true),
+      }),
+    ).rejects.toBeInstanceOf(EnvNotReadyError);
+    expect(killed).toBe(1);
+  });
+
   it('without an exam, no running lab still means 409', async () => {
     await expect(startSession('sandbox', examNode, { runtime: runtime(), examOwner: () => null })).rejects.toBeInstanceOf(
       EnvNotReadyError,

@@ -27,7 +27,7 @@ Trên các bản phân phối Linux hiện đại (như Debian 12), lệnh `ipta
 
 | Mục đích | Cú pháp `iptables` | Kết quả từ `iptables-translate` / `nft` |
 |---|---|---|
-| Chặn mặc định đầu vào | `iptables -P INPUT DROP` | `iptables-translate` (iptables-nft 1.8.9) in `Translation not implemented` và trả mã thoát 1; trong `nft`, đặt `policy drop;` khi khai báo chain `input` |
+| Chặn mặc định đầu vào | `iptables -P INPUT DROP` | `iptables-translate` (iptables-nft 1.8.9) in `Translation not implemented` ra stderr và trả mã thoát 1 (trên terminal bạn có thể thấy dòng `nft Translation not implemented`, vì chữ `nft ` được in ra stdout trước); trong `nft`, đặt `policy drop;` khi khai báo chain `input` |
 | Cho phép loopback | `iptables -A INPUT -i lo -j ACCEPT` | `nft 'add rule ip filter INPUT iifname "lo" counter accept'` |
 | Mở cổng TCP 80 | `iptables -A INPUT -p tcp --dport 80 -j ACCEPT` | `nft 'add rule ip filter INPUT tcp dport 80 counter accept'` |
 | Chặn cổng TCP 8080 | `iptables -A INPUT -p tcp --dport 8080 -j DROP` | `nft 'add rule ip filter INPUT tcp dport 8080 counter drop'` |

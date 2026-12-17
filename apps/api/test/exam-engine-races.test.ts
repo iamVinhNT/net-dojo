@@ -220,6 +220,20 @@ it('AC4: orphan cleanup holds the sandbox lock while terminals close, so a lab S
   acquireSandboxLock()();
 });
 
+it('AC4: an orphan found while the lock is held ends the session but leaves the sandbox to the holder', async () => {
+  let list = mocks;
+  let removed = 0;
+  const { e } = engine({ getMocks: () => list, deleteSandbox: async () => void removed++ });
+  e.start(mocks[0]!.id);
+  await e.whenStarted();
+  const release = acquireSandboxLock();
+  list = [];
+  expect(e.gateClosed()).toBe(false);
+  expect((await e.session()).session).toBeNull();
+  expect(removed).toBe(0);
+  release();
+});
+
 it('AC5: the sandbox is removed once after Submit, after time-out and after Abandon', async () => {
   const evaluateChecks = (async () => ({ checks: [] })) as unknown as EvaluateChecksFn;
   for (const end of ['submit', 'time', 'abandon'] as const) {

@@ -340,7 +340,8 @@ export async function startSession(
 
   return withSandboxLock(async () => {
     // The exam owns the sandbox: a shell may open on any node of its 8 incidents.
-    const exam = (opts.examOwner ?? (() => getExamEngine().owner()))();
+    const examOwner = opts.examOwner ?? (() => getExamEngine().owner());
+    const exam = examOwner();
     if (exam) {
       if (!exam.nodes.has(node)) {
         throw new TerminalBadRequestError(`Node "${node}" is not in the running exam`);
@@ -393,6 +394,13 @@ export async function startSession(
     if (!ready) {
       await activeDockerOps.killTtyd(containerName, ip, port).catch(() => {});
       throw new TerminalStartFailedError('ttyd did not start listening within timeout');
+    }
+
+    // The deadline may pass while ttyd starts; the expiry closes terminals before this shell is
+    // registered, so re-check and do not leave a shell open after the exam ended.
+    if (exam && !examOwner()) {
+      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => {});
+      throw new EnvNotReadyError('The exam ended while the terminal was starting');
     }
 
     const now = Date.now();

@@ -28,14 +28,17 @@ Status: done, chờ review. Unit web 68/68; e2e mới (AC8, AC11, AC12) qua trê
 ### Task 4: Harness
 Covers: AC13, AC14
 Verify: `apps/api/test/host-snapshot.test.ts`; `sandbox-egress.int.test.ts` 5 lần
-Status: done, chờ review.
+Status: done; review sandbox vòng 1 PASS (egress 5/5).
 - AC13: `buildHostSnapshot` thuần, bỏ qua bridge của network Docker không mang tên `net-dojo-*` (lấy từ `docker network ls/inspect`) và địa chỉ IPv6 `temporary`; unit 8/8.
 - AC14: nguyên nhân gốc là slave ipvlan l3 gửi qua `eth0` nhưng ARP reply tới IP của slave đi vào slave (NOARP), nên netns gốc của container không học được MAC gateway. Probe chỉ qua khi entry đó có sẵn từ trước. Chạy riêng ca l3 trên container mới: fail 3/3; làm nóng bằng ping từ netns gốc: qua 3/3. Sửa: làm nóng trước probe l3, và assert bước làm nóng, để ca "bị chặn" không qua sai. Chạy cả file 5/5.
 
 ### Task 5: Nội dung lab và bộ đề
 Covers: AC15–AC21
 Verify: `npm run labs:validate`; `lab-regex-budget.test.ts`; harness của lab có check đổi (chạy trong `verify full`)
-Status: todo
+Status: done, sửa theo review vòng 1, chờ vòng 2.
+- AC18 lệch chữ so với spec: thay vì token sinh lúc setup (người học đọc được file rồi chép lại), check gửi nonce ngẫu nhiên mỗi lần Check và đòi backend đã ghi nonce đó. Thử trong container: lời giải qua, `echo_sleep` (đã nạp module) trượt.
+- Vòng 1 lab-content BLOCK hai chỗ, đã sửa kèm unit test: regex issuer m06 nhận `CN=Lab Root CA` ở mọi vị trí RDN; regex i3 bỏ TTL 30 để mô tả "trả lời từ bộ nhớ đệm" đúng. Thêm follow-up nhỏ: m05 tự luyện `NS`, m07 ghi chú stderr và dạng `vmap`.
+- Giới hạn đã biết (Q-BH1, `/srv/lab` dùng chung): nginx trên proxy có thể ghi nonce vào `/srv/lab/backend/nonces.log` qua `access_log`, hoặc chuyển yêu cầu tới backend bằng `mirror`. Cả hai là lách cố ý; để sau cùng việc tách `/srv/lab`.
 
 ### Task 6: Review và verify cuối
 Covers: AC22
@@ -46,7 +49,12 @@ Mô tả: review bằng subagent:
 
 Mỗi lượt tối đa hai vòng. Sau đó chạy `verify full` một lần. Cuối cùng cập nhật `docs/STATUS.md`, change-log và `CHANGELOG.md`.
 
-Status: todo
+Status: đang làm. Review vòng 1 (2026-12-17):
+- correctness: PASS. Sửa follow-up 2 (dọn phiên mồ côi lấy khóa trước khi đóng terminal), commit `77b7677`.
+- UI: PASS. Thêm e2e cho AC9 và panel Topology của AC10, commit `4d4aab2`.
+- sandbox-isolation: PASS. Sửa follow-up 1 (host-diff chỉ bỏ bridge ngoài xuất hiện hoặc biến mất giữa hai ảnh, bridge có ở cả hai vẫn so), 3 (shell mở xong sau hạn thì bị kill), 4 (test nhánh khóa bận của AC4).
+- lab-content: BLOCK m06 và i3, đã sửa (xem Task 5).
+- Còn mở, để sau: test host-diff chưa báo khi app tạo network không mang tiền tố như `kind` (D7, giai đoạn C); `ExamGatedControl` chưa có tên truy cập; tên sự cố dài trên trang Result chưa có `title`.
 
 ## Để sau
 

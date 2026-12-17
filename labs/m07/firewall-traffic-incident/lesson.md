@@ -46,7 +46,7 @@ curl -s http://10.70.4.20/
 nc -zv -w2 10.70.4.20 8080
 ```
 
-2. Trên `router`, xác nhận `nft list chain inet fw forward` vẫn còn `policy drop;` và `ct state established,related accept` (tránh dùng cờ `-n` vì `nft -n` in `ct state` dưới dạng mã hex `0x2,0x4`).
+2. Trên `router`, xác nhận `nft list chain inet fw forward` vẫn còn `policy drop;` và `ct state established,related accept` (hoặc dạng `ct state vmap { ... established : accept, related : accept ... }` tương đương; tránh dùng cờ `-n` vì `nft -n` in `ct state` dưới dạng mã hex `0x2,0x4`).
 
 ## Nguồn
 

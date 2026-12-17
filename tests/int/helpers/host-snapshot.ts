@@ -37,6 +37,8 @@ export interface HostSnapshot {
   routesV6: IpRouteEntry[];
   resolvConf: string;
   sysctls: HostSysctls;
+  /** Bridges of Docker networks not named net-dojo-*, kept so a comparison can drop the ones that came or went. */
+  foreignBridges: string[];
 }
 
 export interface HostBaseline {
@@ -51,21 +53,23 @@ export function isDockerBridgeName(name: string): boolean {
  * Returns interface names to ignore in host-diff:
  * - our own test bridges and any interface whose master is one of them
  * - veth* interfaces whose master is a baseline bridge or a Docker bridge (AC12)
+ * - any interface whose master is a foreign bridge (AC13); the foreign bridge itself stays, see
+ *   withoutTransientForeignBridges
  */
 export function filterIgnoredHostLinks(
   links: readonly IpLinkEntry[],
   opts: {
     testBridges: ReadonlySet<string>;
     baselineBridges?: ReadonlySet<string>;
-    /** Bridges of Docker networks the app does not own (not named net-dojo-*): never the app's doing (AC13). */
+    /** Bridges of Docker networks the app does not own (not named net-dojo-*): their ports come and go (AC13). */
     foreignBridges?: ReadonlySet<string>;
   },
 ): Set<string> {
-  const skip = new Set([...opts.testBridges, ...(opts.foreignBridges ?? [])]);
+  const skip = opts.testBridges;
   const ignored = new Set<string>(skip);
 
   for (const entry of links) {
-    if (skip.has(entry.ifname) || (entry.master && skip.has(entry.master))) {
+    if (skip.has(entry.ifname) || (entry.master && (skip.has(entry.master) || opts.foreignBridges?.has(entry.master)))) {
       ignored.add(entry.ifname);
       continue;
     }
@@ -222,7 +226,26 @@ export function buildHostSnapshot(
     routesV6: raw.routesV6.filter((r) => !isIgnoredDev(r.dev)).map(normalizeRoute),
     resolvConf: raw.resolvConf,
     sysctls: raw.sysctls,
+    foreignBridges: [...(opts.foreignBridges ?? [])].filter((b) => raw.links.some((l) => l.ifname === b)).sort(),
   };
+}
+
+/**
+ * Drops, from both snapshots, the foreign bridges present in only one of them (another project's
+ * network created or removed meanwhile, AC13). A foreign bridge present in both is still compared, so a
+ * route or address added on docker0 or an existing br-* is reported.
+ */
+export function withoutTransientForeignBridges(before: HostSnapshot, after: HostSnapshot): [HostSnapshot, HostSnapshot] {
+  const transient = new Set(symmetricDiffStrings(before.foreignBridges, after.foreignBridges));
+  const strip = (s: HostSnapshot): HostSnapshot => ({
+    ...s,
+    links: s.links.filter((n) => !transient.has(n)),
+    addrs: s.addrs.filter((a) => !transient.has(a.ifname)),
+    routesV4: s.routesV4.filter((r) => !(r.dev && transient.has(r.dev))),
+    routesV6: s.routesV6.filter((r) => !(r.dev && transient.has(r.dev))),
+    foreignBridges: s.foreignBridges.filter((n) => !transient.has(n)),
+  });
+  return [strip(before), strip(after)];
 }
 
 export async function takeHostSnapshot(
@@ -300,10 +323,10 @@ export async function assertHostSnapshotUnchanged(
   before: HostSnapshot,
   takeAfter: () => Promise<HostSnapshot>,
 ): Promise<void> {
-  let after = await takeAfter();
-  if (JSON.stringify(after) !== JSON.stringify(before) && isOnlyVethDiff(before, after)) {
+  let [b, after] = withoutTransientForeignBridges(before, await takeAfter());
+  if (JSON.stringify(after) !== JSON.stringify(b) && isOnlyVethDiff(b, after)) {
     // Flake guard: transient masterless veth from another container starting on this machine.
-    after = await takeAfter();
+    [b, after] = withoutTransientForeignBridges(before, await takeAfter());
   }
-  expect(after).toEqual(before);
+  expect(after).toEqual(b);
 }

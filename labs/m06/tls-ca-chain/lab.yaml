@@ -95,8 +95,9 @@ checks:
       - /bin/bash
       - -c
       - 's=$(/usr/bin/openssl x509 -in /srv/lab/web/pki/www.crt -noout -subject -nameopt RFC2253); i=$(/usr/bin/openssl x509 -in /srv/lab/web/pki/www.crt -noout -issuer -nameopt RFC2253); [ "${s#subject=}" != "${i#issuer=}" ] && echo "$i"'
-    # RFC 2253 prints the most specific RDN first, so a CA named "O=Lab, CN=Lab Root CA" also passes.
-    regex: "^issuer=CN=Lab Root CA(,|$)"
+    # RFC 2253 reverses the -subj order, so CN may sit anywhere: "/CN=Lab Root CA/O=Lab" prints
+    # issuer=O=Lab,CN=Lab Root CA. Match CN=Lab Root CA as a whole RDN at any position.
+    regex: "^issuer=(?:[^\\n]*,)?CN=Lab Root CA(?:,|$)"
     timeoutMs: 2000
     retryMs: 2000
   - id: https-curl-verified

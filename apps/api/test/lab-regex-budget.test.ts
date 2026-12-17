@@ -189,3 +189,34 @@ describe('mock i4 SAN regex', () => {
     expect(re.test(out('DNS:myapp.example'))).toBe(false);
   });
 });
+
+// Lab content review round 1 (stage B hardening): m06 issuer with CN at any RDN position; i3 needs a cached TTL.
+describe('m06 issuer and mock i3 cache regexes', () => {
+  const all = validateLabs(defaultLabsDir());
+  const regexOf = (labId: string, checkId: string) => {
+    const lab = [...all.labs, ...all.mocks.flatMap((m) => m.labs)].find((l) => l.id === labId || l.id.startsWith(labId));
+    const check = lab?.checks.find((c) => c.id === checkId);
+    if (check?.type !== 'exec-output' || check.regex === undefined) throw new Error(`${labId}/${checkId} has no regex`);
+    return new RegExp(check.regex);
+  };
+
+  it('m06 accepts CN=Lab Root CA as a whole RDN at any position', () => {
+    const re = regexOf('tls-ca-chain', 'cert-signed-by-ca');
+    for (const ok of [
+      'issuer=CN=Lab Root CA',
+      'issuer=CN=Lab Root CA,O=Lab',
+      'issuer=O=Lab,CN=Lab Root CA',
+      'issuer=emailAddress=a@b.c,CN=Lab Root CA,O=Lab,C=VN',
+    ])
+      expect(re.test(ok), ok).toBe(true);
+    for (const bad of ['issuer=CN=Lab Root CA X', 'issuer=CN=Other CA', 'issuer=CN=Other,O=Lab Root CA', 'issuer=CN=My Lab Root CA'])
+      expect(re.test(bad), bad).toBe(false);
+  });
+
+  it('i3 accepts a counted-down cached TTL and rejects the forwarded TTL 30', () => {
+    const re = regexOf('i3-', 'client-resolves-db-cached');
+    expect(re.test('db.app.internal.\t29\tIN\tA\t10.30.2.60')).toBe(true);
+    expect(re.test('db.app.internal.\t5\tIN\tA\t10.30.2.60')).toBe(true);
+    expect(re.test('db.app.internal.\t30\tIN\tA\t10.30.2.60')).toBe(false);
+  });
+});
