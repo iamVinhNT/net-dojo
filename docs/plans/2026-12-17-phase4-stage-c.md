@@ -494,7 +494,7 @@ Depends on: T12, T12b
 Write scope (sole owner): `labs/m12/coredns-ndots-incident/`, `labs/m12/gateway-netpol/`
 Off limits: mã, `versions/`
 Shared interface/resource: như T15. Hai worker xếp hàng qua `flock`.
-Status: REPAIR. Vòng 1 lab-content BLOCK (4 lỗi), worker sửa `dab3071`. Vòng 2 BLOCK còn 3 lỗi. Người dùng quyết 2026-12-18: lead sửa và một reviewer độc lập kiểm hẹp. Lead sửa `b5e7607`; kiểm hẹp: lỗi 1 và 3 CLOSED, lỗi 2 CLOSED với các input giao nhưng còn biến thể policy chỉ egress `access NotIn [allowed]`; lead sửa tiếp `4227e85` (pod `outsider` ở namespace thứ hai `lab-gw-netpol-out` phải timeout), đang kiểm hẹp lại. Harness m12 6/6 trên `b5e7607`. Follow-up (T17): mỗi bước setup k8s bị cắt ở 30 s (`apps/api/src/labs/runtime/service.ts:106`) trong khi script tự chờ `--timeout=90s`, đã thấy Reset lỗi `timedOut` một lần ở lần Reset thứ 4 liên tiếp; chưa chặn sửa thẳng `/etc/resolv.conf` hay Corefile; id `coredns-ndots-incident` gợi sai hướng; dời `ensureSharedK8s` vào `beforeAll`.
+Status: ACCEPT. Gộp `6b7c022`. Vòng 1 lab-content BLOCK (4 lỗi), worker sửa `dab3071`. Vòng 2 BLOCK còn 3 lỗi. Người dùng quyết 2026-12-18: lead sửa và một reviewer độc lập kiểm hẹp. Lead sửa `b5e7607`; kiểm hẹp: lỗi 1 và 3 CLOSED, lỗi 2 CLOSED với các input giao nhưng còn biến thể policy chỉ egress `access NotIn [allowed]`; lead sửa tiếp `4227e85` (pod `outsider` ở namespace thứ hai `lab-gw-netpol-out` phải timeout), kiểm hẹp lại CLOSED; lead chặn thêm policy trong namespace thăm dò (`c98fd8c`). Trên nhánh gộp: `verify changed` PASSED (815 test), harness m12 6/6. Harness m12 6/6 trên `b5e7607`. Follow-up (T17): mỗi bước setup k8s bị cắt ở 30 s (`apps/api/src/labs/runtime/service.ts:106`) trong khi script tự chờ `--timeout=90s`, đã thấy Reset lỗi `timedOut` một lần ở lần Reset thứ 4 liên tiếp; chưa chặn sửa thẳng `/etc/resolv.conf` hay Corefile; id `coredns-ndots-incident` gợi sai hướng; dời `ensureSharedK8s` vào `beforeAll`.
 
 ### Cuối (lead)
 
@@ -589,3 +589,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-17 23:58 | Gộp T12; start T12b, T15 | 22 | 5,35 | 17,7 GiB | 4 (RAM_free 6,7 GiB sau test kind 4 + 3 GiB) | 2 |
 | 2026-12-18 05:45 | Gộp T15; T12b review | 22 | - | - | - | 1 |
 | 2026-12-18 06:05 | Gộp T12b; start T16 | 22 | 22,35 (vừa chạy verify) | 18,9 GiB | 1 (chỉ còn T16) | 1 |
+| 2026-12-18 09:45 | Gộp T16; mọi worker xong | 22 | - | - | 0 | 0 |
