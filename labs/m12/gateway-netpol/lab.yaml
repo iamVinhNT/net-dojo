@@ -209,6 +209,8 @@ checks:
         [ "$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.status.phase}/{.metadata.labels.access}')" = "Running/blocked" ]
         [ "$($K -n lab-gw-netpol get pod client-other -o jsonpath='{.status.phase}/{.metadata.labels.access}')" = "Running/" ]
         [ "$($K -n lab-gw-netpol-out get pod outsider -o jsonpath='{.status.phase}')" = "Running" ]
+        # The probe namespace belongs to the check: a policy there would only fence the probe.
+        [ -z "$($K -n lab-gw-netpol-out get networkpolicy -o name)" ]
         # outsider lives in another namespace, so only a policy on the backend's ingress
         # stops it; egress-only policies on the lab namespace's clients do not.
         for ref in lab-gw-netpol/client-blocked lab-gw-netpol/client-other lab-gw-netpol-out/outsider; do
