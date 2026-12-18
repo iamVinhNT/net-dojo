@@ -6,7 +6,8 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { LabCheckResponse } from '@net-dojo/shared';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
 import { deleteDind, dindState, ensureDind, resetDindWorkload, type DindNames } from '../../apps/api/src/env/dind.js';
-import { clusterState, loadImagesLock, makeCreateClusterRunner, makeDeleteClusterRunner } from '../../apps/api/src/env/k8s.js';
+import { installEnvoyGateway } from '../../apps/api/src/env/gateway.js';
+import { clusterState, makeCreateClusterRunner, makeDeleteClusterRunner } from '../../apps/api/src/env/k8s.js';
 import { deleteSandbox, runSteps, startSandbox } from '../../apps/api/src/env/sandbox.js';
 import { buildWorkstationImage, deleteWorkstation, ensureWorkstation, workstationState } from '../../apps/api/src/env/workstation.js';
 import { loadAllLabs, validateLabs, type LoadedLab } from '../../apps/api/src/labs/loader/index.js';
@@ -121,19 +122,11 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         emitStatus: () => {},
         emitLine: () => {},
       };
-      // ponytail: preloads busybox and nginx only until T12b fixes the default envoy preload; T16 switches to the default list
-      const lock = loadImagesLock();
-      const images = (['busybox', 'nginx'] as const).map((key) => {
-        const entry = lock[key];
-        if (!entry) throw new Error(`Missing "${key}" in versions/images.lock.json`);
-        return entry;
-      });
       const createRunner = makeCreateClusterRunner({
         clusterName,
         networkName,
         kubeconfigPath,
         dataDir,
-        images,
       });
       await createRunner(ctx);
       await buildWorkstationImage({ dataDir });
@@ -142,6 +135,10 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
         network: networkName,
         kubeconfigPath,
         baseDataDir: dataDir,
+      });
+      await installEnvoyGateway({
+        container: workstationContainer,
+        signal: ctx.signal,
       });
       return sharedK8s;
     })();
@@ -290,7 +287,7 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
           const afterResetCheck = await runtime.checkLab(lab.id);
           assertStartChecks(lab, afterResetCheck);
         },
-        360_000,
+        600_000,
       );
       continue;
     }
