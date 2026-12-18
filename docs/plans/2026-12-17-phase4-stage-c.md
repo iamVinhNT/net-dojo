@@ -494,7 +494,7 @@ Depends on: T12, T12b
 Write scope (sole owner): `labs/m12/coredns-ndots-incident/`, `labs/m12/gateway-netpol/`
 Off limits: mã, `versions/`
 Shared interface/resource: như T15. Hai worker xếp hàng qua `flock`.
-Status: REPAIR (`ctx_d40191044fcd`). Candidate `e885fd3` (harness m12 6/6, coverage m12 đủ). Correctness harness vòng 1 PASS. Lab-content vòng 1 BLOCK: lab sự cố DNS không tái hiện triệu chứng (glibc vẫn áp search list, check chỉ grep `ndots`); một NetworkPolicy cho phép tất cả cộng xóa pod bị chặn qua mọi check; lesson sự cố nêu thẳng lỗi cài sẵn; `netpol-exists` từ chối policy hợp lệ dùng `matchExpressions`. Đã xác nhận: kindnet thực thi NetworkPolicy, proxy Envoy là ClusterIP.
+Status: REPAIR. Vòng 1 lab-content BLOCK (4 lỗi), worker sửa `dab3071`. Vòng 2 BLOCK còn 3 lỗi: check `/etc/hosts` phân biệt hoa thường; policy chỉ egress hoặc `NotIn blocked` qua `netpol-enforces-access`; hint 2 đổ lỗi cho `ndots`. Người dùng quyết 2026-12-18: lead sửa và một reviewer độc lập kiểm hẹp 3 điểm. Lead sửa ở `b5e7607` (thêm pod `client-other` không nhãn phải timeout; grep `-iF` cả tên lẫn ClusterIP; hint và explanation nói về `search`). Kiểm hẹp đang chạy. Ghi chú: máy khởi động lại 08:06, mất `/tmp` (brief) và reviewer vòng 2 đầu; reviewer chạy lại đã dọn cluster nháp sót. Follow-up (T17): chưa chặn sửa thẳng `/etc/resolv.conf` hay Corefile; id `coredns-ndots-incident` gợi sai hướng (lỗi nằm ở search list); dời `ensureSharedK8s` vào `beforeAll`.
 
 ### Cuối (lead)
 
