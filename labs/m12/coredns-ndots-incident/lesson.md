@@ -16,7 +16,7 @@ Khi kiểm tra nhanh, nếu gọi bằng tên đầy đủ (**FQDN** — *Fully 
      - `api-svc` (0 dấu chấm) -> thử `api-svc.lab-dns-inc.svc.cluster.local` -> trúng ngay.
      - `api-svc.lab-dns-inc` (1 dấu chấm) -> thử `api-svc.lab-dns-inc.lab-dns-inc.svc.cluster.local` (không có), rồi `api-svc.lab-dns-inc.svc.cluster.local` -> trúng.
      - Tên miền ngoài cụm ít dấu chấm (như `example.com`, 1 dấu chấm < 5) cũng bị thử ghép 3 hậu tố nội bộ trước khi CoreDNS chuyển tiếp (`forward`) ra upstream, nên hay gây chậm nếu gọi nhiều tên miền ngoài.
-   - Ngược lại, nếu danh sách `search` thiếu hậu tố phù hợp (như `<namespace>.svc.cluster.local` hoặc `svc.cluster.local`) hoặc `dnsPolicy: Default` làm Pod bỏ qua CoreDNS, việc tra cứu tên ngắn hay `<service>.<namespace>` sẽ thất bại; lưu ý rằng khi không trúng vùng nội bộ, CoreDNS có thể chuyển tiếp (`forward`) truy vấn ra upstream nên trong môi trường offline lệnh tra cứu lúc đầu có thể phản hồi chậm (các bài kiểm tra tự động không phụ thuộc vào upstream).
+   - Ngược lại, nếu danh sách `search` thiếu hậu tố phù hợp (như `<namespace>.svc.cluster.local` hoặc `svc.cluster.local`) hoặc `dnsPolicy: Default` làm Pod bỏ qua CoreDNS, việc tra cứu tên ngắn hay `<service>.<namespace>` sẽ thất bại; lưu ý rằng khi không trúng vùng nội bộ, CoreDNS có thể chuyển tiếp (`forward`) truy vấn ra upstream nên trong môi trường offline lệnh tra cứu lúc đầu có thể phản hồi chậm (câu trả lời của upstream không ảnh hưởng tới kết quả các bài kiểm tra tự động, nhưng một số truy vấn vẫn có thể chờ upstream vài giây khi offline).
 
 ## 2. Cách quan sát
 

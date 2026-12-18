@@ -93,9 +93,21 @@ setup:
                 image: busybox:1.37
                 imagePullPolicy: IfNotPresent
                 command: ["sleep", "3600"]
+          ---
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: client-other
+          spec:
+            terminationGracePeriodSeconds: 0
+            containers:
+              - name: busybox
+                image: busybox:1.37
+                imagePullPolicy: IfNotPresent
+                command: ["sleep", "3600"]
           EOF
           $K -n lab-gw-netpol wait --for=condition=Available deployment/web --timeout=90s
-          $K -n lab-gw-netpol wait --for=condition=Ready pod/client-allowed pod/client-blocked --timeout=90s
+          $K -n lab-gw-netpol wait --for=condition=Ready pod/client-allowed pod/client-blocked pod/client-other --timeout=90s
 checks:
   - id: backend-ready
     description: "Deployment web trong lab-gw-netpol đang chạy sẵn sàng"
@@ -167,8 +179,8 @@ checks:
     timeoutMs: 10000
     retryMs: 3000
   - id: netpol-enforces-access
-    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked (timeout)"
-    failMessage: "NetworkPolicy chưa chặn được client-blocked (phải timeout) hoặc đang chặn nhầm client-allowed"
+    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked và client-other (timeout)"
+    failMessage: "NetworkPolicy chưa chặn được client-blocked hoặc client-other (phải timeout), hoặc đang chặn nhầm client-allowed"
     type: exec-output
     node: workstation
     argv:
@@ -177,13 +189,15 @@ checks:
       - |
         set -eu
         K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
-        blocked_phase=$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.status.phase}')
-        blocked_label=$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.metadata.labels.access}')
-        [ "$blocked_phase" = "Running" ]
-        [ "$blocked_label" = "blocked" ]
-        blocked_out=$($K -n lab-gw-netpol exec client-blocked -- sh -c 'out=$(wget -qO- -T 3 http://web-svc/ 2>&1); rc=$?; echo "rc=$rc $out"')
-        echo "$blocked_out" | grep -q 'rc=1'
-        echo "$blocked_out" | grep -q 'timed out'
+        # Both denied pods must still exist with their setup labels, and their request
+        # to the backend must time out (a deleted pod or a refused connection fails).
+        [ "$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.status.phase}/{.metadata.labels.access}')" = "Running/blocked" ]
+        [ "$($K -n lab-gw-netpol get pod client-other -o jsonpath='{.status.phase}/{.metadata.labels.access}')" = "Running/" ]
+        for p in client-blocked client-other; do
+          out=$($K -n lab-gw-netpol exec "$p" -- sh -c 'out=$(wget -qO- -T 3 http://web-svc/ 2>&1); rc=$?; echo "rc=$rc $out"')
+          echo "$out" | grep -q 'rc=1'
+          echo "$out" | grep -q 'timed out'
+        done
         $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 http://web-svc/
     contains: "Welcome to nginx!"
     timeoutMs: 10000

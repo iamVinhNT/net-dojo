@@ -148,7 +148,10 @@ checks:
         host_ip=$($K -n lab-dns-inc get pod client -o jsonpath='{.status.hostIP}')
         [ "$host_net" != "true" ]
         [ -n "$pod_ip" ] && [ "$pod_ip" != "$host_ip" ]
-        if $K -n lab-dns-inc exec client -- grep -q 'api-svc' /etc/hosts; then
+        cip=$($K -n lab-dns-inc get svc api-svc -o jsonpath='{.spec.clusterIP}')
+        [ -n "$cip" ]
+        # glibc matches /etc/hosts names case-insensitively, so match the name the same way.
+        if $K -n lab-dns-inc exec client -- grep -qiF -e api-svc -e "$cip" /etc/hosts; then
           exit 1
         fi
         echo "NO_SHORTCUT_OK"
@@ -202,5 +205,5 @@ checks:
     retryMs: 2000
 hints:
   - "Kiểm tra file cấu hình phân giải tên miền bên trong Pod client bằng lệnh: kubectl -n lab-dns-inc exec client -- cat /etc/resolv.conf, rồi thử nslookup api-svc.lab-dns-inc.svc.cluster.local 10.96.0.10 và wget -qO- -T 3 http://api-svc/."
-  - "Xem spec của Pod client bằng kubectl -n lab-dns-inc get pod client -o yaml: Pod đang đặt dnsPolicy: None cùng dnsConfig sai danh sách search (wrong-ns.svc.cluster.local) và ndots: 1 khiến tên có 1 dấu chấm như api-svc.lab-dns-inc bị coi là tên tuyệt đối."
+  - "Xem spec của Pod client bằng kubectl -n lab-dns-inc get pod client -o yaml: Pod đang đặt dnsPolicy: None với danh sách search chỉ có wrong-ns.svc.cluster.local và cluster.local, thiếu lab-dns-inc.svc.cluster.local và svc.cluster.local. Vì vậy cả api-svc lẫn api-svc.lab-dns-inc đều không được ghép thành tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local."
   - "Vì dnsPolicy và dnsConfig của Pod là trường bất biến sau khi tạo, hãy xóa Pod client và tạo lại với dnsPolicy: ClusterFirst (bỏ dnsConfig sai): kubectl -n lab-dns-inc delete pod client --wait=true rồi apply Pod client chuẩn dùng image busybox:1.37 (imagePullPolicy: IfNotPresent)."

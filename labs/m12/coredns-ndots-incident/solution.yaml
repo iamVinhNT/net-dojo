@@ -22,4 +22,4 @@ steps:
               command: ["sleep", "3600"]
         EOF
         $K -n lab-dns-inc wait --for=condition=Ready pod/client --timeout=90s
-explanation: "Pod client bị cấu hình dnsPolicy: None với dnsConfig sai (search dùng wrong-ns.svc.cluster.local và ndots: 1). Xóa và tạo lại Pod client với dnsPolicy: ClusterFirst mặc định giúp /etc/resolv.conf có lại search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local và options ndots:5, nhờ đó cả api-svc lẫn api-svc.lab-dns-inc đều phân giải đúng qua CoreDNS."
+explanation: "Pod client bị cấu hình dnsPolicy: None với dnsConfig có danh sách search sai (chỉ có wrong-ns.svc.cluster.local và cluster.local, thiếu lab-dns-inc.svc.cluster.local và svc.cluster.local); ndots không phải nguyên nhân. Xóa và tạo lại Pod client với dnsPolicy: ClusterFirst mặc định giúp /etc/resolv.conf có lại search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local và options ndots:5, nhờ đó cả api-svc lẫn api-svc.lab-dns-inc đều phân giải đúng qua CoreDNS."
