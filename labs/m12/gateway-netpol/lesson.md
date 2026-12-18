@@ -23,7 +23,7 @@ kubectl get gatewayclass eg
 kubectl -n envoy-gateway-system get pods
 ```
 
-Hiện tại `client-allowed`, `client-blocked` và `client-other` (Pod không có nhãn `access`) đều gọi thẳng được `http://web-svc/`, và chưa có `Gateway`, `HTTPRoute` hay `NetworkPolicy` nào.
+Hiện tại `client-allowed`, `client-blocked`, `client-other` (Pod không có nhãn `access`) và `outsider` (Pod ở namespace `lab-gw-netpol-out`) đều gọi thẳng được backend `web-svc`, và chưa có `Gateway`, `HTTPRoute` hay `NetworkPolicy` nào.
 
 ## 3. Nhiệm vụ
 
@@ -48,9 +48,10 @@ kubectl -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 --header="Host: a
 kubectl -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 http://web-svc/
 kubectl -n lab-gw-netpol exec client-blocked -- wget -qO- -T 3 http://web-svc/
 kubectl -n lab-gw-netpol exec client-other -- wget -qO- -T 3 http://web-svc/
+kubectl -n lab-gw-netpol-out exec outsider -- wget -qO- -T 3 http://web-svc.lab-gw-netpol.svc.cluster.local/
 ```
 
-Kết quả mong đợi: Service của Envoy proxy có kiểu `ClusterIP`; `client-allowed` gọi qua Gateway (`Host: app.example`, `/app`) và gọi `web-svc` đều trả về `Welcome to nginx!`; `client-blocked` và `client-other` gọi `http://web-svc/` đều bị timeout.
+Kết quả mong đợi: Service của Envoy proxy có kiểu `ClusterIP`; `client-allowed` gọi qua Gateway (`Host: app.example`, `/app`) và gọi `web-svc` đều trả về `Welcome to nginx!`; `client-blocked`, `client-other` và `outsider` gọi backend đều bị timeout.
 
 ## Nguồn
 

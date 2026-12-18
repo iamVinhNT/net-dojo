@@ -10,6 +10,7 @@ order: 4
 env: k8s
 namespaces:
   - lab-gw-netpol
+  - lab-gw-netpol-out
 objectives:
   - "Tạo EnvoyProxy (kiểu ClusterIP), Gateway và HTTPRoute để định tuyến lưu lượng HTTP theo Host và đường dẫn qua Envoy Gateway"
   - "Viết NetworkPolicy giới hạn chỉ Pod hợp lệ và Envoy proxy được phép truy cập backend"
@@ -106,8 +107,22 @@ setup:
                 imagePullPolicy: IfNotPresent
                 command: ["sleep", "3600"]
           EOF
+          cat <<'EOF' | $K -n lab-gw-netpol-out apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: outsider
+          spec:
+            terminationGracePeriodSeconds: 0
+            containers:
+              - name: busybox
+                image: busybox:1.37
+                imagePullPolicy: IfNotPresent
+                command: ["sleep", "3600"]
+          EOF
           $K -n lab-gw-netpol wait --for=condition=Available deployment/web --timeout=90s
           $K -n lab-gw-netpol wait --for=condition=Ready pod/client-allowed pod/client-blocked pod/client-other --timeout=90s
+          $K -n lab-gw-netpol-out wait --for=condition=Ready pod/outsider --timeout=90s
 checks:
   - id: backend-ready
     description: "Deployment web trong lab-gw-netpol đang chạy sẵn sàng"
@@ -179,8 +194,8 @@ checks:
     timeoutMs: 10000
     retryMs: 3000
   - id: netpol-enforces-access
-    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked và client-other (timeout)"
-    failMessage: "NetworkPolicy chưa chặn được client-blocked hoặc client-other (phải timeout), hoặc đang chặn nhầm client-allowed"
+    description: "NetworkPolicy cho phép client-allowed gọi web-svc nhưng chặn client-blocked, client-other và outsider ở namespace lab-gw-netpol-out (timeout)"
+    failMessage: "NetworkPolicy chưa chặn được client-blocked, client-other hoặc outsider (phải timeout), hoặc đang chặn nhầm client-allowed"
     type: exec-output
     node: workstation
     argv:
@@ -193,14 +208,17 @@ checks:
         # to the backend must time out (a deleted pod or a refused connection fails).
         [ "$($K -n lab-gw-netpol get pod client-blocked -o jsonpath='{.status.phase}/{.metadata.labels.access}')" = "Running/blocked" ]
         [ "$($K -n lab-gw-netpol get pod client-other -o jsonpath='{.status.phase}/{.metadata.labels.access}')" = "Running/" ]
-        for p in client-blocked client-other; do
-          out=$($K -n lab-gw-netpol exec "$p" -- sh -c 'out=$(wget -qO- -T 3 http://web-svc/ 2>&1); rc=$?; echo "rc=$rc $out"')
+        [ "$($K -n lab-gw-netpol-out get pod outsider -o jsonpath='{.status.phase}')" = "Running" ]
+        # outsider lives in another namespace, so only a policy on the backend's ingress
+        # stops it; egress-only policies on the lab namespace's clients do not.
+        for ref in lab-gw-netpol/client-blocked lab-gw-netpol/client-other lab-gw-netpol-out/outsider; do
+          out=$($K -n "${ref%/*}" exec "${ref#*/}" -- sh -c 'out=$(wget -qO- -T 3 http://web-svc.lab-gw-netpol.svc.cluster.local/ 2>&1); rc=$?; echo "rc=$rc $out"')
           echo "$out" | grep -q 'rc=1'
           echo "$out" | grep -q 'timed out'
         done
         $K -n lab-gw-netpol exec client-allowed -- wget -qO- -T 3 http://web-svc/
     contains: "Welcome to nginx!"
-    timeoutMs: 10000
+    timeoutMs: 25000
     retryMs: 3000
 hints:
   - "Kiểm tra GatewayClass eg (kubectl get gatewayclass eg) và tìm hiểu cách dùng tài nguyên EnvoyProxy qua parametersRef để đổi kiểu Service của Envoy proxy từ LoadBalancer mặc định sang ClusterIP."
