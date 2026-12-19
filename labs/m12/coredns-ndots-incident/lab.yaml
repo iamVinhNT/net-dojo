@@ -58,8 +58,8 @@ setup:
               printf '%s\n' "$default_corefile" | sed 's/^/    /'
             } | $K -n kube-system apply -f -
             $K -n kube-system rollout restart deployment/coredns
-            $K -n kube-system rollout status deployment/coredns --timeout=60s
           fi
+          $K -n kube-system rollout status deployment/coredns --timeout=60s
     - node: workstation
       timeoutSec: 210
       argv:
