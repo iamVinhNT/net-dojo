@@ -82,13 +82,35 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       const ttydVer = await run('docker', ['exec', names.container, '/usr/local/bin/ttyd', '--version']);
       expect(ttydVer.code, ttydVer.stderr).toBe(0);
 
-      // Idempotent second call is a no-op
-      await ensureDind(names);
+      // Idempotent second call is a no-op and skips docker save (cache hit)
+      const secondSaved: string[] = [];
+      await ensureDind(names, { onPreloadSave: (ref) => secondSaved.push(ref) });
+      expect(secondSaved).toEqual([]);
+      expect((await dindState(names)).state).toBe('running');
+
+      // Verify inside dind whether `docker image inspect --format {{.Id}}` equals pinned digest
+      for (const [key, entry] of Object.entries(images)) {
+        if (!entry.use.includes('dind')) continue;
+        const idRes = await run('docker', [
+          'exec',
+          names.container,
+          'docker',
+          'image',
+          'inspect',
+          '--format',
+          '{{.Id}}',
+          entry.ref,
+        ]);
+        expect(idRes.code, `${key}: ${idRes.stderr}`).toBe(0);
+        const actualId = idRes.stdout.trim();
+        console.log(`[dind-digest] ${key} (${entry.ref}): Id=${actualId} pinned=${entry.digest}`);
+        expect(actualId, `${key} Id inside dind must match pinned digest`).toBe(entry.digest);
+      }
 
       // AC2: host decoy container & network vs inner container & network isolation
       const decoyName = testName('decoy');
       hostDecoys.push(decoyName);
-      const decoyRun = await run('docker', ['run', '-d', '--rm', '--name', decoyName, busyboxHostImage, 'sleep', '14400']);
+      const decoyRun = await run('docker', ['run', '-d', '--rm', '--network', 'none', '--name', decoyName, busyboxHostImage, 'sleep', '14400']);
       expect(decoyRun.code, decoyRun.stderr).toBe(0);
 
       const decoyNet = testName('decoy-net');

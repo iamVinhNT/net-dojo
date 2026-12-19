@@ -171,6 +171,9 @@ describe.skipIf(skipDocker)('dind-runtime integration (AC3, AC11, AC15)', () => 
       const decoyRes = await run('docker', [
         'run',
         '-d',
+        '--rm',
+        '--network',
+        'none',
         '--name',
         decoyContainer,
         busyboxHostImage,
