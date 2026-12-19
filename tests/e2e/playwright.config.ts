@@ -26,7 +26,7 @@ export default defineConfig({
   webServer: {
     command: 'npx --workspace=@net-dojo/web vite preview --host 127.0.0.1 --port 5280 --strictPort',
     url: 'http://127.0.0.1:5280',
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 30_000,
   },
 });

@@ -252,6 +252,7 @@ test('Module 12 k8s lab: Start links to Environment when cluster absent, shows w
         level: 3,
         minutes: 25,
         order: 2,
+        env: 'k8s',
         competencies: ['net.12.service-kube-proxy'],
         passed: false,
         assisted: false,
@@ -388,6 +389,7 @@ test('Module 11 dind lab: shows dind terminal target and no-topology message (AC
         level: 3,
         minutes: 20,
         order: 1,
+        env: 'dind',
         competencies: ['net.11.docker-bridge'],
         passed: false,
         assisted: false,
@@ -433,4 +435,39 @@ test('Module 11 dind lab: shows dind terminal target and no-topology message (AC
   await expect.poll(() => terminalEnv).toBe('dind');
 
   await expect(page.getByTestId('tab-topology')).toHaveCount(0);
+});
+
+test('Environment: Retry error alert scrolls fully into viewport at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await seedTheme(page, 'light');
+  await setupStageCEnvMocks(page, {
+    dindState: 'running',
+    k8sState: 'error',
+    k8sError: 'kind create cluster exited with code 1',
+  });
+  await page.route('**/api/env/k8s', (route) => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: { code: 'DOCKER_UNAVAILABLE', message: 'Docker daemon unreachable' },
+        }),
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.goto('/environment');
+  await page.getByTestId('create-cluster-button').click();
+  const alert = page.getByTestId('create-cluster-error');
+  await expect(alert).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const box = await alert.boundingBox();
+      if (!box) return false;
+      return box.y >= 0 && box.y + box.height <= 667 && box.x >= 0 && box.x + box.width <= 375;
+    })
+    .toBe(true);
 });

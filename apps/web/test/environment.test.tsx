@@ -289,9 +289,170 @@ describe('EnvironmentPage', () => {
     renderEnvironment();
     expect(await screen.findByTestId('dind-creating-progress')).toBeInTheDocument();
     expect(screen.getByTestId('dind-status-badge')).toHaveTextContent('Creating');
+    expect(screen.getByTestId('delete-dind-button')).toBeDisabled();
+    expect(screen.getByTestId('delete-sandbox-button')).not.toBeDisabled();
     expect(screen.getByTestId('sandbox-card')).toHaveTextContent('net-dojo-sandbox');
     expect(screen.getByTestId('dind-card')).toHaveTextContent('net-dojo-dind');
     expect(screen.getByTestId('k8s-card')).toHaveTextContent('net-dojo-k8s');
+  });
+
+  it('disables Delete sandbox button while sandbox is creating', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/preflight')) return jsonResponse(200, okPreflight);
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'creating', imageTag: 'net-dojo-sandbox:0.1.0', startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'absent', imageTag: null, startedAt: null },
+          });
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      })
+    );
+
+    renderEnvironment();
+    expect(await screen.findByTestId('delete-sandbox-button')).toBeDisabled();
+  });
+
+  it('invalidates env query when startJobTracking fetches an already-finished job', async () => {
+    const jobId = '55555555-5555-4555-8555-555555555555';
+    let envCalls = 0;
+    let jobFinished = false;
+    vi.stubGlobal('EventSource', MockEventSource);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/preflight')) return jsonResponse(200, okPreflight);
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        if (url.endsWith(`/api/jobs/${jobId}`)) {
+          jobFinished = true;
+          return jsonResponse(200, {
+            id: jobId,
+            kind: 'k8s-create',
+            label: 'Create Kubernetes cluster',
+            state: 'succeeded',
+            createdAt: new Date(Date.now() - 5000).toISOString(),
+            completedAt: new Date().toISOString(),
+          });
+        }
+        if (url.endsWith('/api/env')) {
+          envCalls += 1;
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: jobFinished
+              ? { state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: null }
+              : { state: 'creating', imageTag: null, startedAt: null, jobId },
+          });
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      })
+    );
+
+    renderEnvironment();
+    expect(await screen.findByTestId('job-progress-heading')).toHaveTextContent('Kubernetes cluster created');
+    await waitFor(() => expect(envCalls).toBeGreaterThanOrEqual(2));
+    expect(await screen.findByTestId('k8s-status-badge')).toHaveTextContent('Running');
+  });
+
+  it('does not re-attach a dismissed job while env is stale and moves focus to the card action', async () => {
+    const jobId = '66666666-6666-4666-8666-666666666666';
+    let envState: 'creating' | 'error' = 'creating';
+    vi.stubGlobal('EventSource', MockEventSource);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/preflight')) return jsonResponse(200, okPreflight);
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        if (url.endsWith(`/api/jobs/${jobId}`)) {
+          return jsonResponse(200, {
+            id: jobId,
+            kind: 'k8s-create',
+            label: 'Create Kubernetes cluster',
+            state: 'running',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s:
+              envState === 'creating'
+                ? { state: 'creating', imageTag: null, startedAt: null, jobId }
+                : { state: 'error', imageTag: null, startedAt: null, jobId, error: 'failed' },
+          });
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      })
+    );
+
+    renderEnvironment();
+    expect(await screen.findByTestId('cluster-progress-panel')).toBeInTheDocument();
+
+    // Emit SSE error while env response switches to error; dismiss must move focus to Create cluster button.
+    envState = 'error';
+    act(() => {
+      MockEventSource.instances[0]!.emitMessage({ jobId, seq: 1, kind: 'error', text: 'failed' });
+    });
+    const dismissBtn = await screen.findByTestId('dismiss-progress-button');
+    const createBtn = await screen.findByTestId('create-cluster-button');
+    fireEvent.click(dismissBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('cluster-progress-panel')).not.toBeInTheDocument();
+      expect(createBtn).toHaveFocus();
+    });
+  });
+
+  it('keeps dismissed job closed even when stale env still reports creating with the same jobId', async () => {
+    const jobId = '77777777-7777-4777-8777-777777777777';
+    vi.stubGlobal('EventSource', MockEventSource);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/preflight')) return jsonResponse(200, okPreflight);
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        if (url.endsWith(`/api/jobs/${jobId}`)) {
+          return jsonResponse(200, {
+            id: jobId,
+            kind: 'k8s-create',
+            label: 'Create Kubernetes cluster',
+            state: 'running',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'creating', imageTag: null, startedAt: null, jobId },
+          });
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      })
+    );
+
+    renderEnvironment();
+    expect(await screen.findByTestId('cluster-progress-panel')).toBeInTheDocument();
+
+    act(() => {
+      MockEventSource.instances[0]!.emitError();
+    });
+    fireEvent.click(await screen.findByTestId('dismiss-progress-button'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('cluster-progress-panel')).not.toBeInTheDocument();
+    });
+    // EventSource must only have been opened once (no immediate re-attach on stale env).
+    expect(MockEventSource.instances).toHaveLength(1);
   });
 
   it('attaches to running job on 409 JOB_RUNNING, handles SSE error event + Retry, and handles dropped stream + Reconnect', async () => {

@@ -3,7 +3,6 @@ import {
   ApiError,
   CreateEnvResponse,
   DeleteEnvResponse,
-  EnvName,
   EnvStatusResponse,
   ExamCheckResponse,
   ExamResultsResponse,
@@ -23,6 +22,7 @@ import {
   ProgressResponse,
   TerminalSessionSummary,
   TopologyResponse,
+  type EnvName,
   type KindNodeView,
 } from '@net-dojo/shared';
 
@@ -113,9 +113,7 @@ export const getKindNodes = () => getJson('/api/env/k8s/nodes', KindNodesRespons
 export const getKindNodeView = (node: string, view: KindNodeView) =>
   getJson(`/api/env/k8s/nodes/${encodeURIComponent(node)}/views/${encodeURIComponent(view)}`, NodeViewResponse);
 export const getLabs = () => getJson('/api/labs', LabListResponse);
-// Accept optional `env` until sh-api adds it to LabDetailResponse in packages/shared.
-const LabDetailWithEnvResponse = LabDetailResponse.extend({ env: EnvName.optional() });
-export const getLabDetail = (id: string) => getJson(`/api/labs/${id}`, LabDetailWithEnvResponse);
+export const getLabDetail = (id: string) => getJson(`/api/labs/${id}`, LabDetailResponse);
 export const startLab = (id: string) => requestJson(`/api/labs/${id}/start`, LabStartResponse, { method: 'POST' });
 export const checkLab = (id: string) => requestJson(`/api/labs/${id}/check`, LabCheckResponse, { method: 'POST' });
 export const resetLab = (id: string) => requestJson(`/api/labs/${id}/reset`, LabResetResponse, { method: 'POST' });

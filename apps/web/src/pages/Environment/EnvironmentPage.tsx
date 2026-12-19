@@ -43,7 +43,7 @@ const EnvStatusBadge: React.FC<{ state: EnvState['state']; labelOverride?: strin
   testId,
 }) => {
   const cfg = labelOverride
-    ? { label: labelOverride, className: tone('badgeAssisted') }
+    ? { label: labelOverride, className: tone('badgeWarning') }
     : ENV_BADGE_MAP[state];
   return (
     <Badge
@@ -61,7 +61,7 @@ const CreateClusterErrorAlert: React.FC<{ error: unknown }> = ({ error }) => {
   const info = describeApiError(error);
 
   useEffect(() => {
-    ref.current?.scrollIntoView?.({ behavior: 'auto', block: 'nearest' });
+    ref.current?.scrollIntoView?.({ behavior: 'auto', block: 'center' });
   }, [error]);
 
   return (
@@ -69,7 +69,10 @@ const CreateClusterErrorAlert: React.FC<{ error: unknown }> = ({ error }) => {
       ref={ref}
       role="alert"
       data-testid="create-cluster-error"
-      className={cn('flex items-start gap-2 rounded-md border border-danger/30 p-3 text-left text-xs', tone('dangerCardPanel'))}
+      className={cn(
+        'scroll-mt-4 scroll-mb-4 flex items-start gap-2 rounded-md border border-danger/30 p-3 text-left text-xs',
+        tone('dangerCardPanel')
+      )}
     >
       <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
       <div className="space-y-0.5">
@@ -96,6 +99,9 @@ export const EnvironmentPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [confirmEnv, setConfirmEnv] = useState<EnvName | null>(null);
   const [activeJob, setActiveJob] = useState<ActiveJobState | null>(null);
+  const dismissedJobIdsRef = useRef<Set<string>>(new Set());
+  const createClusterBtnRef = useRef<HTMLButtonElement>(null);
+  const deleteClusterBtnRef = useRef<HTMLButtonElement>(null);
 
   const preflightQuery = useQuery({
     queryKey: queryKeys.preflight.status(),
@@ -115,7 +121,10 @@ export const EnvironmentPage: React.FC = () => {
     examQuery.data?.starting?.state === 'running' || examQuery.data?.session?.status === 'active';
 
   const startJobTracking = useCallback(
-    (jobId: string) => {
+    (jobId: string, clearDismissed = false) => {
+      if (clearDismissed) {
+        dismissedJobIdsRef.current.delete(jobId);
+      }
       setActiveJob({
         jobId,
         startedAt: Date.now(),
@@ -129,6 +138,9 @@ export const EnvironmentPage: React.FC = () => {
       void getJob(jobId)
         .then((job) => {
           const parsedStart = Date.parse(job.createdAt);
+          if (job.state === 'succeeded' || job.state === 'failed') {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+          }
           setActiveJob((prev) => {
             if (!prev || prev.jobId !== jobId) return prev;
             const startedAt = Number.isNaN(parsedStart) ? prev.startedAt : parsedStart;
@@ -150,18 +162,18 @@ export const EnvironmentPage: React.FC = () => {
         })
         .catch(() => undefined);
     },
-    []
+    [queryClient]
   );
 
   const createK8sMutation = useMutation({
     mutationFn: createK8sEnv,
     onSuccess: async (res) => {
-      startJobTracking(res.jobId);
+      startJobTracking(res.jobId, true);
       await queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
     },
     onError: (err) => {
       if (err instanceof ApiRequestError && err.code === 'JOB_RUNNING' && err.jobId) {
-        startJobTracking(err.jobId);
+        startJobTracking(err.jobId, true);
       }
     },
   });
@@ -183,12 +195,31 @@ export const EnvironmentPage: React.FC = () => {
 
   const k8s = envQuery.data?.k8s;
 
-  // Auto-attach to a running k8s creation job on reload
+  // Auto-attach to a running k8s creation job on reload (skip jobs the user dismissed)
   useEffect(() => {
-    if (k8s?.state === 'creating' && k8s.jobId && activeJob?.jobId !== k8s.jobId) {
+    if (
+      k8s?.state === 'creating' &&
+      k8s.jobId &&
+      activeJob?.jobId !== k8s.jobId &&
+      !dismissedJobIdsRef.current.has(k8s.jobId)
+    ) {
       startJobTracking(k8s.jobId);
     }
   }, [k8s?.state, k8s?.jobId, activeJob?.jobId, startJobTracking]);
+
+  const handleDismissJob = useCallback(() => {
+    if (activeJob) {
+      dismissedJobIdsRef.current.add(activeJob.jobId);
+    }
+    setActiveJob(null);
+    requestAnimationFrame(() => {
+      if (createClusterBtnRef.current && !createClusterBtnRef.current.disabled) {
+        createClusterBtnRef.current.focus();
+      } else if (deleteClusterBtnRef.current && !deleteClusterBtnRef.current.disabled) {
+        deleteClusterBtnRef.current.focus();
+      }
+    });
+  }, [activeJob]);
 
   // Stream SSE job events while activeJob is running and connected
   const activeJobId =
@@ -445,7 +476,7 @@ export const EnvironmentPage: React.FC = () => {
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={examRunning}
+                  disabled={examRunning || sandbox.state === 'creating'}
                   data-testid="delete-sandbox-button"
                   onClick={() => openDeleteDialog('sandbox')}
                   className="gap-1.5"
@@ -568,7 +599,7 @@ export const EnvironmentPage: React.FC = () => {
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={examRunning}
+                  disabled={examRunning || dind.state === 'creating'}
                   data-testid="delete-dind-button"
                   onClick={() => openDeleteDialog('dind')}
                   className="gap-1.5"
@@ -704,7 +735,7 @@ export const EnvironmentPage: React.FC = () => {
                   isError={activeJob.isError}
                   isDisconnected={activeJob.isDisconnected}
                   errorMessage={activeJob.errorMessage}
-                  onDismiss={() => setActiveJob(null)}
+                  onDismiss={handleDismissJob}
                   onRetry={handleCreateCluster}
                   onReconnect={handleReconnectJob}
                 />
@@ -715,6 +746,7 @@ export const EnvironmentPage: React.FC = () => {
               {(k8s.state === 'error' || (k8s.state === 'absent' && activeJob?.isError)) && (
                 <ExamGatedControl gated={examRunning}>
                   <Button
+                    ref={createClusterBtnRef}
                     type="button"
                     size="sm"
                     disabled={examRunning || createK8sMutation.isPending}
@@ -731,6 +763,7 @@ export const EnvironmentPage: React.FC = () => {
               {k8s.state !== 'absent' && (
                 <ExamGatedControl gated={examRunning}>
                   <Button
+                    ref={deleteClusterBtnRef}
                     type="button"
                     variant="destructive"
                     size="sm"

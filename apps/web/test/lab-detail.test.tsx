@@ -32,6 +32,7 @@ const sampleDetail = {
   level: 2,
   minutes: 20,
   order: 1,
+  env: 'sandbox',
   competencies: ['net.2.ns'],
   passed: false,
   assisted: false,
@@ -199,6 +200,7 @@ describe('LabDetailPage', () => {
           ...sampleDetail,
           id: 'docker-bridge-ports',
           module: 11,
+          env: 'dind',
           nodes: [],
           attempt: { ...sampleDetail.attempt, started: true },
         });
@@ -242,6 +244,7 @@ describe('LabDetailPage', () => {
           ...sampleDetail,
           id: 'service-kube-proxy',
           module: 12,
+          env: 'k8s',
           nodes: [],
           attempt: { ...sampleDetail.attempt, started: true },
         });
@@ -285,6 +288,7 @@ describe('LabDetailPage', () => {
           ...sampleDetail,
           id: 'service-kube-proxy',
           module: 12,
+          env: 'k8s',
           nodes: ['workstation'],
           attempt: { ...sampleDetail.attempt, started: false },
         });
@@ -319,6 +323,7 @@ describe('LabDetailPage', () => {
           ...sampleDetail,
           id: 'service-kube-proxy',
           module: 12,
+          env: 'k8s',
           nodes: ['workstation'],
           attempt: { ...sampleDetail.attempt, started: false },
         });

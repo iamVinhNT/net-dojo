@@ -263,14 +263,7 @@ export const LabDetailPage: React.FC = () => {
   const hintButtonLabel =
     lab.attempt.hintLevel >= 3 ? 'All hints shown' : `Hint ${nextHintLevel} of 3`;
 
-  // Fallback until sh-api adds `env` to LabSummary/LabDetailResponse in packages/shared.
-  const labEnv: EnvName =
-    lab.env ??
-    (lab.module === 11
-      ? 'dind'
-      : lab.module === 12
-        ? 'k8s'
-        : 'sandbox');
+  const labEnv: EnvName = lab.env ?? 'sandbox';
   const hasTopology = labEnv === 'sandbox';
   const terminalNodes =
     lab.nodes.length > 0

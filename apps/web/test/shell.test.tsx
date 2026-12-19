@@ -33,6 +33,7 @@ function mockHealthyApi() {
           level: 1,
           minutes: 15,
           order: 1,
+          env: 'sandbox',
           competencies: ['net.0.debug-flow'],
           passed: false,
           assisted: false,
