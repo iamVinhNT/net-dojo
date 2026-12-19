@@ -381,7 +381,17 @@ esac
       }).ok,
     ).toBe(false);
 
-    // Edited nameserver fails under both None and ClusterFirst.
+    // ClusterFirst with extra nameservers from dnsConfig passes if 10.96.0.10 is first.
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '192.0.2.53',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\nnameserver 192.0.2.53\\noptions ndots:5',
+      }).ok,
+    ).toBe(true);
+
+    // Edited nameserver fails under both None and ClusterFirst (when 10.96.0.10 is not first).
     expect(
       runScenario({
         resolv: 'search wrong-ns.svc.cluster.local cluster.local\\nnameserver 10.96.42.10\\noptions ndots:1',
@@ -393,6 +403,14 @@ esac
         specSearches: '',
         specNs: '',
         resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.42.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '192.0.2.53',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 192.0.2.53\\nnameserver 10.96.0.10\\noptions ndots:5',
       }).ok,
     ).toBe(false);
 
