@@ -518,35 +518,36 @@ Depends on: T2–T16
 Write scope (sole owner): `docs/`, `CHANGELOG.md`, `change-log/`, `MAP.md`
 Off limits: none
 Shared interface/resource: toàn bộ Docker host (không còn worker nào chạy)
-Status: todo
+Status: in review (2026-12-19, bước 1, 2, 3, 5, 6, 7 xong; bước 4 pending lead review). Bằng chứng: `change-log/2026-12-19-1140-phase4-stage-c-t17.md`; `verify full` tree `19fd7c1ea4ff` FAILED chỉ do 1 test chập chờn `tests/int/ttyd-credential.int.test.ts:163` (chạy riêng PASS 312 ms).
 
 ## AC coverage
 
-| AC | Task |
-|---|---|
-| AC1, AC2 | T4 |
-| AC3 | T4, T11 |
-| AC4 | T4 |
-| AC5 | T2, T4 |
-| AC6 | T3, T10, T12 |
-| AC7 | T2, T10 |
-| AC8 | T9 |
-| AC9 | T0, T10 |
-| AC10 | T10, T11, T12 |
-| AC11 | T1, T5 |
-| AC12 | T1, T5 |
-| AC13 | T1, T12 |
-| AC14 | T11, T12 |
-| AC15 | T11, T12 |
-| AC16 | T1, T12 |
-| AC17, AC18 | T6 |
-| AC19 | T13, T15, T16, T17 |
-| AC20, AC21 | T13, T15, T16 |
-| AC22 | T14 |
-| AC23 | T17 |
-| AC24 | T6 |
-| AC25 | T7 |
-| AC26 | T8 |
+| AC | Task | Bằng chứng T17 |
+|---|---|---|
+| AC1, AC2 | T4 | `dind-env.int.test.ts` PASS trong `verify full` (tree `19fd7c1ea4ff`) |
+| AC3 | T4, T11 | `dind-env`, `dind-runtime` PASS; Reset `docker-bridge-ports` qua UI xóa container `web` |
+| AC4 | T4 | `dind-env.int.test.ts` PASS |
+| AC5 | T2, T4 | `tools-install*.test.ts` + `dind-env.int.test.ts` PASS |
+| AC6 | T3, T10, T12 | `jobs.test.ts`, `k8s-env`, `k8s-runtime` PASS; UI Create cluster thấy SSE log (01:22) |
+| AC7 | T2, T10 | `env-k8s.test.ts`, `k8s-env.int.test.ts` PASS |
+| AC8 | T9 | `workstation.int.test.ts` PASS |
+| AC9 | T0, T10 | Spike S5 + `k8s-env.int.test.ts` + `gateway` Ready trong UI |
+| AC10 | T10, T11, T12 | `k8s-env`, `dind-runtime`, `k8s-runtime` PASS; xóa 3 env qua UI hộp thoại đúng tài nguyên |
+| AC11 | T1, T5 | `labs-loader.test.ts` + `labs:validate` PASS |
+| AC12 | T1, T5 | `evaluator-resource.test.ts` PASS |
+| AC13 | T1, T12 | `k8s-runtime` PASS; Reset `service-kube-proxy` tạo lại `lab-svc-kp`, khôi phục `selector` |
+| AC14 | T11, T12 | `env-k8s-routes.test.ts`, `runtime.test.ts` PASS |
+| AC15 | T11, T12 | UI `docker-bridge-ports` hiện `dind`; `service-kube-proxy` hiện `workstation` + 3 node `(view)` |
+| AC16 | T1, T12 | UI node view `net-dojo-k8s-worker` `nft-ruleset` hiện bảng `ip kube-proxy` + `web-svc` |
+| AC17, AC18 | T6 | `test:e2e` 47/47 pass; UI thật: Environment 3 env, Topology hiện "This lab has no network topology." |
+| AC19 | T13, T15, T16, T17 | `npm run curriculum:coverage` exit 0: 13/13 module `[OK]`, 38 lab (m11: 3, m12: 4) |
+| AC20, AC21 | T13, T15, T16 | `labs.int.test.ts` (toàn khóa) PASS trong `verify full` (tree `19fd7c1ea4ff`) |
+| AC22 | T14 | `host-diff`, `docker-decoy` PASS trong `verify full` |
+| AC23 | T17 | Trước/sau tạo & xóa sandbox, dind, `net-dojo-k8s`: tên `kube-dojo-*` giống hệt, `kind get clusters` chỉ có `kube-dojo-1-37`, network `kind` không đổi, cổng 4100/5273 không trùng 4000/5173 |
+| AC24 | T6 | `apps/web` unit tests PASS trong 815/815 |
+| AC25 | T7 | `lab-regex-budget.test.ts` PASS + harness m03 PASS |
+| AC26 | T8 | `eslint-process-call-args.test.ts` + `eslint-shell-ban.test.ts` PASS |
+| Review toàn giai đoạn (T17 step 4) | T17 | pending lead review |
 
 Mọi AC có ít nhất một task, và mọi task có ít nhất một AC. Riêng T0 phục vụ AC9 cùng OQ1 và OQ2.
 
@@ -590,3 +591,5 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-18 05:45 | Gộp T15; T12b review | 22 | - | - | - | 1 |
 | 2026-12-18 06:05 | Gộp T12b; start T16 | 22 | 22,35 (vừa chạy verify) | 18,9 GiB | 1 (chỉ còn T16) | 1 |
 | 2026-12-18 09:45 | Gộp T16; mọi worker xong | 22 | - | - | 0 | 0 |
+| 2026-12-19 10:33 | Bắt đầu T17 (lead đo) | 22 | 1,46 | 15 GiB | 4 | 0 |
+| 2026-12-19 11:40 | T17 bước 1–3, 5–7 xong (`in review`); `verify full` tree `19fd7c1ea4ff` fail duy nhất `ttyd-credential.int.test.ts:163` (chạy riêng PASS 312 ms) | 22 | - | - | - | 0 |
