@@ -51,7 +51,7 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
 
       const expectedDindRefs = Object.values(images)
         .filter((e) => e.use.includes('dind'))
-        .map((e) => e.ref)
+        .map((e) => `${e.ref}@${e.digest}`)
         .sort();
       const firstSaved: string[] = [];
       await ensureDind(names, { onPreloadSave: (ref) => firstSaved.push(ref) });
