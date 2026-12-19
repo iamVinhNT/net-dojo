@@ -35,7 +35,7 @@ Status: review xong (2026-12-19, nhánh `iamVinhNT/sd-platform`). Vòng 1: corre
 ### D3 (lead): Tích hợp pilot và cổng AC17
 Covers: AC17, AC18 cho phần pilot
 Description: Gộp D1 và D2 vào `phase4-stage-d`, chạy app, kiểm m01 trên UI, chạy `verify full`, mời người dùng đọc m01. Ghi ngày duyệt và chỉnh sửa (độ dài, bố cục) vào spec (Decisions) và plan.
-Status: todo
+Status: in progress (2026-12-19). Đã gộp D1 (`a037279`) và D2 (`dc6a315`) vào `phase4-stage-d` trong worktree `sd-integrate`, không xung đột; `tests/unit/theory-content.test.ts` 4/4 qua trên nội dung m01; `verify changed` PASSED (848 test, tree `f64f15e39065`). App chạy từ `sd-integrate` (`npm run dev`): `GET /api/modules/1/theory` 200, trang `/path/1` 200. Chờ người dùng đọc pilot m01 (AC17). `verify full` để sau khi giai đoạn C gộp vào `main` và `main` được gộp vào `phase4-stage-d`.
 
 ## Nhật ký chạy
 

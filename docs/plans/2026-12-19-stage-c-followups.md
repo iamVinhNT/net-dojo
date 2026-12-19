@@ -32,6 +32,9 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 - H1 vòng 2 (hẹp, phần follow-up `08e87c4`, `f160667`): đang review.
 - H3 vòng 1: correctness PASS, UI PASS (trình duyệt thật 1280/375 px). Lead gửi 8 follow-up: rebase lên `sh-api` và bỏ fallback `labEnv`, invalidate env khi gắn job đã xong, không tự mở lại panel đã đóng, trả focus sau Dismiss, khoảng thở cho alert Retry kèm e2e 375 px, token badge Disconnected, khóa Delete khi `creating`, e2e `reuseExistingServer: false`.
 - D2 giai đoạn D vòng 3: UI PASS, security BLOCK (slugger bậc hai với heading trùng). Người dùng đã yêu cầu sửa hết, nên lead mở vòng 4 hẹp (Map hậu tố, id khối đáp án không trùng thân bài).
+- H1 vòng 2: correctness PASS, sandbox-isolation PASS; lead gửi 6 follow-up (`91b8822`). Vòng 3 (hẹp): cả hai PASS; lượt nhỏ cuối sửa lỗi do chính follow-up vòng 2 sinh ra (chạy lại khi exit 127 có thể chạy bước hai lần), code chết, thông báo 137, giải phóng cổng chỉ khi container được tạo lại. Các follow-up còn lại ghi nhận, không sửa thêm.
+- H3 vòng 2 (hẹp, `de78174`): đang review correctness và UI.
+- H4 (`c4f0c79`, `6f6aa20`): đang review `lab-content-reviewer` và correctness của check.
 
 ## Nhật ký chạy
 
