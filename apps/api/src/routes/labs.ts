@@ -30,6 +30,7 @@ function toLabSummary(lab: LoadedLab): LabSummary {
     id: lab.id,
     title: lab.title,
     module: lab.module,
+    env: lab.env,
     kind: lab.kind,
     level: lab.level,
     minutes: lab.minutes,

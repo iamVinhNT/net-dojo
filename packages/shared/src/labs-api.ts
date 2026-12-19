@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LabId, NodeName } from './ids.js';
+import { EnvName, LabId, NodeName } from './ids.js';
 import { CompetencyId, LabKind, Topology } from './lab.js';
 
 // HTTP contract of the lab routes (docs/ARCHITECTURE.md "Contracts"). Shapes follow Kube Dojo
@@ -44,6 +44,8 @@ export const LabSummary = z.strictObject({
   id: LabId,
   title: z.string(),
   module: z.number().int().min(0).max(12),
+  // Optional in schema so pre-AC10 web fixtures/clients keep parsing while the API always sends lab.env.
+  env: EnvName.optional(),
   kind: LabKind,
   level: z.number().int().min(1).max(5),
   minutes: z.number().int().positive(),
