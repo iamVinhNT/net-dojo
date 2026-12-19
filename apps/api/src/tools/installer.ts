@@ -218,7 +218,12 @@ async function downloadAndVerify(
 
       if (!response.ok) {
         const msg = `Failed to download ${options.tool} from ${currentUrl}: HTTP ${response.status} ${response.statusText}`;
-        if (response.status >= 400 && response.status < 500) {
+        if (
+          response.status >= 400 &&
+          response.status < 500 &&
+          response.status !== 408 &&
+          response.status !== 429
+        ) {
           throw new NonRetryableDownloadError(msg);
         }
         throw new Error(msg);

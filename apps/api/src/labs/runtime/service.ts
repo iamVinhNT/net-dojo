@@ -27,7 +27,10 @@ import {
   workstationState,
 } from '../../env/workstation.js';
 import {
+  DEFAULT_STEP_TIMEOUT_MS,
+  MAX_STEP_TIMEOUT_MS,
   SANDBOX_CONTAINER,
+  resolveStepTimeoutMs,
   sandboxState,
   startSandbox,
   type SandboxState,
@@ -86,16 +89,9 @@ export interface K8sOps extends K8sConfig {
   resetNamespaces?: (containerName: string, namespaces: readonly string[]) => Promise<void>;
 }
 
-export const DEFAULT_DIND_STEP_TIMEOUT_MS = 30_000;
+export { MAX_STEP_TIMEOUT_MS, resolveStepTimeoutMs };
+export const DEFAULT_DIND_STEP_TIMEOUT_MS = DEFAULT_STEP_TIMEOUT_MS;
 export const DEFAULT_K8S_STEP_TIMEOUT_MS = 120_000;
-export const MAX_STEP_TIMEOUT_MS = 300_000;
-
-export function resolveStepTimeoutMs(step: Step, defaultTimeoutMs: number): number {
-  if ('timeoutSec' in step && step.timeoutSec !== undefined) {
-    return Math.min(Math.max(1_000, step.timeoutSec * 1000), MAX_STEP_TIMEOUT_MS);
-  }
-  return Math.min(defaultTimeoutMs, MAX_STEP_TIMEOUT_MS);
-}
 
 async function runContainerSteps(
   containerName: string,
@@ -117,9 +113,12 @@ async function runContainerSteps(
         { input: step.content, timeoutMs: 15_000 },
       );
     } else {
-      await executeDocker([...execPrefix, ...step.argv], {
-        timeoutMs: resolveStepTimeoutMs(step, defaultTimeoutMs),
-      });
+      const timeoutMs = resolveStepTimeoutMs(step, defaultTimeoutMs);
+      const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
+      await executeDocker(
+        [...execPrefix, '/usr/bin/timeout', '-k', '5', String(timeoutSec), ...step.argv],
+        { timeoutMs: timeoutMs + 10_000 },
+      );
     }
   }
 }
@@ -379,8 +378,12 @@ export class LabRuntime {
   private async startK8sLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
     return withSandboxLock(async () => {
       try {
+        await this.ensureK8sReady();
         await this.onBeforeSandboxRecreate();
-        await this.setupK8sLab(lab);
+        const resetNsFn = this.k8s.resetNamespaces ?? resetK8sNamespaces;
+        await resetNsFn(this.k8s.workstationContainer, lab.namespaces ?? []);
+        const runStepsFn = this.k8s.runWorkstationSteps ?? runWorkstationSteps;
+        await runStepsFn(this.k8s.workstationContainer, lab.setup.steps);
       } catch (err) {
         if (err instanceof LabRuntimeError) {
           throw err;

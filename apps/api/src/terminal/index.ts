@@ -16,6 +16,7 @@ export {
   closeSandboxSessions,
   closeDindSessions,
   closeK8sSessions,
+  clearReservedPortsForEnv,
   shutdownTerminal,
   type TerminalSession,
   type StartSessionOptions,

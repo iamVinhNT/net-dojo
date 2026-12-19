@@ -675,6 +675,114 @@ describe('env/k8s', () => {
     expect(kindCalls.some((c) => c.args[0] === 'delete' && c.args[1] === 'cluster')).toBe(false);
   });
 
+  it('createCluster skips rollback and warns when getKindNodes fails during rollback', async () => {
+    installFakeDocker((args) => {
+      if (args[2] === 'network' && args[3] === 'inspect') {
+        return { stdout: 'net-dojo-kind\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const fakeBin = path.join(tmpDir, 'bin', 'kind-v0.33.0');
+    let getNodesCalls = 0;
+    setKindRunner({
+      installTool: async () => ({ tool: 'kind', version: 'v0.33.0', path: fakeBin, downloaded: false }),
+      toolPath: () => fakeBin,
+      toolBinaryAbsent: () => false,
+      run: async (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        if (args[0] === 'get' && args[1] === 'nodes') {
+          getNodesCalls += 1;
+          if (getNodesCalls === 1) {
+            return { stdout: '', stderr: '', exitCode: 0 };
+          }
+          throw new ProcessError('docker unreachable', 1, '', 'Cannot connect to daemon');
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+      runStream: (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        return makeStreamHandle(
+          Promise.reject(new ProcessError('kind exited with code 1', 1, '', 'control plane timeout')),
+        );
+      },
+    });
+
+    const kubeconfigPath = path.join(tmpDir, 'kubeconfig');
+    fs.writeFileSync(kubeconfigPath, 'keep-me', { mode: 0o600 });
+    const { ctx, lines } = makeFakeJobContext();
+
+    await expect(createCluster(ctx, { kubeconfigPath })).rejects.toThrow(/kind exited with code 1/);
+    expect(kindCalls.some((c) => c.args[0] === 'delete' && c.args[1] === 'cluster')).toBe(false);
+    expect(fs.existsSync(kubeconfigPath)).toBe(true);
+    expect(lines.some((l) => /could not verify kind nodes before rollback/i.test(l))).toBe(true);
+  });
+
+  it('createCluster skips rollback when post-create current nodes include an unowned node', async () => {
+    installFakeDocker((args) => {
+      if (args[2] === 'network' && args[3] === 'inspect') {
+        return { stdout: 'net-dojo-kind\n' };
+      }
+      if (args[2] === 'image' && args[3] === 'inspect') {
+        return { exitCode: 1, stderr: 'No such image' };
+      }
+      if (args[2] === 'pull') {
+        return { exitCode: 1, stderr: 'pull denied' };
+      }
+      return { stdout: '' };
+    });
+
+    const fakeBin = path.join(tmpDir, 'bin', 'kind-v0.33.0');
+    let getNodesCalls = 0;
+    setKindRunner({
+      installTool: async () => ({ tool: 'kind', version: 'v0.33.0', path: fakeBin, downloaded: false }),
+      toolPath: () => fakeBin,
+      toolBinaryAbsent: () => false,
+      run: async (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        if (args[0] === 'get' && args[1] === 'kubeconfig') {
+          return { stdout: 'apiVersion: v1\nkind: Config\n', stderr: '', exitCode: 0 };
+        }
+        if (args[0] === 'get' && args[1] === 'nodes') {
+          getNodesCalls += 1;
+          if (getNodesCalls === 1) return { stdout: '', stderr: '', exitCode: 0 };
+          if (getNodesCalls === 2) return { stdout: 'net-dojo-k8s-control-plane\n', stderr: '', exitCode: 0 };
+          // Simulate an unexpected foreign node appearing before rollback
+          return {
+            stdout: 'net-dojo-k8s-control-plane\nnet-dojo-k8s-worker99\n',
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+      runStream: (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        return makeStreamHandle(Promise.resolve(0));
+      },
+    });
+
+    const kubeconfigPath = path.join(tmpDir, 'kubeconfig');
+    const { ctx, lines } = makeFakeJobContext();
+
+    await expect(
+      createCluster(ctx, {
+        kubeconfigPath,
+        images: [
+          {
+            name: 'broken',
+            ref: 'docker.io/library/broken:1.0',
+            digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+            use: ['kind'],
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ImagePreloadError);
+
+    expect(kindCalls.some((c) => c.args[0] === 'delete' && c.args[1] === 'cluster')).toBe(false);
+    expect(lines.some((l) => /do not all belong to this job/i.test(l))).toBe(true);
+  });
+
   it('importImages throws ImagePreloadError when crictl images does not list the imported image', async () => {
     installFakeDocker((args) => {
       if (args[2] === 'image' && args[3] === 'inspect') {

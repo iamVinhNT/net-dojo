@@ -644,7 +644,7 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
         method: 'GET',
         url: '/api/env/k8s/nodes/net-dojo-k8s-control-plane/views/nft-ruleset',
       });
-      expect(capturedMaxBuffer).toBe(NODE_VIEW_MAX_BYTES + 64 * 1024);
+      expect(capturedMaxBuffer).toBe(NODE_VIEW_MAX_BYTES + 128 * 1024);
       expect(res.statusCode).toBe(200);
       expect(res.json().truncated).toBe(true);
       expect(Buffer.byteLength(res.json().output, 'utf8')).toBe(NODE_VIEW_MAX_BYTES);

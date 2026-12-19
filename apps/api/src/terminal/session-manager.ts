@@ -659,7 +659,7 @@ export async function closeAllSessions(opts: { killProcesses?: boolean } = {}): 
   reservedPorts.clear();
 }
 
-function clearReservedPortsForEnv(env: EnvName): void {
+export function clearReservedPortsForEnv(env: EnvName): void {
   for (const [port, ownerEnv] of reservedPorts.entries()) {
     if (ownerEnv === env) {
       reservedPorts.delete(port);
@@ -670,28 +670,28 @@ function clearReservedPortsForEnv(env: EnvName): void {
 /**
  * Closes only sandbox terminal sessions immediately (called before Delete removes the sandbox container).
  * Must not acquire the sandbox lock because callers already hold it.
+ * Call `clearReservedPortsForEnv('sandbox')` only after the container delete succeeds.
  */
 export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
   await closeSessionsWhere((s) => s.env === 'sandbox', opts);
-  clearReservedPortsForEnv('sandbox');
 }
 
 /**
  * Closes only dind terminal sessions immediately (called before Delete removes the dind container).
  * Must not acquire the sandbox lock because callers already hold it.
+ * Call `clearReservedPortsForEnv('dind')` only after the container delete succeeds.
  */
 export async function closeDindSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
   await closeSessionsWhere((s) => s.env === 'dind', opts);
-  clearReservedPortsForEnv('dind');
 }
 
 /**
  * Closes only k8s workstation terminal sessions immediately (called before Delete removes the cluster).
  * Must not acquire the sandbox lock because callers already hold it.
+ * Call `clearReservedPortsForEnv('k8s')` only after the container delete succeeds.
  */
 export async function closeK8sSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
   await closeSessionsWhere((s) => s.env === 'k8s', opts);
-  clearReservedPortsForEnv('k8s');
 }
 
 export async function shutdownTerminal(): Promise<void> {

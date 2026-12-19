@@ -512,10 +512,19 @@ export async function createCluster(
         onStderr: handleCreateOutput,
       },
     );
-    let createdByThisJob = false;
+    let createdNodes: string[] | null = null;
+    let recordNodesFailed = false;
     try {
       await handle.promise;
-      createdByThisJob = true;
+      // Record the exact nodes created by this job immediately after kind create succeeds.
+      try {
+        const nodesAfterCreate = await getKindNodes(kindBin, clusterName, dockerHost, ctx.signal);
+        createdNodes = nodesAfterCreate.filter((node) => !nodesBefore.has(node));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        ctx.emitLine(`Warning: could not record created kind nodes (${detail}); skipping rollback if a later step fails.`);
+        recordNodesFailed = true;
+      }
 
       ctx.emitStatus('Writing internal kubeconfig');
       const kubeconfigRes = await runner.run(
@@ -539,13 +548,34 @@ export async function createCluster(
             ? err.message
             : String(err);
       const failedBecauseAlreadyExists = createSawAlreadyExists || ALREADY_EXISTS_RE.test(errText);
-      if (!failedBecauseAlreadyExists && !createdByThisJob) {
-        const nodesAfter = await getKindNodes(kindBin, clusterName, dockerHost).catch(() => []);
-        createdByThisJob = nodesAfter.some((node) => !nodesBefore.has(node));
+      // ponytail: kind get nodes tracks node names, not Docker container IDs; upgrade trigger: compare container IDs from `docker ps -aq --filter label=io.x-k8s.kind.cluster=<name>`.
+      let shouldRollback = false;
+      if (!failedBecauseAlreadyExists && !recordNodesFailed) {
+        try {
+          const currentNodes = await getKindNodes(kindBin, clusterName, dockerHost);
+          if (currentNodes.length > 0) {
+            const ownedSet = new Set(
+              createdNodes ?? currentNodes.filter((node) => !nodesBefore.has(node)),
+            );
+            shouldRollback =
+              ownedSet.size > 0 && currentNodes.every((node) => ownedSet.has(node));
+            if (!shouldRollback) {
+              ctx.emitLine(
+                `Warning: skipping kind rollback for "${clusterName}" because current nodes do not all belong to this job.`,
+              );
+            }
+          }
+        } catch (nodesErr) {
+          const detail = nodesErr instanceof Error ? nodesErr.message : String(nodesErr);
+          ctx.emitLine(
+            `Warning: could not verify kind nodes before rollback (${detail}); keeping cluster "${clusterName}" to avoid deleting unrelated nodes.`,
+          );
+          shouldRollback = false;
+        }
       }
-      // Roll back only nodes created by this job so a concurrent cluster creation is never deleted.
+      // Roll back only when every current node is one this job created.
       // Not tied to ctx.signal so aborting the job still cleans up our partial cluster.
-      if (createdByThisJob) {
+      if (shouldRollback) {
         await runner
           .run(
             kindBin,

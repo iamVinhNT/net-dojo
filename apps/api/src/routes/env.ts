@@ -40,7 +40,12 @@ import {
 import { findRunningJobForEnv, listJobs, startEnvJob } from '../jobs/index.js';
 import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
-import { closeDindSessions, closeK8sSessions, closeSandboxSessions } from '../terminal/index.js';
+import {
+  clearReservedPortsForEnv,
+  closeDindSessions,
+  closeK8sSessions,
+  closeSandboxSessions,
+} from '../terminal/index.js';
 import { run } from '../tools/exec.js';
 import { toolBinaryAbsent, toolPath } from '../tools/index.js';
 import type { RouteDefinition } from './registry.js';
@@ -270,6 +275,7 @@ async function deleteSandboxEnv(): Promise<void> {
     try {
       await closeSandboxSessions();
       await deleteSandbox();
+      clearReservedPortsForEnv('sandbox');
     } finally {
       getLabRuntime().onSandboxDeleted();
     }
@@ -281,6 +287,7 @@ async function deleteDindEnv(): Promise<void> {
     try {
       await closeDindSessions();
       await deleteDind();
+      clearReservedPortsForEnv('dind');
     } finally {
       getLabRuntime().onDindDeleted();
     }
@@ -307,6 +314,7 @@ async function deleteK8sEnv(): Promise<void> {
         ctx.emitStatus('Deleting workstation');
         await deleteWorkstation(DEFAULT_WORKSTATION_CONTAINER);
         await deleteClusterRunner(ctx);
+        clearReservedPortsForEnv('k8s');
       },
     );
     if (alreadyRunning) {
@@ -412,7 +420,7 @@ export const getKindNodeViewRoute: RouteDefinition<KindNodeViewParams, unknown, 
     }
 
     const argv = KIND_NODE_VIEW_ARGV[view];
-    const maxBuffer = NODE_VIEW_MAX_BYTES + 64 * 1024;
+    const maxBuffer = NODE_VIEW_MAX_BYTES + 128 * 1024;
     let rawStdout: string;
     try {
       const res = await executeDocker(['exec', node, ...argv], {

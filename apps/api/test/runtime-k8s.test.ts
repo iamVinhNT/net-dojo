@@ -33,17 +33,21 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('Start fails with JOB_RUNNING (409) when a k8s create or delete job is running', async () => {
+  it('Start fails with JOB_RUNNING (409) when a k8s create or delete job is running without closing terminals', async () => {
     const labs = reloadLabs(FIXTURES_DIR);
     let release!: () => void;
     const gate = new Promise<void>((r) => {
       release = r;
     });
     const job = startJob('k8s:create', 'Create cluster', () => gate, { env: 'k8s' });
+    let closedTerminals = false;
 
     const runtime = new LabRuntime({
       getLabs: () => labs,
       progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      onBeforeSandboxRecreate: () => {
+        closedTerminals = true;
+      },
       k8s: {
         clusterName: 'net-dojo-k8s',
         networkName: 'net-dojo-kind',
@@ -58,16 +62,18 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
         statusCode: 409,
         code: ERROR_CODES.JOB_RUNNING,
       });
+      expect(closedTerminals).toBe(false);
     } finally {
       release();
       await job.promise;
     }
   });
 
-  it('uses DEFAULT_K8S_STEP_TIMEOUT_MS (>= 90s) for k8s setup steps and caps timeoutSec at MAX_STEP_TIMEOUT_MS', async () => {
-    const timeouts: Array<number | undefined> = [];
-    setDockerRunner(async (_cmd, _args, opts): Promise<RunResult> => {
-      timeouts.push(opts?.timeoutMs);
+  it('uses DEFAULT_K8S_STEP_TIMEOUT_MS (>= 90s) wrapped in /usr/bin/timeout -k 5 and caps timeoutSec at MAX_STEP_TIMEOUT_MS', async () => {
+    const recorded: Array<{ args: string[]; timeoutMs?: number }> = [];
+    setDockerRunner(async (_cmd, fullArgs, opts): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      recorded.push({ args, timeoutMs: opts?.timeoutMs });
       return { exitCode: 0, stdout: '', stderr: '' };
     });
 
@@ -77,7 +83,40 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
       { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'get', 'pods'], timeoutSec: 180 },
     ]);
 
-    expect(timeouts).toEqual([DEFAULT_K8S_STEP_TIMEOUT_MS, 180_000]);
+    expect(recorded).toEqual([
+      {
+        args: [
+          'exec',
+          '--user',
+          '1000:1000',
+          'net-dojo-workstation',
+          '/usr/bin/timeout',
+          '-k',
+          '5',
+          '120',
+          '/usr/local/bin/kubectl',
+          'wait',
+          '--timeout=90s',
+        ],
+        timeoutMs: DEFAULT_K8S_STEP_TIMEOUT_MS + 10_000,
+      },
+      {
+        args: [
+          'exec',
+          '--user',
+          '1000:1000',
+          'net-dojo-workstation',
+          '/usr/bin/timeout',
+          '-k',
+          '5',
+          '180',
+          '/usr/local/bin/kubectl',
+          'get',
+          'pods',
+        ],
+        timeoutMs: 180_000 + 10_000,
+      },
+    ]);
     expect(
       resolveStepTimeoutMs(
         { node: 'workstation', argv: ['/bin/true'], timeoutSec: 9999 },

@@ -315,6 +315,16 @@ async function buildTopology(containerName: string, topology: Topology, lab: Lab
   await runSteps(containerName, lab.setup.steps);
 }
 
+export const DEFAULT_STEP_TIMEOUT_MS = 30_000;
+export const MAX_STEP_TIMEOUT_MS = 300_000;
+
+export function resolveStepTimeoutMs(step: Step, defaultTimeoutMs: number = DEFAULT_STEP_TIMEOUT_MS): number {
+  if ('timeoutSec' in step && step.timeoutSec !== undefined) {
+    return Math.min(Math.max(1_000, step.timeoutSec * 1000), MAX_STEP_TIMEOUT_MS);
+  }
+  return Math.min(defaultTimeoutMs, MAX_STEP_TIMEOUT_MS);
+}
+
 /** Runs setup or solution steps sequentially through node-shell. */
 export async function runSteps(
   containerName: string,
@@ -330,7 +340,14 @@ export async function runSteps(
         { input: step.content, timeoutMs: 15_000 },
       );
     } else {
-      await execInNode(containerName, step.node, step.argv, { timeoutMs: 30_000 });
+      const timeoutMs = resolveStepTimeoutMs(step, DEFAULT_STEP_TIMEOUT_MS);
+      const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
+      await execInNode(
+        containerName,
+        step.node,
+        ['/usr/bin/timeout', '-k', '5', String(timeoutSec), ...step.argv],
+        { timeoutMs: timeoutMs + 10_000 },
+      );
     }
   }
 }

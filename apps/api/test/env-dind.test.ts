@@ -866,6 +866,32 @@ describe('env/dind', () => {
     expect(subArgvs.some((a) => a[0] === 'run')).toBe(true);
   });
 
+  it('does NOT recreate a running dind container when config inspect fails or times out', async () => {
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (sub[2] === '--format') {
+          return {
+            stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+          };
+        }
+        return { exitCode: 1, stderr: 'docker inspect timed out' };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-net\ttrue\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const subArgvs = calls.map((c) => c.args.slice(2));
+    expect(subArgvs.some((a) => a[0] === 'container' && a[1] === 'rm')).toBe(false);
+    expect(subArgvs.some((a) => a[0] === 'run')).toBe(false);
+  });
+
   it('deleteDind removes container, network and volume by exact name without prune', async () => {
     installFakeDocker((args) => {
       const sub = args.slice(2);

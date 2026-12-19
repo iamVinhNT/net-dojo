@@ -290,17 +290,19 @@ async function hasAllDindImages(
   return true;
 }
 
+type ContainerConfigStatus = 'ok' | 'drift' | 'unknown';
+
 async function verifyContainerConfig(
   names: DindNames,
   expectedImage: string,
-): Promise<boolean> {
+): Promise<ContainerConfigStatus> {
   try {
     const netRes = await executeDocker(
       ['network', 'inspect', '--format', '{{.Name}}\t{{.Internal}}', names.network],
       { timeoutMs: 15_000 },
     );
     const [netName, internal] = netRes.stdout.trim().split('\t');
-    if (netName !== names.network || internal !== 'true') return false;
+    if (netName !== names.network || internal !== 'true') return 'drift';
 
     const inspectRes = await executeDocker(['container', 'inspect', names.container], {
       timeoutMs: 15_000,
@@ -311,19 +313,19 @@ async function verifyContainerConfig(
       Mounts?: Array<{ Type?: string; Name?: string; Destination?: string }>;
     }>;
     const c = parsed[0];
-    if (!c) return false;
-    if (c.HostConfig?.Privileged !== true) return false;
-    if (c.HostConfig?.NetworkMode !== names.network) return false;
-    if (c.Config?.Image !== expectedImage) return false;
+    if (!c) return 'drift';
+    if (c.HostConfig?.Privileged !== true) return 'drift';
+    if (c.HostConfig?.NetworkMode !== names.network) return 'drift';
+    if (c.Config?.Image !== expectedImage) return 'drift';
     const mounts = c.Mounts ?? [];
-    if (mounts.length !== 1) return false;
+    if (mounts.length !== 1) return 'drift';
     const m = mounts[0]!;
     if (m.Type !== 'volume' || m.Name !== names.volume || m.Destination !== '/var/lib/docker') {
-      return false;
+      return 'drift';
     }
-    return true;
+    return 'ok';
   } catch {
-    return false;
+    return 'unknown';
   }
 }
 
@@ -433,8 +435,8 @@ export async function ensureDind(
     const dindImage = `${dindEntry.ref}@${dindEntry.digest}`;
     const current = await dindState(resolved, { images });
     if (current.state === 'running') {
-      const configOk = await verifyContainerConfig(resolved, dindImage);
-      if (configOk) {
+      const configStatus = await verifyContainerConfig(resolved, dindImage);
+      if (configStatus !== 'drift') {
         return;
       }
     }
@@ -448,16 +450,16 @@ export async function ensureDind(
     if (current.state === 'absent') {
       await createDindContainer(resolved, dindImage);
     } else if ((await containerState(resolved.container)) === 'stopped') {
-      const configOk = await verifyContainerConfig(resolved, dindImage);
-      if (configOk) {
+      const configStatus = await verifyContainerConfig(resolved, dindImage);
+      if (configStatus !== 'drift') {
         await executeDocker(['start', resolved.container], { timeoutMs: 30_000 });
       } else {
         await removeContainer(resolved.container);
         await createDindContainer(resolved, dindImage);
       }
     } else {
-      const configOk = await verifyContainerConfig(resolved, dindImage);
-      if (!configOk) {
+      const configStatus = await verifyContainerConfig(resolved, dindImage);
+      if (configStatus === 'drift') {
         await removeContainer(resolved.container);
         await createDindContainer(resolved, dindImage);
       }

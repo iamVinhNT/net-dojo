@@ -595,6 +595,45 @@ describe('tools/installer (fake fetch, no network)', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('retries HTTP 408 and 429 responses', async () => {
+    const payload = Buffer.from('retry-ok-binary');
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: sha256Of(payload),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const statuses = [408, 429];
+    let attempt = 0;
+    const retryFetch: typeof fetch = async () => {
+      const status = statuses[attempt++];
+      if (status !== undefined) {
+        return new Response('Retry me', { status, statusText: 'Retry' });
+      }
+      return new Response(new Uint8Array(payload), { status: 200 });
+    };
+
+    const res = await installTool({
+      tool: 'kind',
+      version: 'v0.33.0',
+      platform: 'linux-amd64',
+      lock,
+      fetch: retryFetch,
+    });
+    expect(res.downloaded).toBe(true);
+    expect(attempt).toBe(3);
+  });
+
   it('shares one overallTimeoutMs deadline across retry attempts', async () => {
     const lock: ToolsLock = {
       tools: {

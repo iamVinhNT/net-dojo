@@ -19,6 +19,9 @@ import {
   buildWorkstationTtydExecArgs,
   closeAllSessions,
   closeSandboxSessions,
+  closeDindSessions,
+  closeK8sSessions,
+  clearReservedPortsForEnv,
   getSession,
   listSessions,
   startSession,
@@ -253,5 +256,75 @@ describe('Workstation terminal & session cleanup (T12)', () => {
     } finally {
       await server.close();
     }
+  });
+
+  it('clearReservedPortsForEnv frees only its own env ports and leaves others reserved', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(dataDir, 'progress.json')),
+      dind: {
+        names: { container: 'net-dojo-dind', network: 'net-dojo-dind-net', volume: 'net-dojo-dind-cache' },
+        ensureDind: async () => {},
+        resetDindWorkload: async () => {},
+        runDindSteps: async () => {},
+      },
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
+        workstationState: async () => 'running',
+        resetNamespaces: async () => {},
+        runWorkstationSteps: async () => {},
+      },
+    });
+    setLabRuntime(runtime);
+
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.22.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => {
+        throw new Error('kill failed');
+      },
+    });
+    _setSessionOptionsForTesting({ waitForTtyd: async () => true, examOwner: () => null });
+
+    await runtime.startLab('fixture-dind');
+    const dindSession = await startSession('dind', 'dind');
+    await closeDindSessions();
+
+    await runtime.startLab('fixture-k8s');
+    const k8sSession = await startSession('k8s', 'workstation');
+    await closeK8sSessions();
+
+    // Freeing dind ports must NOT free k8sSession.port
+    clearReservedPortsForEnv('dind');
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.22.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => {},
+    });
+
+    const portsAfterDindClear: number[] = [];
+    for (let i = 0; i < 99; i++) {
+      const s = await startSession('k8s', 'workstation');
+      portsAfterDindClear.push(s.port);
+      await closeK8sSessions();
+    }
+    expect(portsAfterDindClear).toContain(dindSession.port);
+    expect(portsAfterDindClear).not.toContain(k8sSession.port);
+
+    // Freeing k8s ports now frees k8sSession.port
+    clearReservedPortsForEnv('k8s');
+    const portsAfterK8sClear: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      const s = await startSession('k8s', 'workstation');
+      portsAfterK8sClear.push(s.port);
+      await closeK8sSessions();
+    }
+    expect(portsAfterK8sClear).toContain(k8sSession.port);
   });
 });
