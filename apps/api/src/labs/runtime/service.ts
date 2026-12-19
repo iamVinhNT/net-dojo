@@ -1,4 +1,5 @@
 import {
+  ERROR_CODES,
   LabNamespace,
   type Check,
   type EnvState,
@@ -32,6 +33,7 @@ import {
   type SandboxState,
   type SandboxTargetOptions,
 } from '../../env/sandbox.js';
+import { findRunningJobForEnv } from '../../jobs/index.js';
 import { ProgressStore, type ProgressLogger } from '../../progress/index.js';
 import {
   createDindRunner,
@@ -84,10 +86,22 @@ export interface K8sOps extends K8sConfig {
   resetNamespaces?: (containerName: string, namespaces: readonly string[]) => Promise<void>;
 }
 
+export const DEFAULT_DIND_STEP_TIMEOUT_MS = 30_000;
+export const DEFAULT_K8S_STEP_TIMEOUT_MS = 120_000;
+export const MAX_STEP_TIMEOUT_MS = 300_000;
+
+export function resolveStepTimeoutMs(step: Step, defaultTimeoutMs: number): number {
+  if ('timeoutSec' in step && step.timeoutSec !== undefined) {
+    return Math.min(Math.max(1_000, step.timeoutSec * 1000), MAX_STEP_TIMEOUT_MS);
+  }
+  return Math.min(defaultTimeoutMs, MAX_STEP_TIMEOUT_MS);
+}
+
 async function runContainerSteps(
   containerName: string,
   steps: readonly Step[],
   user?: string,
+  defaultTimeoutMs = DEFAULT_DIND_STEP_TIMEOUT_MS,
 ): Promise<void> {
   const execPrefix = user ? ['exec', '--user', user, containerName] : ['exec', containerName];
   const execInputPrefix = user
@@ -103,19 +117,21 @@ async function runContainerSteps(
         { input: step.content, timeoutMs: 15_000 },
       );
     } else {
-      await executeDocker([...execPrefix, ...step.argv], { timeoutMs: 30_000 });
+      await executeDocker([...execPrefix, ...step.argv], {
+        timeoutMs: resolveStepTimeoutMs(step, defaultTimeoutMs),
+      });
     }
   }
 }
 
 /** Runs setup steps sequentially inside the dind container via `docker exec`. */
 export async function runDindSteps(containerName: string, steps: readonly Step[]): Promise<void> {
-  await runContainerSteps(containerName, steps);
+  await runContainerSteps(containerName, steps, undefined, DEFAULT_DIND_STEP_TIMEOUT_MS);
 }
 
 /** Runs setup steps sequentially inside the workstation container as uid:gid 1000:1000. */
 export async function runWorkstationSteps(containerName: string, steps: readonly Step[]): Promise<void> {
-  await runContainerSteps(containerName, steps, WORKSTATION_USER);
+  await runContainerSteps(containerName, steps, WORKSTATION_USER, DEFAULT_K8S_STEP_TIMEOUT_MS);
 }
 
 /** Deletes and recreates only the declared `lab-*` namespaces using kubectl inside the workstation. */
@@ -333,6 +349,14 @@ export class LabRuntime {
   }
 
   private async ensureK8sReady(): Promise<void> {
+    const runningJob = findRunningJobForEnv('k8s');
+    if (runningJob) {
+      throw new LabRuntimeError(
+        'A Kubernetes environment job is currently running. Wait for it to finish.',
+        ERROR_CODES.JOB_RUNNING,
+        409,
+      );
+    }
     const [cluster, ws] = await Promise.all([
       this.k8s.clusterState(),
       this.k8s.workstationState(this.k8s.workstationContainer),

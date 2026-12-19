@@ -385,9 +385,9 @@ describe('Terminal Session Manager', () => {
 
       const s1 = await startSession('sandbox', 'client');
       await stopSession(s1.id);
-      await closeAllSessions();
+      await closeSandboxSessions();
 
-      // Now 100 ports should be available again (s1.port was freed by closeAllSessions)
+      // Now 100 ports should be available again (s1.port was freed by closeSandboxSessions)
       _setDockerOpsForTesting({
         containerState: async () => 'running',
         containerIp: async () => '172.18.0.5',

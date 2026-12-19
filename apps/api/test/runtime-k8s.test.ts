@@ -6,7 +6,15 @@ import { ERROR_CODES } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
 import { resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
 import { reloadLabs } from '../src/labs/loader/index.js';
-import { LabRuntime, resetK8sNamespaces } from '../src/labs/runtime/index.js';
+import { resetJobManager, startJob } from '../src/jobs/index.js';
+import {
+  DEFAULT_K8S_STEP_TIMEOUT_MS,
+  LabRuntime,
+  MAX_STEP_TIMEOUT_MS,
+  resetK8sNamespaces,
+  resolveStepTimeoutMs,
+  runWorkstationSteps,
+} from '../src/labs/runtime/index.js';
 import { ProgressStore } from '../src/progress/index.js';
 import type { RunResult } from '../src/tools/exec.js';
 
@@ -20,8 +28,62 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
   });
 
   afterEach(() => {
+    resetJobManager();
     resetDockerRunner();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('Start fails with JOB_RUNNING (409) when a k8s create or delete job is running', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const job = startJob('k8s:create', 'Create cluster', () => gate, { env: 'k8s' });
+
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
+        workstationState: async () => 'running',
+      },
+    });
+
+    try {
+      await expect(runtime.startLab('fixture-k8s')).rejects.toMatchObject({
+        statusCode: 409,
+        code: ERROR_CODES.JOB_RUNNING,
+      });
+    } finally {
+      release();
+      await job.promise;
+    }
+  });
+
+  it('uses DEFAULT_K8S_STEP_TIMEOUT_MS (>= 90s) for k8s setup steps and caps timeoutSec at MAX_STEP_TIMEOUT_MS', async () => {
+    const timeouts: Array<number | undefined> = [];
+    setDockerRunner(async (_cmd, _args, opts): Promise<RunResult> => {
+      timeouts.push(opts?.timeoutMs);
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+
+    expect(DEFAULT_K8S_STEP_TIMEOUT_MS).toBeGreaterThanOrEqual(120_000);
+    await runWorkstationSteps('net-dojo-workstation', [
+      { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'wait', '--timeout=90s'] },
+      { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'get', 'pods'], timeoutSec: 180 },
+    ]);
+
+    expect(timeouts).toEqual([DEFAULT_K8S_STEP_TIMEOUT_MS, 180_000]);
+    expect(
+      resolveStepTimeoutMs(
+        { node: 'workstation', argv: ['/bin/true'], timeoutSec: 9999 },
+        DEFAULT_K8S_STEP_TIMEOUT_MS,
+      ),
+    ).toBe(MAX_STEP_TIMEOUT_MS);
   });
 
   it('Start fails with ENV_NOT_READY (409) when cluster or workstation is not running', async () => {
