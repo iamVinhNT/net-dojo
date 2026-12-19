@@ -290,6 +290,9 @@ describe('EnvironmentPage', () => {
     expect(await screen.findByTestId('dind-creating-progress')).toBeInTheDocument();
     expect(screen.getByTestId('dind-status-badge')).toHaveTextContent('Creating');
     expect(screen.getByTestId('delete-dind-button')).toBeDisabled();
+    expect(screen.getByRole('group', { name: 'Delete dind (locked)' })).toHaveTextContent(
+      'Disabled while the environment is being created.'
+    );
     expect(screen.getByTestId('delete-sandbox-button')).not.toBeDisabled();
     expect(screen.getByTestId('sandbox-card')).toHaveTextContent('net-dojo-sandbox');
     expect(screen.getByTestId('dind-card')).toHaveTextContent('net-dojo-dind');
@@ -316,6 +319,9 @@ describe('EnvironmentPage', () => {
 
     renderEnvironment();
     expect(await screen.findByTestId('delete-sandbox-button')).toBeDisabled();
+    expect(screen.getByRole('group', { name: 'Delete sandbox (locked)' })).toHaveTextContent(
+      'Disabled while the environment is being created.'
+    );
   });
 
   it('invalidates env query when startJobTracking fetches an already-finished job', async () => {
@@ -450,6 +456,7 @@ describe('EnvironmentPage', () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId('cluster-progress-panel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('k8s-card-heading')).toHaveFocus();
     });
     // EventSource must only have been opened once (no immediate re-attach on stale env).
     expect(MockEventSource.instances).toHaveLength(1);

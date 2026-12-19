@@ -462,12 +462,17 @@ test('Environment: Retry error alert scrolls fully into viewport at 375px', asyn
   await page.getByTestId('create-cluster-button').click();
   const alert = page.getByTestId('create-cluster-error');
   await expect(alert).toBeVisible();
+  const retryBtn = alert.getByTestId('create-cluster-error-retry');
+  await expect(retryBtn).toBeVisible();
 
   await expect
     .poll(async () => {
       const box = await alert.boundingBox();
-      if (!box) return false;
-      return box.y >= 0 && box.y + box.height <= 667 && box.x >= 0 && box.x + box.width <= 375;
+      const btnBox = await retryBtn.boundingBox();
+      if (!box || !btnBox) return false;
+      const alertInView = box.y >= 0 && box.y + box.height <= 667 && box.x >= 0 && box.x + box.width <= 375;
+      const btnInView = btnBox.y >= 0 && btnBox.y + btnBox.height <= 667 && btnBox.x >= 0 && btnBox.x + btnBox.width <= 375;
+      return alertInView && btnInView;
     })
     .toBe(true);
 });

@@ -263,7 +263,7 @@ export const LabDetailPage: React.FC = () => {
   const hintButtonLabel =
     lab.attempt.hintLevel >= 3 ? 'All hints shown' : `Hint ${nextHintLevel} of 3`;
 
-  const labEnv: EnvName = lab.env ?? 'sandbox';
+  const labEnv: EnvName = lab.env;
   const hasTopology = labEnv === 'sandbox';
   const terminalNodes =
     lab.nodes.length > 0

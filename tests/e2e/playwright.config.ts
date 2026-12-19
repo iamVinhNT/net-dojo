@@ -24,7 +24,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npx --workspace=@net-dojo/web vite preview --host 127.0.0.1 --port 5280 --strictPort',
+    command: 'npx --workspace=@net-dojo/web vite preview --host 127.0.0.1 --port 5280 --strictPort --bypass-lock',
     url: 'http://127.0.0.1:5280',
     reuseExistingServer: false,
     timeout: 30_000,

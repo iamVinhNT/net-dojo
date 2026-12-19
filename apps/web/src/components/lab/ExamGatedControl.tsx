@@ -22,8 +22,9 @@ function extractText(node: React.ReactNode): string {
 export const ExamGatedControl: React.FC<{
   gated: boolean;
   label?: string;
+  reason?: string;
   children: React.ReactElement;
-}> = ({ gated, label, children }) => {
+}> = ({ gated, label, reason = EXAM_GATED_TOOLTIP, children }) => {
   const reasonId = useId();
   if (!gated) return children;
   const controlLabel = (label ?? extractText(children)).replace(/\s+/g, ' ').trim();
@@ -42,11 +43,11 @@ export const ExamGatedControl: React.FC<{
           >
             {children}
             <span id={reasonId} className="sr-only">
-              {EXAM_GATED_TOOLTIP}
+              {reason}
             </span>
           </span>
         </TooltipTrigger>
-        <TooltipContent>{EXAM_GATED_TOOLTIP}</TooltipContent>
+        <TooltipContent>{reason}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

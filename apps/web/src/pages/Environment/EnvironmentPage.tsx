@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink } from 'react-router-dom';
-import { AlertCircle, Box, Layers, Loader2, Play, Server, Trash2 } from 'lucide-react';
+import { AlertCircle, Box, Layers, Loader2, Play, RotateCw, Server, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EnvName, EnvState, JobEvent } from '@net-dojo/shared';
 import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
@@ -56,7 +56,14 @@ const EnvStatusBadge: React.FC<{ state: EnvState['state']; labelOverride?: strin
   );
 };
 
-const CreateClusterErrorAlert: React.FC<{ error: unknown }> = ({ error }) => {
+const ENV_CREATING_REASON = 'Disabled while the environment is being created.';
+
+const CreateClusterErrorAlert: React.FC<{
+  error: unknown;
+  onRetry?: () => void;
+  isRetrying?: boolean;
+  retryDisabled?: boolean;
+}> = ({ error, onRetry, isRetrying = false, retryDisabled = false }) => {
   const ref = useRef<HTMLDivElement>(null);
   const info = describeApiError(error);
 
@@ -70,15 +77,31 @@ const CreateClusterErrorAlert: React.FC<{ error: unknown }> = ({ error }) => {
       role="alert"
       data-testid="create-cluster-error"
       className={cn(
-        'scroll-mt-4 scroll-mb-4 flex items-start gap-2 rounded-md border border-danger/30 p-3 text-left text-xs',
+        'scroll-mt-4 scroll-mb-4 flex flex-wrap items-start justify-between gap-2 rounded-md border border-danger/30 p-3 text-left text-xs',
         tone('dangerCardPanel')
       )}
     >
-      <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
-      <div className="space-y-0.5">
-        <p className="font-medium">{renderInlineCode(info.cause)}</p>
-        <p className="text-muted-foreground">{renderInlineCode(info.nextStep)}</p>
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <AlertCircle className={cn('mt-0.5 size-4 shrink-0', tone('dangerCardPanelIcon'))} aria-hidden="true" />
+        <div className="space-y-0.5">
+          <p className="font-medium">{renderInlineCode(info.cause)}</p>
+          <p className="text-muted-foreground">{renderInlineCode(info.nextStep)}</p>
+        </div>
       </div>
+      {onRetry && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={retryDisabled || isRetrying}
+          data-testid="create-cluster-error-retry"
+          onClick={onRetry}
+          className="shrink-0 gap-1.5"
+        >
+          <RotateCw className="size-3.5" aria-hidden="true" />
+          {isRetrying ? 'Starting...' : 'Retry'}
+        </Button>
+      )}
     </div>
   );
 };
@@ -102,6 +125,7 @@ export const EnvironmentPage: React.FC = () => {
   const dismissedJobIdsRef = useRef<Set<string>>(new Set());
   const createClusterBtnRef = useRef<HTMLButtonElement>(null);
   const deleteClusterBtnRef = useRef<HTMLButtonElement>(null);
+  const k8sCardHeadingRef = useRef<HTMLDivElement>(null);
 
   const preflightQuery = useQuery({
     queryKey: queryKeys.preflight.status(),
@@ -217,6 +241,8 @@ export const EnvironmentPage: React.FC = () => {
         createClusterBtnRef.current.focus();
       } else if (deleteClusterBtnRef.current && !deleteClusterBtnRef.current.disabled) {
         deleteClusterBtnRef.current.focus();
+      } else {
+        k8sCardHeadingRef.current?.focus();
       }
     });
   }, [activeJob]);
@@ -471,7 +497,10 @@ export const EnvironmentPage: React.FC = () => {
             </CardContent>
 
             <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-              <ExamGatedControl gated={examRunning}>
+              <ExamGatedControl
+                gated={examRunning || sandbox.state === 'creating'}
+                reason={examRunning ? undefined : ENV_CREATING_REASON}
+              >
                 <Button
                   type="button"
                   variant="destructive"
@@ -594,7 +623,10 @@ export const EnvironmentPage: React.FC = () => {
             </CardContent>
 
             <CardFooter className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-              <ExamGatedControl gated={examRunning}>
+              <ExamGatedControl
+                gated={examRunning || dind.state === 'creating'}
+                reason={examRunning ? undefined : ENV_CREATING_REASON}
+              >
                 <Button
                   type="button"
                   variant="destructive"
@@ -653,7 +685,14 @@ export const EnvironmentPage: React.FC = () => {
                     {createK8sMutation.isPending ? 'Starting...' : 'Create cluster'}
                   </Button>
                 </ExamGatedControl>
-                {showCreateError && <CreateClusterErrorAlert error={createK8sMutation.error} />}
+                {showCreateError && (
+                  <CreateClusterErrorAlert
+                    error={createK8sMutation.error}
+                    onRetry={handleCreateCluster}
+                    isRetrying={createK8sMutation.isPending}
+                    retryDisabled={examRunning}
+                  />
+                )}
               </div>
             }
           />
@@ -664,7 +703,14 @@ export const EnvironmentPage: React.FC = () => {
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <div className="flex items-center gap-2.5">
                 <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="font-mono text-sm font-semibold">net-dojo-k8s</CardTitle>
+                <CardTitle
+                  ref={k8sCardHeadingRef}
+                  tabIndex={-1}
+                  data-testid="k8s-card-heading"
+                  className="font-mono text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  net-dojo-k8s
+                </CardTitle>
               </div>
               <EnvStatusBadge
                 state={
@@ -694,7 +740,14 @@ export const EnvironmentPage: React.FC = () => {
                 </div>
               )}
 
-              {showCreateError && <CreateClusterErrorAlert error={createK8sMutation.error} />}
+              {showCreateError && (
+                <CreateClusterErrorAlert
+                  error={createK8sMutation.error}
+                  onRetry={handleCreateCluster}
+                  isRetrying={createK8sMutation.isPending}
+                  retryDisabled={examRunning}
+                />
+              )}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-0.5">
