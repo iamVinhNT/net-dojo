@@ -55,3 +55,4 @@ Status: in progress (2026-12-19 16:35, start đợt 1).
 |---|---|---|---|---|---|---|
 | 2026-12-19 12:40 | Start D1 (nội dung, không build hay Docker); D2 chờ T17 | 22 | 5,70 | 10 GiB | 2 | 1 (T17) |
 | 2026-12-19 16:35 | Pilot m01 duyệt; start D4 (m00, m02, m04, m05: nội dung, chỉ chạy `verify changed`) | 22 | — | — | 4 | `sh-content` (AC18, harness m12) |
+| 2026-12-19 17:30 | m00, m02, m04–m10 gộp vào `phase4-stage-d` (review r2 PASS từng module); `verify changed` PASSED tree `9b33573eed8a`; dọn worktree `sd-m00`…`sd-m10`. Người dùng: "Không cần" thêm test H1 hay sửa backlog `lab.yaml` (m00 `debug-flow-layers`, m02 `linux-net-debug`, m09 `mtu-pmtud-incident`, m04 `udp-unconn-server`) trong giai đoạn D. m03, m11, m12 chờ giai đoạn C | 22 | — | — | 0 | `sh-content` (AC18) |
