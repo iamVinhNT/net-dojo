@@ -84,6 +84,33 @@ describe('tools/exec', () => {
       );
     });
 
+    it('allows KIND_EXPERIMENTAL_DOCKER_NETWORK only as an override naming a net-dojo network', () => {
+      process.env.KIND_EXPERIMENTAL_DOCKER_NETWORK = 'kind';
+      expect(buildChildEnv().KIND_EXPERIMENTAL_DOCKER_NETWORK).toBeUndefined();
+      expect(
+        buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: 'net-dojo-kind' }).KIND_EXPERIMENTAL_DOCKER_NETWORK
+      ).toBe('net-dojo-kind');
+      expect(
+        buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: 'net-dojo-test-kind-1a2b' }).KIND_EXPERIMENTAL_DOCKER_NETWORK
+      ).toBe('net-dojo-test-kind-1a2b');
+      for (const bad of [
+        'kind',
+        'kube-dojo-kind',
+        'net-dojo-',
+        'net-dojo-kind x',
+        'net-dojo-kind\n',
+        '',
+        'net-dojo-net',
+        'net-dojo-dind-net',
+        `net-dojo-test-${'a'.repeat(60)}`,
+      ]) {
+        expect(() => buildChildEnv({ KIND_EXPERIMENTAL_DOCKER_NETWORK: bad })).toThrow(
+          /KIND_EXPERIMENTAL_DOCKER_NETWORK/
+        );
+      }
+      delete process.env.KIND_EXPERIMENTAL_DOCKER_NETWORK;
+    });
+
     it('throws when an override key matches KUBE or HELM case-insensitively', () => {
       expect(() => buildChildEnv({ KUBECONFIG: '/bad' })).toThrow(/forbidden.*KUBE|HELM/i);
       expect(() => buildChildEnv({ kubeconfig: '/bad' })).toThrow(/forbidden.*KUBE|HELM/i);

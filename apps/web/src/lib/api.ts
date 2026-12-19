@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import {
   ApiError,
+  CreateEnvResponse,
   DeleteEnvResponse,
   EnvStatusResponse,
   ExamCheckResponse,
   ExamResultsResponse,
   ExamSessionResponse,
   HealthResponse,
+  JobSummary,
+  KindNodesResponse,
   LabCheckResponse,
   LabDetailResponse,
   LabHintResponse,
@@ -15,9 +18,12 @@ import {
   LabSolutionResponse,
   LabStartResponse,
   MocksResponse,
+  NodeViewResponse,
   ProgressResponse,
   TerminalSessionSummary,
   TopologyResponse,
+  type EnvName,
+  type KindNodeView,
 } from '@net-dojo/shared';
 
 export const PreflightCheckSchema = z.object({
@@ -46,12 +52,14 @@ export type PreflightReport = z.infer<typeof PreflightReportSchema>;
 export class ApiRequestError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly jobId?: string;
 
-  constructor(code: string, message: string, status: number) {
+  constructor(code: string, message: string, status: number, jobId?: string) {
     super(message);
     this.name = 'ApiRequestError';
     this.code = code;
     this.status = status;
+    this.jobId = jobId;
   }
 }
 
@@ -79,7 +87,7 @@ export async function requestJson<T>(
   if (!res.ok) {
     const parsed = ApiError.safeParse(body);
     if (parsed.success) {
-      throw new ApiRequestError(parsed.data.error.code, parsed.data.error.message, res.status);
+      throw new ApiRequestError(parsed.data.error.code, parsed.data.error.message, res.status, parsed.data.error.jobId);
     }
     throw new ApiRequestError('HTTP_ERROR', `The API answered with status ${res.status}.`, res.status);
   }
@@ -97,8 +105,13 @@ export const getJson = <T>(path: `/api/${string}`, schema: z.ZodType<T>): Promis
 export const getHealth = () => getJson('/api/health', HealthResponse);
 export const getPreflight = () => getJson('/api/preflight', PreflightReportSchema);
 export const getEnv = () => getJson('/api/env', EnvStatusResponse);
-export const deleteEnv = (env: 'sandbox') =>
+export const createK8sEnv = () => requestJson('/api/env/k8s', CreateEnvResponse, { method: 'POST', body: {} });
+export const getJob = (id: string) => getJson(`/api/jobs/${encodeURIComponent(id)}`, JobSummary);
+export const deleteEnv = (env: EnvName) =>
   requestJson(`/api/env/${env}`, DeleteEnvResponse, { method: 'DELETE' });
+export const getKindNodes = () => getJson('/api/env/k8s/nodes', KindNodesResponse);
+export const getKindNodeView = (node: string, view: KindNodeView) =>
+  getJson(`/api/env/k8s/nodes/${encodeURIComponent(node)}/views/${encodeURIComponent(view)}`, NodeViewResponse);
 export const getLabs = () => getJson('/api/labs', LabListResponse);
 export const getLabDetail = (id: string) => getJson(`/api/labs/${id}`, LabDetailResponse);
 export const startLab = (id: string) => requestJson(`/api/labs/${id}/start`, LabStartResponse, { method: 'POST' });
@@ -115,10 +128,10 @@ const TerminalSessionListItem = TerminalSessionSummary.omit({ token: true });
 const TerminalSessionsListResponse = z.array(TerminalSessionListItem);
 const DeleteTerminalSessionResponse = z.strictObject({ ok: z.literal(true) });
 export const getTerminalSessions = () => getJson('/api/terminal/sessions', TerminalSessionsListResponse);
-export const createTerminalSession = (node: string) =>
+export const createTerminalSession = (node: string, env: EnvName = 'sandbox') =>
   requestJson('/api/terminal/sessions', TerminalSessionSummary, {
     method: 'POST',
-    body: { env: 'sandbox', node },
+    body: { env, node },
   });
 export const deleteTerminalSession = (id: string) =>
   requestJson(`/api/terminal/sessions/${id}`, DeleteTerminalSessionResponse, { method: 'DELETE' });

@@ -1,3 +1,4 @@
+import { KindClusterName } from '@net-dojo/shared';
 import { executeDocker } from './runner.js';
 import { ProcessError } from '../tools/exec.js';
 
@@ -14,6 +15,7 @@ export const OWNED_NAMES = [
   'net-dojo-net',
   'net-dojo-dind',
   'net-dojo-dind-cache',
+  'net-dojo-dind-net',
   'net-dojo-kind',
   'net-dojo-workstation',
 ] as const;
@@ -37,7 +39,41 @@ export function assertOwnedName(name: string): void {
   if (!isOwnedName(name)) throw new ForeignNameError();
 }
 
-const NO_SUCH = /\bNo such (container|object|network)\b|\bnot found\b/i;
+/**
+ * Kind clusters the app may create or delete (C-D3): the real `net-dojo-k8s` and test clusters
+ * `net-dojo-test-k8s-<run>`. Kind names their nodes `<cluster>-control-plane|worker*`; the app
+ * never removes those containers itself, only through `kind delete cluster --name <cluster>`.
+ */
+export function isOwnedClusterName(name: string): boolean {
+  return KindClusterName.safeParse(name).success;
+}
+
+export function assertOwnedClusterName(name: string): void {
+  if (!isOwnedClusterName(name)) throw new ForeignNameError();
+}
+
+export type DockerResourceKind = 'container' | 'network' | 'volume' | 'image';
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Matches Docker CLI/daemon absence errors for the exact resource kind and name, covering both
+ * classic "No such <kind>" and Docker 29 "<kind> <name> not found" messages.
+ * Never matches a bare "not found" or a different resource kind (e.g. "image ... not found").
+ */
+export function isDockerNotFound(
+  stderr: string,
+  kind: DockerResourceKind,
+  name: string,
+): boolean {
+  const noSuch = new RegExp(`\\bNo such (?:${kind}|object)\\b`, 'i');
+  if (noSuch.test(stderr)) return true;
+  if (name.length === 0) return false;
+  const exactNotFound = new RegExp(`\\b${kind} ${escapeRegExp(name)} not found\\b`, 'i');
+  return exactNotFound.test(stderr);
+}
 
 export type ContainerState = 'running' | 'stopped' | 'absent';
 
@@ -53,7 +89,7 @@ export async function containerState(name: string): Promise<ContainerState> {
     if (gotName !== `/${name}`) return 'absent';
     return running === 'true' ? 'running' : 'stopped';
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) return 'absent';
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'container', name)) return 'absent';
     throw err;
   }
 }
@@ -73,7 +109,7 @@ export async function removeNetwork(name: string): Promise<void> {
     const res = await executeDocker(['network', 'inspect', '--format', '{{.Name}}', name], { timeoutMs: 15_000 });
     if (res.stdout.trim() !== name) return;
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) return;
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'network', name)) return;
     throw err;
   }
   await executeDocker(['network', 'rm', name], { timeoutMs: 60_000 });

@@ -173,6 +173,7 @@ describe('LabDetailPage during active exam', () => {
               level: 1,
               minutes: 15,
               order: 1,
+              env: 'sandbox',
               competencies: ['net.1.ip'],
               passed: false,
               assisted: false,

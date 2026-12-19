@@ -13,7 +13,7 @@ for p in ${PLANNED[@]+"${PLANNED[@]}"}; do      # the ${..+..} form keeps an emp
 done
 is_planned() { local q; for q in ${PLANNED[@]+"${PLANNED[@]}"}; do [ "$q" = "$1" ] && return 0; done; return 1; }
 # Backticked words that look like paths but are not files here (owner/repo, git refs, product names like Node.js).
-NOT_PATHS=(192.0.2.0/24 198.51.100.0/24 203.0.113.0/24 .data/kubeconfig)   # documentation CIDR ranges; runtime files under gitignored .data/
+NOT_PATHS=(192.0.2.0/24 198.51.100.0/24 203.0.113.0/24 .data/ .data/bin/ .data/kubeconfig sources/ sources/a-to-z-of-networking/)   # documentation CIDR ranges; runtime files under gitignored .data/; gitignored sources/ (Q1) exists only in the main checkout
 not_path() { local q; for q in ${NOT_PATHS[@]+"${NOT_PATHS[@]}"}; do [ "$q" = "$1" ] && return 0; done; return 1; }
 # Folders where the docs may name a file by a shorter path; the first match counts.
 SEARCH_DIRS=(. context .agents)

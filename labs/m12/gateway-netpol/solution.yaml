@@ -1,0 +1,89 @@
+steps:
+  - node: workstation
+    timeoutSec: 200
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        cat <<'EOF' | $K -n lab-gw-netpol apply -f -
+        apiVersion: gateway.envoyproxy.io/v1alpha1
+        kind: EnvoyProxy
+        metadata:
+          name: clusterip-proxy
+        spec:
+          provider:
+            type: Kubernetes
+            kubernetes:
+              envoyService:
+                type: ClusterIP
+        ---
+        apiVersion: gateway.networking.k8s.io/v1
+        kind: Gateway
+        metadata:
+          name: web-gw
+        spec:
+          gatewayClassName: eg
+          infrastructure:
+            parametersRef:
+              group: gateway.envoyproxy.io
+              kind: EnvoyProxy
+              name: clusterip-proxy
+          listeners:
+            - name: http
+              protocol: HTTP
+              port: 80
+        ---
+        apiVersion: gateway.networking.k8s.io/v1
+        kind: HTTPRoute
+        metadata:
+          name: web-route
+        spec:
+          parentRefs:
+            - name: web-gw
+          hostnames:
+            - "app.example"
+          rules:
+            - matches:
+                - path:
+                    type: PathPrefix
+                    value: /app
+              filters:
+                - type: URLRewrite
+                  urlRewrite:
+                    path:
+                      type: ReplacePrefixMatch
+                      replacePrefixMatch: /
+              backendRefs:
+                - name: web-svc
+                  port: 80
+        ---
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: allow-web-ingress
+        spec:
+          podSelector:
+            matchLabels:
+              app: web
+          policyTypes:
+            - Ingress
+          ingress:
+            - from:
+                - podSelector:
+                    matchLabels:
+                      access: allowed
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: envoy-gateway-system
+                  podSelector:
+                    matchLabels:
+                      gateway.envoyproxy.io/owning-gateway-name: web-gw
+              ports:
+                - protocol: TCP
+                  port: 80
+        EOF
+        $K -n lab-gw-netpol wait --for=condition=Programmed gateway/web-gw --timeout=90s
+        $K -n envoy-gateway-system wait --for=condition=Ready pod -l gateway.envoyproxy.io/owning-gateway-name=web-gw,gateway.envoyproxy.io/owning-gateway-namespace=lab-gw-netpol --timeout=90s
+explanation: "Tạo EnvoyProxy kiểu ClusterIP gắn vào Gateway web-gw qua infrastructure.parametersRef để tránh mở LoadBalancer/NodePort, tạo HTTPRoute khớp Host app.example và đường dẫn /app (rewrite sang /) tới web-svc, đồng thời áp NetworkPolicy chỉ cho phép Pod mang nhãn access=allowed và Pod Envoy proxy trong envoy-gateway-system truy cập TCP cổng 80 của backend."

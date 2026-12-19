@@ -58,12 +58,14 @@ describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
     expect(parsed[0]).toMatchObject({
       id: 'fixture-gateway',
       module: 1,
+      env: 'sandbox',
       kind: 'incident',
       passed: false,
     });
     expect(parsed[1]).toMatchObject({
       id: 'fixture-netns',
       module: 2,
+      env: 'sandbox',
       kind: 'guided',
       passed: false,
     });
@@ -76,6 +78,7 @@ describe('labs routes (GET /api/labs, GET /api/labs/:id)', () => {
     expect(res.statusCode).toBe(200);
     const parsed = LabDetailResponse.parse(JSON.parse(res.body));
     expect(parsed.id).toBe('fixture-gateway');
+    expect(parsed.env).toBe('sandbox');
     expect(parsed.nodes).toEqual(['client', 'router', 'server']);
     expect(parsed.attempt).toEqual({
       started: false,

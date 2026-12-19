@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   isOwnedName,
+  isOwnedClusterName,
+  assertOwnedClusterName,
+  isDockerNotFound,
   removeContainer,
   removeNetwork,
   containerState,
@@ -13,7 +16,7 @@ import {
 afterEach(() => resetDockerRunner());
 
 describe('owned Docker names (PRD AC5)', () => {
-  it.each(['net-dojo-sandbox', 'net-dojo-net', 'net-dojo-dind-cache', 'net-dojo-test-img-d1-a1b2c3'])('owns %s', (n) => {
+  it.each(['net-dojo-sandbox', 'net-dojo-net', 'net-dojo-dind-cache', 'net-dojo-dind-net', 'net-dojo-test-img-d1-a1b2c3', 'net-dojo-test-dind-a1b2c3'])('owns %s', (n) => {
     expect(isOwnedName(n)).toBe(true);
   });
 
@@ -68,8 +71,42 @@ describe('owned Docker names (PRD AC5)', () => {
     });
     expect(await containerState('net-dojo-sandbox')).toBe('absent');
     setDockerRunner(async () => {
+      throw new ProcessError('x', 1, '', 'Error response from daemon: image net-dojo-sandbox:latest not found');
+    });
+    await expect(containerState('net-dojo-sandbox')).rejects.toBeInstanceOf(ProcessError);
+    setDockerRunner(async () => {
       throw new ProcessError('x', 1, '', 'permission denied while trying to connect to the Docker daemon socket');
     });
     await expect(containerState('net-dojo-sandbox')).rejects.toBeInstanceOf(ProcessError);
   });
+
+  it('isDockerNotFound matches exact kind/name and Docker 29 formats without matching image not found or wrong names', () => {
+    expect(isDockerNotFound('Error response from daemon: network net-dojo-dind-net not found', 'network', 'net-dojo-dind-net')).toBe(true);
+    expect(isDockerNotFound('Error response from daemon: network other-net not found', 'network', 'net-dojo-dind-net')).toBe(false);
+    expect(isDockerNotFound('Error: No such network: net-dojo-kind', 'network', 'net-dojo-kind')).toBe(true);
+    expect(isDockerNotFound('Error: No such volume: net-dojo-dind-cache', 'volume', 'net-dojo-dind-cache')).toBe(true);
+    expect(isDockerNotFound('Error response from daemon: get x: no such volume', 'volume', 'x')).toBe(true);
+    expect(isDockerNotFound('Error response from daemon: container net-dojo-sandbox not found', 'container', 'net-dojo-sandbox')).toBe(true);
+    expect(isDockerNotFound('Error response from daemon: image foo:bar not found', 'container', 'net-dojo-sandbox')).toBe(false);
+    expect(isDockerNotFound('Error response from daemon: image foo:bar not found', 'network', 'net-dojo-kind')).toBe(false);
+    expect(isDockerNotFound('Error response from daemon: not found', 'network', 'net-dojo-kind')).toBe(false);
+    // Regex metacharacters in image refs must be escaped
+    expect(isDockerNotFound('Error response from daemon: image docker.io/library/busybox:1.37 not found', 'image', 'docker.io/library/busybox:1.37')).toBe(true);
+    expect(isDockerNotFound('Error response from daemon: image dockerXio/library/busybox:1.37 not found', 'image', 'docker.io/library/busybox:1.37')).toBe(false);
+  });
+});
+
+describe('owned kind cluster names (C-D3)', () => {
+  it.each(['net-dojo-k8s', 'net-dojo-test-k8s-a1b2c3'])('owns cluster %s', (n) => {
+    expect(isOwnedClusterName(n)).toBe(true);
+    expect(() => assertOwnedClusterName(n)).not.toThrow();
+  });
+
+  it.each(['kind', 'kube-dojo-1-37', 'net-dojo-k8s2', 'net-dojo-sandbox', 'net-dojo-test-k8s-', 'net-dojo-test-k8s-UPPER', 'x-net-dojo-k8s'])(
+    'refuses cluster %s',
+    (n) => {
+      expect(isOwnedClusterName(n)).toBe(false);
+      expect(() => assertOwnedClusterName(n)).toThrow(ForeignNameError);
+    },
+  );
 });

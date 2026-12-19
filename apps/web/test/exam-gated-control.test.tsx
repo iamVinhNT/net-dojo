@@ -13,10 +13,11 @@ describe('ExamGatedControl', () => {
         </button>
       </ExamGatedControl>
     );
-    const group = screen.getByRole('group');
+    const group = screen.getByRole('group', { name: 'Start (locked)' });
     expect(group).toContainElement(screen.getByRole('button', { name: 'Start' }));
     expect(group).toHaveAttribute('tabindex', '0');
     expect(group).toHaveAttribute('aria-disabled', 'true');
+    expect(group).toHaveAccessibleName('Start (locked)');
     expect(group).toHaveAccessibleDescription(EXAM_GATED_TOOLTIP);
   });
 

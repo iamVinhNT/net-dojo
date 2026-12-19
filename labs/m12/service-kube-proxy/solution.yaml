@@ -1,0 +1,15 @@
+steps:
+  - node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-svc-kp
+      - patch
+      - service
+      - web-svc
+      - --type=merge
+      - -p
+      - '{"spec":{"selector":{"app":"backend"}}}'
+explanation: "Sửa spec.selector.app của Service web-svc từ wrong-app thành backend để khớp nhãn các Pod của Deployment backend. EndpointSlice controller cập nhật danh sách IP Pod, và kube-proxy lập trình rule DNAT trong bảng nftables kube-proxy để chuyển lưu lượng từ ClusterIP tới các Pod."

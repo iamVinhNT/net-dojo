@@ -94,7 +94,7 @@ checks:
       - tcp
       - --dport
       - "80"
-    regex: "src=203\\.0\\.113\\.10\\s+dst=203\\.0\\.113\\.1\\s+sport=\\d+\\s+dport=80\\s+(?:packets=\\d+\\s+bytes=\\d+\\s+)?src=10\\.30\\.2\\.20\\s+dst=\\S+\\s+sport=8080"
+    regex: "^(?=[\\s\\S]*src=203\\.0\\.113\\.10\\s+dst=203\\.0\\.113\\.1\\s+sport=\\d+\\s+dport=80\\s+(?:packets=\\d+\\s+bytes=\\d+\\s+)?src=10\\.30\\.2\\.20\\s+dst=\\S+\\s+sport=8080)"
     timeoutMs: 2000
     retryMs: 1000
 hints:

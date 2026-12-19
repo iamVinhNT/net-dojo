@@ -10,6 +10,7 @@ const sampleLabs = [
     level: 1,
     minutes: 15,
     order: 1,
+    env: 'sandbox',
     competencies: ['net.0.debug-flow'],
     passed: true,
     assisted: false,
@@ -22,6 +23,7 @@ const sampleLabs = [
     level: 1,
     minutes: 20,
     order: 1,
+    env: 'sandbox',
     competencies: ['net.1.subnet'],
     passed: false,
     assisted: false,
@@ -34,6 +36,7 @@ const sampleLabs = [
     level: 2,
     minutes: 20,
     order: 2,
+    env: 'sandbox',
     competencies: ['net.1.arp'],
     passed: false,
     assisted: false,
@@ -255,9 +258,8 @@ test('Environment and Path show actionable page-level error states and recover o
   await expect(page.getByText('Docker is not reachable or not running.')).toBeVisible();
 
   failEnv = false;
-  const envRetries = page.getByRole('button', { name: 'Retry' });
-  await envRetries.nth(0).click();
-  await envRetries.nth(1).click();
+  await page.getByTestId('environment-checks-panel').getByRole('button', { name: 'Retry' }).click();
+  await page.getByTestId('sandbox-section').getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByTestId('sandbox-card')).toBeVisible();
 
   // Path error state + Retry recovery

@@ -1,0 +1,25 @@
+steps:
+  - node: workstation
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        $K -n lab-dns-inc delete pod client --grace-period=0 --wait=true
+        cat <<'EOF' | $K -n lab-dns-inc apply -f -
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+        spec:
+          terminationGracePeriodSeconds: 0
+          dnsPolicy: ClusterFirst
+          containers:
+            - name: busybox
+              image: busybox:1.37
+              imagePullPolicy: Never
+              command: ["sleep", "3600"]
+        EOF
+        $K -n lab-dns-inc wait --for=condition=Ready pod/client --timeout=90s
+explanation: "Pod client bị cấu hình dnsPolicy: None với dnsConfig có danh sách search sai (chỉ có wrong-ns.svc.cluster.local và cluster.local, thiếu lab-dns-inc.svc.cluster.local và svc.cluster.local); ndots không phải nguyên nhân. Xóa và tạo lại Pod client với dnsPolicy: ClusterFirst mặc định giúp /etc/resolv.conf có lại search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local và options ndots:5, nhờ đó cả api-svc lẫn api-svc.lab-dns-inc đều phân giải đúng qua CoreDNS."

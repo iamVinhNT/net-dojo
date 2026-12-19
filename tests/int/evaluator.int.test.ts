@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Check as CheckSchema } from '@net-dojo/shared';
-import { createDockerNodeRunner, evaluateChecks } from '../../apps/api/src/labs/evaluator/index.js';
-import { TestSandbox, skipDocker } from './helpers/sandbox.js';
+import { loadImagesLock } from '../../apps/api/src/env/k8s.js';
+import { createDindRunner, createDockerNodeRunner, evaluateChecks } from '../../apps/api/src/labs/evaluator/index.js';
+import { TestSandbox, run, skipDocker, testName } from './helpers/sandbox.js';
 
 const DROP_ALL_CAPS = [
   '--cap-drop',
@@ -205,5 +206,41 @@ describe.skipIf(skipDocker)('evaluator integration (real sandbox)', () => {
     const pgrep = await box.exec(['/usr/bin/pgrep', '-af', 'sleep 300']);
     expect(pgrep.code).not.toBe(0);
     expect(pgrep.stdout.trim()).toBe('');
+  });
+});
+
+describe.skipIf(skipDocker)('evaluator container target without /usr/bin/timeout (AC7)', () => {
+  const containerName = testName('eval-notimeout');
+
+  beforeAll(async () => {
+    const busybox = loadImagesLock().busybox;
+    expect(busybox).toBeDefined();
+    const res = await run('docker', [
+      'run',
+      '-d',
+      '--rm',
+      '--network',
+      'none',
+      '--name',
+      containerName,
+      `${busybox!.ref}@${busybox!.digest}`,
+      'sleep',
+      '120',
+    ]);
+    expect(res.code, res.stderr).toBe(0);
+  }, 60_000);
+
+  afterAll(async () => {
+    await run('docker', ['rm', '-f', containerName]).catch(() => {});
+  }, 30_000);
+
+  it('handles missing /usr/bin/timeout (exit 126/127) and falls back cleanly', async () => {
+    const probe = await run('docker', ['exec', containerName, '/usr/bin/timeout', '-s', 'KILL', '5', '/bin/true']);
+    expect([126, 127]).toContain(probe.code);
+
+    const runner = createDindRunner(containerName);
+    const res = await runner('dind', ['/bin/echo', 'fallback-ok'], { timeoutMs: 5000 });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toBe('fallback-ok\n');
   });
 });

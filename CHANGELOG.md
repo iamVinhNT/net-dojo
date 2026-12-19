@@ -10,6 +10,7 @@
 - Route `/api/terminal/*`, kể cả GET, kiểm Origin và Sec-Fetch-Site; danh sách phiên không còn trả token; regex `exec-output` chỉ chạy trên 64 KiB đầu và regex lab có lookahead được neo; credential ttyd không còn trong argv của tiến trình API chạy trên host ([chi tiết](change-log/2026-12-16-1701-stage-a-hardening-h4.md)).
 
 ### Fixed
+- Gia cố cuối giai đoạn C: rollback cluster chỉ xóa cluster do job tạo, phát hiện tài nguyên vắng mặt theo thông báo Docker 29, UI trạng thái k8s và job, test tích hợp chặt hơn, check và hint m01/m03/m11/m12 không lộ đáp án, Reset `coredns-ndots-incident` khôi phục Corefile mặc định (C-D2a) ([chi tiết](change-log/2026-12-19-1800-stage-c-followups.md)).
 - Gia cố cuối giai đoạn B: vòng đời thi không kẹt (Submit sau hạn, phiên mất bộ đề, xóa sandbox khi thi xong, không mở shell lúc chấm), điểm lưu làm tròn xuống và nhãn "Broke a working part", UI trang thi, host-diff bỏ qua network Docker ngoài và IPv6 tạm thời, đối chứng ipvlan l3 ổn định, lối tắt và check sai của lab m05–m10 và bộ đề ([chi tiết](change-log/2026-12-17-1130-stage-b-hardening.md)).
 - Regex conntrack và nft của module 3 chạy tuyến tính, chấp nhận dòng có accounting; test ngân sách thời gian cho mọi regex lab ([chi tiết](change-log/2026-12-16-2126-m03-regex-budget.md)).
 - Tiến độ lab không mất mà không báo (`progressSaved: false`, hồi phục sau file hỏng, Check lỗi hạ tầng không tính lượt, Start lỗi giữ lab đang chạy); badge Passed lấy từ tiến độ đã lưu; topology xếp chồng không còn cạnh chạy sau box và nhãn đè nhau; viền focus cho hint, solution, Check results ([chi tiết](change-log/2026-12-16-1525-stage-a-hardening-h3.md)).
@@ -21,6 +22,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
+- Giai đoạn C tích hợp và bằng chứng T17: `net-dojo-dind`, cluster kind `net-dojo-k8s` kèm Envoy Gateway v1.10.0, workstation, job nền/SSE, bảng xem node kind, check `resource`, 7 lab module 11–12 (tổng 38 lab, 13/13 module đạt `curriculum:coverage`), trang Environment cho 3 env; AC23, UI end-to-end và vòng sửa review 1 (F1–F7) ([chi tiết](change-log/2026-12-19-1140-phase4-stage-c-t17.md)).
 - 21 lab module 4–10 (TCP/UDP, DNS, HTTP/TLS, firewall, proxy, VPN, cloud mô phỏng) và bộ đề thi thử `net-mock-1`: 8 sự cố module 3–10, 60 phút, đạt 70%, có test chạy cả bài ([chi tiết](change-log/2026-12-17-0700-labs-m04-m10-mock-v1.md)).
 - Trang Exam và Result: đồng hồ của server, 8 sự cố với Terminal và Topology, Submit, xem điểm từng check; sidebar đếm giờ; trang lab và Environment khóa thao tác khi đang thi; kết quả check mang câu mô tả ([chi tiết](change-log/2026-12-17-0130-exam-result-pages.md)).
 - Gate thi thử AC22 (hint, lời giải, Start/Reset lab, xóa sandbox trả 409 khi đang thi); phiên thi là chủ sandbox cho Terminal và Topology, khôi phục khi API khởi động lại ([chi tiết](change-log/2026-12-16-2230-exam-gate-owner.md)).

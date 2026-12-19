@@ -1,0 +1,62 @@
+id: user-defined-dns
+title: "Mạng tự định nghĩa và DNS nội bộ trong Docker"
+module: 11
+competencies:
+  - net.11.user-defined-dns
+kind: guided
+level: 1
+minutes: 15
+order: 2
+env: dind
+objectives:
+  - "Phân biệt hành vi phân giải tên giữa mạng bridge mặc định và user-defined bridge network"
+  - "Tạo mạng bridge tự định nghĩa và gắn container vào mạng đó"
+  - "Kiểm chứng máy chủ DNS nội bộ của Docker tại 127.0.0.11"
+setup:
+  steps:
+    - node: dind
+      argv:
+        - /usr/sbin/iptables
+        - -F
+        - DOCKER-USER
+checks:
+  - id: network-app-net
+    description: "Mạng bridge tự định nghĩa app-net đã được tạo và gắn cả api lẫn client"
+    failMessage: "Chưa thấy mạng app-net dùng driver bridge với cả hai container api và client"
+    type: exec-output
+    node: dind
+    argv:
+      - /bin/sh
+      - -c
+      - '/usr/local/bin/docker network inspect -f "{{.Driver}} {{range .Containers}}{{.Name}} {{end}}" app-net 2>/dev/null || true'
+    regex: "^bridge (?=(?:.* )?api(?: |\\r?\\n|$))(?=(?:.* )?client(?: |\\r?\\n|$))"
+    timeoutMs: 3000
+    retryMs: 1000
+  - id: dns-127-0-0-11
+    description: "Container client phân giải tên api thành IP qua DNS nội bộ 127.0.0.11"
+    failMessage: "Container client chưa phân giải được tên api qua 127.0.0.11"
+    type: exec-output
+    node: dind
+    argv:
+      - /bin/sh
+      - -c
+      - '/usr/local/bin/docker exec client nslookup api. 2>/dev/null || true'
+    regex: "^(?=[\\s\\S]*Server:\\s+127\\.0\\.0\\.11\\b)(?=[\\s\\S]*Name:\\s+api\\.?\\s+Address:\\s+[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)"
+    timeoutMs: 5000
+    retryMs: 2000
+  - id: http-by-name
+    description: "Container client gọi HTTP tới http://api/ nhận được phản hồi Welcome to nginx!"
+    failMessage: "Container client chưa gọi được http://api/ hoặc không nhận được Welcome to nginx!"
+    type: exec-output
+    node: dind
+    argv:
+      - /bin/sh
+      - -c
+      - '/usr/local/bin/docker exec client wget -qO- -T 3 http://api/ 2>/dev/null || true'
+    contains: "Welcome to nginx!"
+    timeoutMs: 5000
+    retryMs: 2000
+hints:
+  - "Tạo một mạng bridge tự định nghĩa tên app-net (bạn có thể chọn dải subnet riêng) bằng nhóm lệnh docker network để Docker bật máy chủ DNS nội bộ 127.0.0.11."
+  - "Chạy container api từ image nginx:1.30.9-alpine và gắn vào app-net: docker run -d --name api --network app-net nginx:1.30.9-alpine."
+  - "Tạo mạng bằng docker network create --driver bridge --subnet 10.11.0.0/24 app-net, chạy client bằng docker run -d --name client --network app-net busybox:1.37 sleep 3600, rồi kiểm tra bằng docker exec client nslookup api. và wget -qO- -T 3 http://api/."

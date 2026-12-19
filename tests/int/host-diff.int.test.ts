@@ -1,14 +1,27 @@
 import { randomBytes } from 'node:crypto';
-import { describe, it, expect, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it, expect, afterEach, afterAll } from 'vitest';
 import type { Lab } from '@net-dojo/shared';
+import {
+  K8S_JOB_CREATE,
+  deleteCluster,
+  loadImagesLock,
+  makeCreateClusterRunner,
+} from '../../apps/api/src/env/k8s.js';
 import { deleteSandbox, startSandbox } from '../../apps/api/src/env/sandbox.js';
+import { startJob } from '../../apps/api/src/jobs/index.js';
 import {
   assertHostSnapshotUnchanged,
+  assertNoNewForeignNetworks,
   collectHostBaseline,
+  findNewForeignNetworks,
+  getDockerNetworkNames,
   getTestBridgeNames,
   takeHostSnapshot,
 } from './helpers/host-snapshot.js';
-import { run, sandboxImage, skipDocker } from './helpers/sandbox.js';
+import { run, sandboxImage, skipDocker, testName } from './helpers/sandbox.js';
 
 describe.skipIf(skipDocker)('host-diff integration (AC4)', () => {
   const cleanupTargets: Array<{ containerName: string; networkName: string }> = [];
@@ -96,4 +109,83 @@ describe.skipIf(skipDocker)('host-diff integration (AC4)', () => {
   it.skip('host nftables/iptables ruleset unchanged (reading the host ruleset needs root; not run by this suite)', () => {
     // Intentionally skipped: reading host nftables/iptables requires root privileges (no sudo in tests).
   });
+});
+
+describe.skipIf(skipDocker)('host-diff integration for kind cluster (AC22)', () => {
+  const clusterName = testName('k8s');
+  const networkName = testName('kind');
+  let tmpDir: string | null = null;
+  let kubeconfigPath = '';
+
+  afterAll(async () => {
+    if (tmpDir) {
+      await deleteCluster(undefined, {
+        clusterName,
+        networkName,
+        kubeconfigPath,
+        dataDir: tmpDir,
+      }).catch(() => {});
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('flags a new non-net-dojo Docker network in the decoy case', async () => {
+    const decoyNet = `kind-decoy-${randomBytes(3).toString('hex')}`;
+    const beforeNets = await getDockerNetworkNames();
+    try {
+      const res = await run('docker', ['network', 'create', decoyNet]);
+      expect(res.code, res.stderr).toBe(0);
+
+      const afterNets = await getDockerNetworkNames();
+      expect(findNewForeignNetworks(beforeNets, afterNets)).toEqual([decoyNet]);
+      await expect(assertNoNewForeignNetworks(beforeNets, getDockerNetworkNames)).rejects.toThrow(decoyNet);
+    } finally {
+      await run('docker', ['network', 'rm', decoyNet]).catch(() => {});
+    }
+  }, 30_000);
+
+  it('leaves host links, addrs, routes and foreign Docker networks unchanged across kind create and delete', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-k8s-hd-'));
+    kubeconfigPath = path.join(tmpDir, 'kubeconfig');
+    const busybox = loadImagesLock().busybox;
+    expect(busybox).toBeDefined();
+
+    const opts = {
+      clusterName,
+      networkName,
+      kubeconfigPath,
+      dataDir: tmpDir,
+      images: [busybox!],
+    };
+
+    const baseline = await collectHostBaseline();
+    const before = await takeHostSnapshot(await getTestBridgeNames(null), baseline);
+
+    // Take network snapshots tightly around create/delete to avoid unrelated host churn.
+    const netsBeforeCreate = await getDockerNetworkNames();
+    const job = startJob(K8S_JOB_CREATE, `Create ${clusterName}`, makeCreateClusterRunner(opts), {
+      env: 'k8s',
+    });
+    await job.promise;
+    expect(job.state).toBe('succeeded');
+    await assertNoNewForeignNetworks(netsBeforeCreate, getDockerNetworkNames);
+
+    await assertHostSnapshotUnchanged(before, async () =>
+      takeHostSnapshot(await getTestBridgeNames(networkName), baseline),
+    );
+
+    const kindNetBeforeDelete = await run('docker', ['network', 'inspect', networkName]);
+    expect(kindNetBeforeDelete.code, kindNetBeforeDelete.stderr).toBe(0);
+
+    const netsBeforeDelete = await getDockerNetworkNames();
+    await deleteCluster(undefined, opts);
+    await assertNoNewForeignNetworks(netsBeforeDelete, getDockerNetworkNames);
+
+    const kindNetAfterDelete = await run('docker', ['network', 'inspect', networkName]);
+    expect(kindNetAfterDelete.code, 'test kind network should be removed after deleteCluster').not.toBe(0);
+
+    await assertHostSnapshotUnchanged(before, async () =>
+      takeHostSnapshot(await getTestBridgeNames(null), baseline),
+    );
+  }, 240_000);
 });

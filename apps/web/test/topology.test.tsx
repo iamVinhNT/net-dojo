@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Topology } from '@net-dojo/shared';
 import { TopologyPanel } from '../src/components/topology/index.js';
@@ -88,6 +88,33 @@ describe('TopologyPanel', () => {
     expect(screen.getByTestId('topology-link-veth-0')).toHaveAttribute('data-down', 'true');
     expect(screen.getByTestId('topology-interfaces-table')).toHaveTextContent('expected 10.10.1.20/24, not set');
     expect(screen.getByTestId('topology-routes-table')).toHaveTextContent('10.10.1.1');
+  });
+
+  it('keeps refresh button enabled and focused while refetching (AC10)', async () => {
+    let resolveRefetch!: (res: Response) => void;
+    let call = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        call += 1;
+        if (call === 1) return Promise.resolve(jsonResponse(200, sampleTopology));
+        return new Promise<Response>((resolve) => {
+          resolveRefetch = resolve;
+        });
+      })
+    );
+    renderTopology(true);
+
+    const refreshBtn = await screen.findByTestId('topology-refresh-button');
+    refreshBtn.focus();
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => expect(refreshBtn).toHaveAttribute('aria-busy', 'true'));
+    expect(refreshBtn).not.toBeDisabled();
+    expect(refreshBtn).toHaveFocus();
+
+    resolveRefetch(jsonResponse(200, sampleTopology));
+    await waitFor(() => expect(refreshBtn).toHaveAttribute('aria-busy', 'false'));
   });
 });
 

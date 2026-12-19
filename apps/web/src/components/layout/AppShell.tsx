@@ -72,6 +72,8 @@ const SANDBOX_STATES: Record<EnvState['state'], SandboxBadgeState> = {
   running: { text: 'Running', cue: 'R', dot: 'envDotReady' },
   stopped: { text: 'Stopped', cue: 'S', dot: 'envDotIdle' },
   absent: { text: 'Not created', cue: '—', dot: 'envDotIdle' },
+  creating: { text: 'Creating', cue: '…', dot: 'envDotBusy' },
+  error: { text: 'Failed', cue: '!', dot: 'envDotFailed' },
 };
 const SANDBOX_FAILED: SandboxBadgeState = { text: 'Failed', cue: '!', dot: 'envDotFailed' };
 const SANDBOX_CHECKING: SandboxBadgeState = { text: 'Checking', cue: '…', dot: 'envDotIdle' };

@@ -21,6 +21,7 @@ import {
   sandboxState,
   startSandbox,
 } from '../src/env/sandbox.js';
+import { resetKindRunner, setKindRunner } from '../src/env/k8s.js';
 import { buildServer } from '../src/server/index.js';
 import { injectLocal } from './helpers/inject.js';
 
@@ -244,8 +245,28 @@ describe('env/sandbox', () => {
       }
 
       calls = [];
-      await runSteps('net-dojo-sandbox', [{ node: 'client', argv: ['/usr/bin/true'] }]);
-      expect(calls[0]?.args.slice(4)).toEqual(['/usr/local/bin/node-shell', 'client', '/usr/bin/true']);
+      await runSteps('net-dojo-sandbox', [
+        { node: 'client', argv: ['/usr/bin/true'] },
+        { node: 'client', argv: ['/usr/bin/true'], timeoutSec: 45 },
+      ]);
+      expect(calls[0]?.args.slice(4)).toEqual([
+        '/usr/local/bin/node-shell',
+        'client',
+        '/usr/bin/timeout',
+        '-k',
+        '5',
+        '30',
+        '/usr/bin/true',
+      ]);
+      expect(calls[1]?.args.slice(4)).toEqual([
+        '/usr/local/bin/node-shell',
+        'client',
+        '/usr/bin/timeout',
+        '-k',
+        '5',
+        '45',
+        '/usr/bin/true',
+      ]);
     });
 
     it('puts bridges in sw-<bridge> namespace', async () => {
@@ -452,6 +473,9 @@ describe('env/sandbox', () => {
 
   describe('/api/env routes', () => {
     it('GET /api/env returns sandbox state and absent for dind/k8s', async () => {
+      // The kind binary may exist in .data/bin on a developer machine; pin it absent so
+      // the k8s state does not depend on local tools.
+      setKindRunner({ toolBinaryAbsent: () => true });
       installFakeDocker(() => ({
         exitCode: 0,
         stdout: '/net-dojo-sandbox\ttrue\tnet-dojo-sandbox:abc\t2026-12-15T10:00:00Z\n',
@@ -471,20 +495,20 @@ describe('env/sandbox', () => {
         });
       } finally {
         await server.close();
+        resetKindRunner();
       }
     });
 
-    it('DELETE /api/env/sandbox deletes sandbox and rejects unsupported or invalid env names', async () => {
-      installFakeDocker(() => ({ exitCode: 1, stderr: 'No such container' }));
+    it('DELETE /api/env/sandbox deletes sandbox and rejects invalid env names', async () => {
+      installFakeDocker((args) => {
+        if (args[2] === 'network') return { exitCode: 1, stderr: 'No such network' };
+        return { exitCode: 1, stderr: 'No such container' };
+      });
       const server = buildServer({ logger: false });
       try {
         const okRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/sandbox' });
         expect(okRes.statusCode).toBe(200);
         expect(okRes.json()).toEqual({ ok: true, env: 'sandbox' });
-
-        const dindRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/dind' });
-        expect(dindRes.statusCode).toBe(404);
-        expect(dindRes.json().error.code).toBe('NOT_FOUND');
 
         const badRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/invalid' });
         expect(badRes.statusCode).toBe(400);

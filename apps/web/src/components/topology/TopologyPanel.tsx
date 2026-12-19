@@ -13,6 +13,8 @@ import { ExamRunningState } from '@/components/lab/ExamRunningState.js';
 export interface TopologyPanelProps {
   labId: string;
   started: boolean;
+  /** False for dind/k8s labs that declare no network topology. */
+  hasTopology?: boolean;
   /** An exam owns the sandbox: say so instead of "Start the lab first". */
   examRunning?: boolean;
   /** Visible state: only fetches when active or after Start/Check/Reset. */
@@ -29,6 +31,7 @@ function formatReadAt(iso: string): string {
 export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   labId,
   started,
+  hasTopology = true,
   examRunning = false,
   active = true,
   className,
@@ -36,7 +39,7 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
   const topologyQuery = useQuery({
     queryKey: queryKeys.labs.topology(labId),
     queryFn: () => getLabTopology(labId),
-    enabled: started && active && !examRunning,
+    enabled: hasTopology && started && active && !examRunning,
   });
 
   const data = topologyQuery.data;
@@ -56,6 +59,18 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
     () => (data ? buildTopologyLayout(data.declared, data.live, availableWidth) : null),
     [data, availableWidth]
   );
+
+  if (!hasTopology) {
+    return (
+      <div className={cn('p-4', className)} data-testid="topology-not-applicable">
+        <PageState
+          variant="empty"
+          icon={<Network className="size-5" aria-hidden="true" />}
+          message="This lab has no network topology."
+        />
+      </div>
+    );
+  }
 
   if (examRunning) {
     return (
@@ -123,9 +138,11 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
           type="button"
           variant="outline"
           label="Refresh topology"
-          disabled={topologyQuery.isFetching}
+          aria-busy={topologyQuery.isFetching}
           data-testid="topology-refresh-button"
-          onClick={() => void topologyQuery.refetch()}
+          onClick={() => {
+            if (!topologyQuery.isFetching) void topologyQuery.refetch();
+          }}
         >
           <RotateCw
             className={cn(topologyQuery.isFetching && 'animate-spin motion-reduce:animate-none')}

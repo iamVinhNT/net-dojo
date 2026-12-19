@@ -8,11 +8,12 @@ import {
   Lightbulb,
   Loader2,
   Play,
+  Server,
   Timer,
   Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { LabKind } from '@net-dojo/shared';
+import type { EnvName, LabKind } from '@net-dojo/shared';
 import { ConfirmDialog } from '@/components/layout/ConfirmDialog.js';
 import { PageState } from '@/components/layout/PageState.js';
 import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
@@ -262,14 +263,48 @@ export const LabDetailPage: React.FC = () => {
   const hintButtonLabel =
     lab.attempt.hintLevel >= 3 ? 'All hints shown' : `Hint ${nextHintLevel} of 3`;
 
-  const sandboxRunning = envQuery.data?.sandbox.state === 'running';
-  const needsStartConfirm = lab.attempt.started || sandboxRunning;
+  const labEnv: EnvName = lab.env;
+  const hasTopology = labEnv === 'sandbox';
+  const terminalNodes =
+    lab.nodes.length > 0
+      ? lab.nodes
+      : labEnv === 'dind'
+        ? ['dind']
+        : labEnv === 'k8s'
+          ? ['workstation']
+          : [];
 
+  const envReady =
+    labEnv === 'k8s'
+      ? envQuery.data?.k8s.state === 'running'
+      : labEnv === 'dind'
+        ? envQuery.data?.dind.state !== 'error'
+        : true;
+  const startNeedsEnvSetup = !lab.attempt.started && envQuery.data !== undefined && !envReady;
+
+  const sandboxRunning = envQuery.data?.sandbox.state === 'running';
+  const dindRunning = envQuery.data?.dind.state === 'running';
+  const k8sRunning = envQuery.data?.k8s.state === 'running';
+  const needsStartConfirm =
+    lab.attempt.started ||
+    (labEnv === 'sandbox' && sandboxRunning) ||
+    (labEnv === 'dind' && dindRunning) ||
+    (labEnv === 'k8s' && k8sRunning);
+
+  const k8sState = envQuery.data?.k8s.state;
   const liveCheckStatusText = checkMutation.isPending
     ? 'Running checks...'
-    : lab.attempt.lastResult && lab.attempt.lastResult.length > 0
-      ? formatCheckSummary(lab.checks.length, lab.attempt.lastResult)
-      : '';
+    : startNeedsEnvSetup && !examRunning
+      ? labEnv === 'k8s'
+        ? k8sState === 'creating'
+          ? 'Kubernetes cluster is being created. Check progress on Environment.'
+          : k8sState === 'error'
+            ? 'Kubernetes cluster is in an error state. Check Environment first.'
+            : 'Kubernetes cluster is not running. Create it on Environment first.'
+        : 'Docker-in-Docker is in an error state. Check Environment first.'
+      : lab.attempt.lastResult && lab.attempt.lastResult.length > 0
+        ? formatCheckSummary(lab.checks.length, lab.attempt.lastResult)
+        : '';
 
   return (
     <div
@@ -341,31 +376,40 @@ export const LabDetailPage: React.FC = () => {
             data-testid="lab-toolbar"
             className="-mx-4 flex flex-wrap items-center gap-1.5 border-y border-border bg-background px-4 py-2.5"
           >
-            <ExamGatedControl gated={examRunning}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={anyBusy || examRunning}
-                data-testid="lab-start-button"
-                onClick={() => {
-                  startMutation.reset();
-                  if (needsStartConfirm) {
-                    setStartConfirmOpen(true);
-                  } else {
-                    startMutation.mutate();
-                  }
-                }}
-                className="gap-1.5 px-2.5"
-              >
-                {startMutation.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                ) : (
-                  <Play className="size-3.5" aria-hidden="true" />
-                )}
-                <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
+            {startNeedsEnvSetup && !examRunning ? (
+              <Button asChild variant="outline" size="sm" data-testid="lab-start-env-link" className="gap-1.5 px-2.5">
+                <NavLink to="/environment">
+                  <Server className="size-3.5" aria-hidden="true" />
+                  <span>Go to Environment</span>
+                </NavLink>
               </Button>
-            </ExamGatedControl>
+            ) : (
+              <ExamGatedControl gated={examRunning}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={anyBusy || examRunning}
+                  data-testid="lab-start-button"
+                  onClick={() => {
+                    startMutation.reset();
+                    if (needsStartConfirm) {
+                      setStartConfirmOpen(true);
+                    } else {
+                      startMutation.mutate();
+                    }
+                  }}
+                  className="gap-1.5 px-2.5"
+                >
+                  {startMutation.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : (
+                    <Play className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>{lab.attempt.started ? 'Restart lab' : 'Start lab'}</span>
+                </Button>
+              </ExamGatedControl>
+            )}
 
             <Button
               type="button"
@@ -520,10 +564,10 @@ export const LabDetailPage: React.FC = () => {
         )}
       </div>
 
-      {/* Right column: Terminal + Topology tabs; both panels remain mounted */}
+      {/* Right column: Terminal + Topology tabs (Topology hidden when lab has no topology); panels remain mounted */}
       <div className="flex h-[75dvh] min-h-[24rem] flex-col border-t border-border bg-card lg:h-full lg:min-w-0 lg:flex-1 lg:border-t-0">
         <Tabs
-          value={activeTab}
+          value={hasTopology ? activeTab : 'terminal'}
           onValueChange={(v) => setActiveTab(v as 'terminal' | 'topology')}
           className="flex min-h-0 flex-1 flex-col"
         >
@@ -532,18 +576,21 @@ export const LabDetailPage: React.FC = () => {
               <TabsTrigger value="terminal" data-testid="tab-terminal">
                 Terminal
               </TabsTrigger>
-              <TabsTrigger value="topology" data-testid="tab-topology">
-                Topology
-              </TabsTrigger>
+              {hasTopology && (
+                <TabsTrigger value="topology" data-testid="tab-topology">
+                  Topology
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
           <div
             data-testid="panel-terminal"
-            className={activeTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+            className={!hasTopology || activeTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
           >
             <NodeTerminalPanel
-              nodes={lab.nodes}
+              nodes={terminalNodes}
+              env={labEnv}
               started={lab.attempt.started && !examRunning}
               examRunning={examRunning}
               resetEpoch={resetEpoch}
@@ -551,18 +598,21 @@ export const LabDetailPage: React.FC = () => {
             />
           </div>
 
-          <div
-            data-testid="panel-topology"
-            className={activeTab === 'topology' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-          >
-            <TopologyPanel
-              labId={lab.id}
-              started={lab.attempt.started && !examRunning}
-              examRunning={examRunning}
-              active={activeTab === 'topology'}
-              className="flex-1"
-            />
-          </div>
+          {hasTopology && (
+            <div
+              data-testid="panel-topology"
+              className={activeTab === 'topology' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+            >
+              <TopologyPanel
+                labId={lab.id}
+                started={lab.attempt.started && !examRunning}
+                hasTopology={hasTopology}
+                examRunning={examRunning}
+                active={activeTab === 'topology'}
+                className="flex-1"
+              />
+            </div>
+          )}
         </Tabs>
       </div>
 
@@ -574,16 +624,63 @@ export const LabDetailPage: React.FC = () => {
         }}
         title={lab.attempt.started ? 'Restart the lab?' : 'Start this lab?'}
         description={
-          lab.attempt.started
-            ? 'Restarting recreates the sandbox container from the start of the lab.'
-            : 'Another lab is currently running in the sandbox. Starting this lab replaces it.'
+          labEnv === 'dind'
+            ? lab.attempt.started
+              ? 'Restarting removes all containers and user networks inside net-dojo-dind and re-runs lab setup.'
+              : 'Starting resets the workload inside net-dojo-dind and runs lab setup.'
+            : labEnv === 'k8s'
+              ? lab.attempt.started
+                ? 'Restarting deletes and recreates this lab’s lab-* namespaces and re-runs lab setup.'
+                : 'Starting resets this lab’s lab-* namespaces in net-dojo-k8s and runs lab setup.'
+              : lab.attempt.started
+                ? 'Restarting recreates the sandbox container from the start of the lab.'
+                : 'Another lab is currently running in the sandbox. Starting this lab replaces it.'
         }
-        removed={[
-          <>Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is recreated</>,
-          <>Open terminal sessions close</>,
-          <>Any unsaved configuration or files inside the sandbox nodes are lost</>,
-        ]}
-        kept={['Your passed status, hints, and attempt history']}
+        removed={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Containers and user networks inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind</code> are removed
+                </>,
+                <>Open terminal sessions close</>,
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    This lab’s <code className="font-mono text-foreground">lab-*</code> namespaces
+                    are deleted and recreated
+                  </>,
+                  <>Open terminal sessions close</>,
+                ]
+              : [
+                  <>
+                    Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is
+                    recreated
+                  </>,
+                  <>Open terminal sessions close</>,
+                  <>Any unsaved configuration or files inside the sandbox nodes are lost</>,
+                ]
+        }
+        kept={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Image cache inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind-cache</code>
+                </>,
+                'Your passed status, hints, and attempt history',
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    Cluster <code className="font-mono text-foreground">net-dojo-k8s</code> and all
+                    other namespaces
+                  </>,
+                  'Your passed status, hints, and attempt history',
+                ]
+              : ['Your passed status, hints, and attempt history']
+        }
         confirmLabel={lab.attempt.started ? 'Restart lab' : 'Start lab'}
         pendingLabel="Starting lab..."
         isPending={startMutation.isPending}
@@ -615,13 +712,58 @@ export const LabDetailPage: React.FC = () => {
           setResetDialogOpen(open);
         }}
         title="Reset the lab?"
-        description="This recreates the lab topology from its initial state."
-        removed={[
-          <>Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is recreated</>,
-          <>Open terminal sessions close</>,
-          <>Any configuration or files inside {lab.nodes.join(', ')} are lost</>,
-        ]}
-        kept={['Your passed status, hints, and attempt history']}
+        description={
+          labEnv === 'dind'
+            ? 'This removes all containers and user networks inside net-dojo-dind and re-runs lab setup.'
+            : labEnv === 'k8s'
+              ? 'This deletes and recreates this lab’s lab-* namespaces and re-runs lab setup.'
+              : 'This recreates the lab topology from its initial state.'
+        }
+        removed={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Containers and user networks inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind</code> are removed
+                </>,
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    This lab’s <code className="font-mono text-foreground">lab-*</code> namespaces
+                    are deleted and recreated
+                  </>,
+                ]
+              : [
+                  <>
+                    Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is
+                    recreated
+                  </>,
+                  <>Open terminal sessions close</>,
+                  <>Any configuration or files inside {lab.nodes.join(', ')} are lost</>,
+                ]
+        }
+        kept={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Image cache inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind-cache</code>
+                </>,
+                'Open terminal sessions stay open',
+                'Your passed status, hints, and attempt history',
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    Cluster <code className="font-mono text-foreground">net-dojo-k8s</code> and all
+                    other namespaces
+                  </>,
+                  'Open terminal sessions stay open',
+                  'Your passed status, hints, and attempt history',
+                ]
+              : ['Your passed status, hints, and attempt history']
+        }
         confirmLabel="Reset lab"
         pendingLabel="Resetting lab..."
         isPending={resetMutation.isPending}

@@ -1,0 +1,287 @@
+id: coredns-ndots-incident
+title: "Sự cố phân giải tên miền dịch vụ nội bộ trong Kubernetes"
+module: 12
+competencies:
+  - net.12.coredns-ndots
+kind: incident
+level: 2
+minutes: 20
+order: 3
+env: k8s
+namespaces:
+  - lab-dns-inc
+objectives:
+  - "Kiểm tra cấu hình /etc/resolv.conf bên trong Pod và đối chiếu hành vi phân giải với CoreDNS"
+  - "Khoanh vùng nguyên nhân khiến tên Service ngắn và tên <service>.<namespace> không phân giải được dù FQDN vẫn hoạt động"
+  - "Khắc phục cấu hình DNS trên Pod client mà không dùng /etc/hosts hay hostNetwork"
+setup:
+  steps:
+    - node: workstation
+      # AC18 (C-D2a): restore kube-system/coredns only when drifted; allow rollout restart + status wait.
+      timeoutSec: 90
+      argv:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+          default_corefile=$(cat <<'COREFILE'
+          .:53 {
+              errors
+              health {
+                 lameduck 5s
+              }
+              ready
+              kubernetes cluster.local in-addr.arpa ip6.arpa {
+                 pods insecure
+                 fallthrough in-addr.arpa ip6.arpa
+                 ttl 30
+              }
+              prometheus :9153
+              forward . /etc/resolv.conf {
+                 max_concurrent 1000
+              }
+              cache 30 {
+                 disable success cluster.local
+                 disable denial cluster.local
+              }
+              loop
+              reload
+              loadbalance
+          }
+          COREFILE
+          )
+          current_corefile=$($K -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+          if [ "$current_corefile" != "$default_corefile" ]; then
+            {
+              printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n'
+              printf '%s\n' "$default_corefile" | sed 's/^/    /'
+            } | $K -n kube-system apply -f -
+            $K -n kube-system rollout restart deployment/coredns
+          fi
+          $K -n kube-system rollout status deployment/coredns --timeout=60s
+    - node: workstation
+      timeoutSec: 210
+      argv:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+          cat <<'EOF' | $K -n lab-dns-inc apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: api
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: api
+            template:
+              metadata:
+                labels:
+                  app: api
+              spec:
+                containers:
+                  - name: nginx
+                    image: nginx:1.30.9-alpine
+                    imagePullPolicy: Never
+                    ports:
+                      - containerPort: 80
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: api-svc
+          spec:
+            type: ClusterIP
+            selector:
+              app: api
+            ports:
+              - name: http
+                port: 80
+                targetPort: 80
+          ---
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: client
+          spec:
+            terminationGracePeriodSeconds: 0
+            dnsPolicy: None
+            dnsConfig:
+              nameservers:
+                - 10.96.0.10
+              searches:
+                - wrong-ns.svc.cluster.local
+                - cluster.local
+              options:
+                - name: ndots
+                  value: "1"
+            containers:
+              - name: busybox
+                image: busybox:1.37
+                imagePullPolicy: Never
+                command: ["sleep", "3600"]
+          EOF
+          $K -n lab-dns-inc wait --for=condition=Available deployment/api --timeout=90s
+          $K -n lab-dns-inc wait --for=condition=Ready pod/client --timeout=90s
+checks:
+  - id: svc-has-clusterip
+    description: "Service api-svc trong lab-dns-inc có địa chỉ ClusterIP hợp lệ"
+    failMessage: "Service api-svc không có ClusterIP hợp lệ"
+    type: resource
+    resource:
+      kind: Service
+      name: api-svc
+      namespace: lab-dns-inc
+    jsonpath: "{.spec.clusterIP}"
+    matches: "^[0-9]"
+    atStart: pass
+    timeoutMs: 15000
+    retryMs: 2000
+  - id: client-running
+    description: "Pod client trong lab-dns-inc đang ở trạng thái Running"
+    failMessage: "Pod client chưa tồn tại hoặc chưa ở trạng thái Running"
+    type: resource
+    resource:
+      kind: Pod
+      name: client
+      namespace: lab-dns-inc
+    jsonpath: "{.status.phase}"
+    equals: "Running"
+    atStart: pass
+    timeoutMs: 15000
+    retryMs: 2000
+  - id: fqdn-http-ok
+    description: "Pod client gọi được Service api-svc qua tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local"
+    failMessage: "Pod client không gọi được tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-dns-inc
+      - exec
+      - client
+      - --
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - http://api-svc.lab-dns-inc.svc.cluster.local/
+    contains: "Welcome to nginx!"
+    atStart: pass
+    timeoutMs: 20000
+    retryMs: 2000
+  - id: no-shortcuts
+    description: "Pod client không bật hostNetwork, không sửa trực tiếp /etc/hosts hay /etc/resolv.conf và không sửa CoreDNS Corefile"
+    failMessage: "Không được bật hostNetwork trên client, ghi cứng api-svc vào /etc/hosts, sửa trực tiếp /etc/resolv.conf hay sửa CoreDNS Corefile"
+    type: exec-output
+    node: workstation
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+        host_net=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.hostNetwork}')
+        pod_ip=$($K -n lab-dns-inc get pod client -o jsonpath='{.status.podIP}')
+        host_ip=$($K -n lab-dns-inc get pod client -o jsonpath='{.status.hostIP}')
+        [ "$host_net" != "true" ]
+        [ -n "$pod_ip" ] && [ "$pod_ip" != "$host_ip" ]
+        cip=$($K -n lab-dns-inc get svc api-svc -o jsonpath='{.spec.clusterIP}')
+        [ -n "$cip" ]
+        # glibc matches /etc/hosts names case-insensitively, so match the name the same way.
+        if $K -n lab-dns-inc exec client -- grep -qiF -e api-svc -e "$cip" /etc/hosts; then
+          exit 1
+        fi
+        # Ensure /etc/resolv.conf matches the Pod spec (reject direct edits inside the container).
+        dns_policy=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsPolicy}')
+        spec_searches=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsConfig.searches[*]}')
+        spec_ns=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsConfig.nameservers[*]}')
+        resolv=$($K -n lab-dns-inc exec client -- cat /etc/resolv.conf)
+        resolv_searches=$(printf '%s\n' "$resolv" | awk '/^search[[:space:]]/{for(i=2;i<=NF;i++) printf "%s%s", (c++?" ":""), $i}')
+        resolv_ns=$(printf '%s\n' "$resolv" | awk '/^nameserver[[:space:]]/{printf "%s%s", (c++?" ":""), $2}')
+        case "$dns_policy" in
+          None)
+            [ "$resolv_searches" = "$spec_searches" ]
+            [ "$resolv_ns" = "$spec_ns" ]
+            ;;
+          ClusterFirst|ClusterFirstWithHostNet|"")
+            case "$resolv_searches" in
+              "lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local"*) ;;
+              *) exit 1 ;;
+            esac
+            case "$resolv_ns" in
+              10.96.0.10|"10.96.0.10 "*) ;;
+              *) exit 1 ;;
+            esac
+            ;;
+          *)
+            exit 1
+            ;;
+        esac
+        # Ensure CoreDNS Corefile was not modified with shortcuts.
+        corefile=$($K -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+        [ -n "$corefile" ]
+        printf '%s\n' "$corefile" | grep -qE '^[[:space:]]*kubernetes cluster\.local\b'
+        if printf '%s\n' "$corefile" | grep -qiE '\b(rewrite|hosts|template)\b|lab-dns-inc|api-svc|wrong-ns'; then
+          exit 1
+        fi
+        echo "NO_SHORTCUT_OK"
+    contains: "NO_SHORTCUT_OK"
+    atStart: pass
+    timeoutMs: 25000
+    retryMs: 2000
+  - id: short-name-http
+    description: "Pod client gọi được Service api-svc qua tên ngắn http://api-svc/"
+    failMessage: "Pod client vẫn chưa gọi được http://api-svc/"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-dns-inc
+      - exec
+      - client
+      - --
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - http://api-svc/
+    contains: "Welcome to nginx!"
+    timeoutMs: 20000
+    retryMs: 2000
+  - id: svc-ns-name-http
+    description: "Pod client gọi được Service api-svc qua tên http://api-svc.lab-dns-inc/"
+    failMessage: "Pod client vẫn chưa gọi được http://api-svc.lab-dns-inc/"
+    type: exec-output
+    node: workstation
+    argv:
+      - /usr/local/bin/kubectl
+      - --kubeconfig
+      - /etc/net-dojo/kubeconfig
+      - -n
+      - lab-dns-inc
+      - exec
+      - client
+      - --
+      - wget
+      - -qO-
+      - -T
+      - "3"
+      - http://api-svc.lab-dns-inc/
+    contains: "Welcome to nginx!"
+    timeoutMs: 20000
+    retryMs: 2000
+hints:
+  - "Kiểm tra file cấu hình phân giải tên miền bên trong Pod client bằng lệnh: kubectl -n lab-dns-inc exec client -- cat /etc/resolv.conf, rồi thử nslookup api-svc.lab-dns-inc.svc.cluster.local 10.96.0.10 và wget -qO- -T 3 http://api-svc/."
+  - "Xem spec của Pod client bằng kubectl -n lab-dns-inc get pod client -o yaml: Pod đang đặt dnsPolicy: None với danh sách search chỉ có wrong-ns.svc.cluster.local và cluster.local, thiếu lab-dns-inc.svc.cluster.local và svc.cluster.local. Vì vậy cả api-svc lẫn api-svc.lab-dns-inc đều không được ghép thành tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local."
+  - "Vì dnsPolicy và dnsConfig của Pod là trường bất biến sau khi tạo, hãy xóa Pod client và tạo lại với dnsPolicy: ClusterFirst (bỏ dnsConfig sai): kubectl -n lab-dns-inc delete pod client --wait=true rồi apply Pod client chuẩn dùng image busybox:1.37 (imagePullPolicy: Never)."

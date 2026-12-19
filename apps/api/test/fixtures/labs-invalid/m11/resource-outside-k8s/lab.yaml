@@ -1,0 +1,26 @@
+id: resource-outside-k8s
+title: "Fixture: resource check outside k8s"
+module: 11
+competencies:
+  - net.11.docker
+kind: guided
+level: 1
+minutes: 5
+env: dind
+objectives:
+  - "Test resource check rejected in dind"
+setup:
+  steps: []
+checks:
+  - id: chk-res
+    description: "resource check"
+    type: resource
+    resource:
+      kind: Pod
+      name: web
+      namespace: lab-app
+    exists: true
+hints:
+  - "h1"
+  - "h2"
+  - "h3"
