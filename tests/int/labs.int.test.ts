@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LabCheckResponse } from '@net-dojo/shared';
 import { findRepoRoot } from '../../apps/api/src/config/paths.js';
 import { deleteDind, dindState, ensureDind, resetDindWorkload, type DindNames } from '../../apps/api/src/env/dind.js';
@@ -168,6 +168,12 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
     }
   }
 
+  beforeAll(async () => {
+    if (HARNESS_LABS.some((lab) => lab.env === 'k8s')) {
+      await ensureSharedK8s();
+    }
+  }, 600_000);
+
   afterEach(cleanupAll);
   afterAll(async () => {
     await cleanupAll();
@@ -327,6 +333,9 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
             },
           });
 
+          const hostBaseline = await collectHostBaseline();
+          const hostBefore = await takeHostSnapshot(await getTestBridgeNames(null), hostBaseline);
+
           const startBegin = performance.now();
           const startRes = await runtime.startLab(lab.id);
           const startMs = Math.round(performance.now() - startBegin);
@@ -356,6 +365,10 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
 
           const afterResetCheck = await runtime.checkLab(lab.id);
           assertStartChecks(lab, afterResetCheck);
+
+          await assertHostSnapshotUnchanged(hostBefore, async () =>
+            takeHostSnapshot(await getTestBridgeNames(dindNames.network), hostBaseline),
+          );
         },
         180_000,
       );

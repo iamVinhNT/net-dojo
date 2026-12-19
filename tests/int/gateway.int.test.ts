@@ -413,6 +413,8 @@ describe.skipIf(skipDocker)('envoy-gateway offline integration (AC9, OQ2, C-D7)'
 
       const eventsOut = await kubectlInWorkstation(['-n', 'envoy-gateway-system', 'get', 'events']);
       expect(eventsOut).not.toContain('Pulling image');
+      const allEventsOut = await kubectlInWorkstation(['get', 'events', '-A', '--field-selector', 'reason=Pulling', '-o', 'name']);
+      expect(allEventsOut.trim(), 'expected no Pulling events in any namespace').toBe('');
 
       // 7. Measure RAM of kind node containers and added image size against OQ2 limits
       const nodes = [`${clusterName}-control-plane`, `${clusterName}-worker`, `${clusterName}-worker2`];
