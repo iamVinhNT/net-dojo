@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink } from 'react-router-dom';
-import { AlertCircle, Box, Layers, Play, Server, Trash2 } from 'lucide-react';
+import { AlertCircle, Box, Layers, Loader2, Play, Server, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EnvName, EnvState, JobEvent } from '@net-dojo/shared';
 import { ExamGatedControl } from '@/components/lab/ExamGatedControl.js';
@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { tone } from '@/components/lab/tokens.js';
-import { ApiRequestError, createK8sEnv, deleteEnv, getEnv, getPreflight } from '@/lib/api.js';
+import { ApiRequestError, createK8sEnv, deleteEnv, getEnv, getJob, getPreflight } from '@/lib/api.js';
 import { describeApiError } from '@/lib/errors.js';
 import { queryKeys } from '@/lib/query-keys.js';
 import { openJobStream } from '@/lib/sse.js';
@@ -37,8 +37,14 @@ const ENV_BADGE_MAP: Record<EnvState['state'], { label: string; className: strin
   error: { label: 'Error', className: tone('resultBadgeFailed') },
 };
 
-const EnvStatusBadge: React.FC<{ state: EnvState['state']; testId?: string }> = ({ state, testId }) => {
-  const cfg = ENV_BADGE_MAP[state];
+const EnvStatusBadge: React.FC<{ state: EnvState['state']; labelOverride?: string; testId?: string }> = ({
+  state,
+  labelOverride,
+  testId,
+}) => {
+  const cfg = labelOverride
+    ? { label: labelOverride, className: tone('badgeAssisted') }
+    : ENV_BADGE_MAP[state];
   return (
     <Badge
       variant="secondary"
@@ -51,9 +57,16 @@ const EnvStatusBadge: React.FC<{ state: EnvState['state']; testId?: string }> = 
 };
 
 const CreateClusterErrorAlert: React.FC<{ error: unknown }> = ({ error }) => {
+  const ref = useRef<HTMLDivElement>(null);
   const info = describeApiError(error);
+
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ behavior: 'auto', block: 'nearest' });
+  }, [error]);
+
   return (
     <div
+      ref={ref}
       role="alert"
       data-testid="create-cluster-error"
       className={cn('flex items-start gap-2 rounded-md border border-danger/30 p-3 text-left text-xs', tone('dangerCardPanel'))}
@@ -101,18 +114,44 @@ export const EnvironmentPage: React.FC = () => {
   const examRunning =
     examQuery.data?.starting?.state === 'running' || examQuery.data?.session?.status === 'active';
 
-  const startJobTracking = useCallback((jobId: string) => {
-    setActiveJob({
-      jobId,
-      startedAt: Date.now(),
-      streamEpoch: 0,
-      status: 'Starting cluster creation...',
-      events: [],
-      isComplete: false,
-      isError: false,
-      isDisconnected: false,
-    });
-  }, []);
+  const startJobTracking = useCallback(
+    (jobId: string) => {
+      setActiveJob({
+        jobId,
+        startedAt: Date.now(),
+        streamEpoch: 0,
+        status: 'Starting cluster creation...',
+        events: [],
+        isComplete: false,
+        isError: false,
+        isDisconnected: false,
+      });
+      void getJob(jobId)
+        .then((job) => {
+          const parsedStart = Date.parse(job.createdAt);
+          setActiveJob((prev) => {
+            if (!prev || prev.jobId !== jobId) return prev;
+            const startedAt = Number.isNaN(parsedStart) ? prev.startedAt : parsedStart;
+            if (job.state === 'succeeded') {
+              return { ...prev, startedAt, isComplete: true, isDisconnected: false, status: 'Cluster ready.' };
+            }
+            if (job.state === 'failed') {
+              return {
+                ...prev,
+                startedAt,
+                isError: true,
+                isDisconnected: false,
+                errorMessage: job.error,
+                status: 'Failed',
+              };
+            }
+            return { ...prev, startedAt };
+          });
+        })
+        .catch(() => undefined);
+    },
+    []
+  );
 
   const createK8sMutation = useMutation({
     mutationFn: createK8sEnv,
@@ -222,17 +261,82 @@ export const EnvironmentPage: React.FC = () => {
   };
 
   const handleReconnectJob = () => {
-    setActiveJob((prev) =>
-      prev
-        ? {
-            ...prev,
-            isDisconnected: false,
-            streamEpoch: prev.streamEpoch + 1,
-            status: 'Reconnecting to job stream...',
-          }
-        : prev
-    );
+    if (!activeJob) return;
+    const jobId = activeJob.jobId;
+    void getJob(jobId)
+      .then((job) => {
+        const parsedStart = Date.parse(job.createdAt);
+        if (job.state === 'succeeded') {
+          setActiveJob((prev) =>
+            prev && prev.jobId === jobId
+              ? {
+                  ...prev,
+                  startedAt: Number.isNaN(parsedStart) ? prev.startedAt : parsedStart,
+                  isComplete: true,
+                  isDisconnected: false,
+                  status: 'Cluster ready.',
+                }
+              : prev
+          );
+          void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+          return;
+        }
+        if (job.state === 'failed') {
+          setActiveJob((prev) =>
+            prev && prev.jobId === jobId
+              ? {
+                  ...prev,
+                  startedAt: Number.isNaN(parsedStart) ? prev.startedAt : parsedStart,
+                  isError: true,
+                  isDisconnected: false,
+                  errorMessage: job.error,
+                  status: 'Failed',
+                }
+              : prev
+          );
+          void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+          return;
+        }
+        setActiveJob((prev) =>
+          prev && prev.jobId === jobId
+            ? {
+                ...prev,
+                startedAt: Number.isNaN(parsedStart) ? prev.startedAt : parsedStart,
+                isDisconnected: false,
+                streamEpoch: prev.streamEpoch + 1,
+                status: 'Reconnecting to job stream...',
+              }
+            : prev
+        );
+      })
+      .catch((err) => {
+        if (err instanceof ApiRequestError && err.status === 404) {
+          setActiveJob(null);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.env.status() });
+          toast.info('The previous job is no longer available. Environment status refreshed.');
+          return;
+        }
+        setActiveJob((prev) =>
+          prev && prev.jobId === jobId
+            ? {
+                ...prev,
+                isDisconnected: false,
+                streamEpoch: prev.streamEpoch + 1,
+                status: 'Reconnecting to job stream...',
+              }
+            : prev
+        );
+      });
   };
+
+  const k8sDisconnected = Boolean(activeJob && activeJob.isDisconnected && !activeJob.isComplete && !activeJob.isError);
+  const jobPanelLabel = activeJob?.isError
+    ? 'Kubernetes cluster creation failed'
+    : activeJob?.isComplete
+      ? 'Kubernetes cluster created'
+      : activeJob?.isDisconnected
+        ? 'Kubernetes cluster creation (disconnected)'
+        : 'Creating Kubernetes cluster';
 
   return (
     <div data-testid="environment-page" className="space-y-6 p-4 sm:py-6">
@@ -291,7 +395,7 @@ export const EnvironmentPage: React.FC = () => {
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <div className="flex items-center gap-2.5">
                 <Server className="size-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="text-base font-semibold">Network sandbox</CardTitle>
+                <CardTitle className="font-mono text-sm font-semibold">net-dojo-sandbox</CardTitle>
               </div>
               <EnvStatusBadge state={sandbox.state} testId="sandbox-status-badge" />
             </CardHeader>
@@ -393,12 +497,25 @@ export const EnvironmentPage: React.FC = () => {
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <div className="flex items-center gap-2.5">
                 <Box className="size-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="text-base font-semibold">Docker-in-Docker</CardTitle>
+                <CardTitle className="font-mono text-sm font-semibold">net-dojo-dind</CardTitle>
               </div>
               <EnvStatusBadge state={dind.state} testId="dind-status-badge" />
             </CardHeader>
 
             <CardContent className="space-y-4 text-sm">
+              {dind.state === 'creating' && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="dind-creating-progress"
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-md border border-border bg-muted/50 px-3 py-2.5 text-xs text-foreground'
+                  )}
+                >
+                  <Loader2 className="size-4 shrink-0 animate-spin text-link motion-reduce:animate-none" aria-hidden="true" />
+                  <span>Creating Docker-in-Docker environment...</span>
+                </div>
+              )}
               {dind.state === 'error' && (
                 <div
                   role="alert"
@@ -516,10 +633,15 @@ export const EnvironmentPage: React.FC = () => {
             <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <div className="flex items-center gap-2.5">
                 <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="text-base font-semibold">Kubernetes cluster</CardTitle>
+                <CardTitle className="font-mono text-sm font-semibold">net-dojo-k8s</CardTitle>
               </div>
               <EnvStatusBadge
-                state={activeJob && !activeJob.isComplete && !activeJob.isError ? 'creating' : k8s.state}
+                state={
+                  activeJob && !activeJob.isComplete && !activeJob.isError && !activeJob.isDisconnected
+                    ? 'creating'
+                    : k8s.state
+                }
+                labelOverride={k8sDisconnected ? 'Disconnected' : undefined}
                 testId="k8s-status-badge"
               />
             </CardHeader>
@@ -574,8 +696,7 @@ export const EnvironmentPage: React.FC = () => {
 
               {activeJob && (
                 <JobProgressPanel
-                  jobId={activeJob.jobId}
-                  label="Creating Kubernetes cluster"
+                  label={jobPanelLabel}
                   startedAt={activeJob.startedAt}
                   events={activeJob.events}
                   currentStatus={activeJob.status}

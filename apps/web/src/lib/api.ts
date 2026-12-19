@@ -3,11 +3,13 @@ import {
   ApiError,
   CreateEnvResponse,
   DeleteEnvResponse,
+  EnvName,
   EnvStatusResponse,
   ExamCheckResponse,
   ExamResultsResponse,
   ExamSessionResponse,
   HealthResponse,
+  JobSummary,
   KindNodesResponse,
   LabCheckResponse,
   LabDetailResponse,
@@ -21,7 +23,6 @@ import {
   ProgressResponse,
   TerminalSessionSummary,
   TopologyResponse,
-  type EnvName,
   type KindNodeView,
 } from '@net-dojo/shared';
 
@@ -105,13 +106,16 @@ export const getHealth = () => getJson('/api/health', HealthResponse);
 export const getPreflight = () => getJson('/api/preflight', PreflightReportSchema);
 export const getEnv = () => getJson('/api/env', EnvStatusResponse);
 export const createK8sEnv = () => requestJson('/api/env/k8s', CreateEnvResponse, { method: 'POST', body: {} });
+export const getJob = (id: string) => getJson(`/api/jobs/${encodeURIComponent(id)}`, JobSummary);
 export const deleteEnv = (env: EnvName) =>
   requestJson(`/api/env/${env}`, DeleteEnvResponse, { method: 'DELETE' });
 export const getKindNodes = () => getJson('/api/env/k8s/nodes', KindNodesResponse);
 export const getKindNodeView = (node: string, view: KindNodeView) =>
   getJson(`/api/env/k8s/nodes/${encodeURIComponent(node)}/views/${encodeURIComponent(view)}`, NodeViewResponse);
 export const getLabs = () => getJson('/api/labs', LabListResponse);
-export const getLabDetail = (id: string) => getJson(`/api/labs/${id}`, LabDetailResponse);
+// Accept optional `env` until sh-api adds it to LabDetailResponse in packages/shared.
+const LabDetailWithEnvResponse = LabDetailResponse.extend({ env: EnvName.optional() });
+export const getLabDetail = (id: string) => getJson(`/api/labs/${id}`, LabDetailWithEnvResponse);
 export const startLab = (id: string) => requestJson(`/api/labs/${id}/start`, LabStartResponse, { method: 'POST' });
 export const checkLab = (id: string) => requestJson(`/api/labs/${id}/check`, LabCheckResponse, { method: 'POST' });
 export const resetLab = (id: string) => requestJson(`/api/labs/${id}/reset`, LabResetResponse, { method: 'POST' });

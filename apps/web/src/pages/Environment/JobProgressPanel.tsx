@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowDown, Check, CheckCircle2, Loader2, RotateCw, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, CheckCircle2, Loader2, RotateCw, X, XCircle } from 'lucide-react';
 import type { JobEvent } from '@net-dojo/shared';
 import { Button } from '@/components/ui/button.js';
 import { IconButton } from '@/components/ui/icon-button.js';
@@ -7,7 +7,6 @@ import { tone } from '@/components/lab/tokens.js';
 import { cn } from '@/lib/utils.js';
 
 export interface JobProgressPanelProps {
-  jobId: string;
   label: string;
   startedAt: number;
   events: JobEvent[];
@@ -28,7 +27,6 @@ function formatElapsed(sec: number): string {
 }
 
 export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
-  jobId,
   label,
   startedAt,
   events,
@@ -46,6 +44,10 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
+
+  useEffect(() => {
+    setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+  }, [startedAt]);
 
   useEffect(() => {
     if (isComplete || isError || isDisconnected) return;
@@ -98,9 +100,8 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
           )}
 
           <div className="min-w-0">
-            <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-              <span>{label}</span>
-              <span className="font-mono text-xs font-normal text-muted-foreground">({jobId})</span>
+            <h3 data-testid="job-progress-heading" className="text-sm font-semibold text-foreground">
+              {label}
             </h3>
             <p aria-live="polite" data-testid="job-status-text" className="truncate text-xs text-muted-foreground">
               {currentStatus || (isComplete ? 'Operation finished' : 'In progress...')}
@@ -113,17 +114,16 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
             {formatElapsed(elapsedSeconds)}
           </div>
           {(isComplete || isError || isDisconnected) && onDismiss && (
-            <Button
+            <IconButton
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon-sm"
+              label="Dismiss"
               onClick={onDismiss}
-              className="size-8 p-0"
-              aria-label="Dismiss progress panel"
               data-testid="dismiss-progress-button"
             >
               <X className="size-4" aria-hidden="true" />
-            </Button>
+            </IconButton>
           )}
         </div>
       </div>
@@ -135,6 +135,7 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
           data-testid="job-events-stream"
           tabIndex={0}
           role="log"
+          aria-live="off"
           aria-label="Job event log output"
           className="h-48 space-y-1 overflow-y-auto bg-console p-3 font-mono text-xs text-console-foreground focus-visible:-outline-offset-2"
         >
@@ -169,25 +170,18 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
       {isComplete && !isError && (
         <div
           data-testid="job-success-banner"
-          role="status"
           className={cn(
             'flex items-center justify-between border-t border-success/30 px-4 py-2.5 text-xs',
             tone('successPanel')
           )}
         >
           <span className="font-medium">Cluster created successfully.</span>
-          {onDismiss && (
-            <IconButton type="button" variant="outline" size="icon-xs" label="Done" onClick={onDismiss}>
-              <Check aria-hidden="true" />
-            </IconButton>
-          )}
         </div>
       )}
 
       {isDisconnected && !isError && !isComplete && (
         <div
           data-testid="job-disconnected-banner"
-          role="status"
           className={cn(
             'flex flex-wrap items-center justify-between gap-2 border-t border-warning/40 px-4 py-2.5 text-xs',
             tone('warningPanel')
@@ -213,7 +207,6 @@ export const JobProgressPanel: React.FC<JobProgressPanelProps> = ({
       {isError && (
         <div
           data-testid="job-failed-banner"
-          role="alert"
           className={cn(
             'flex flex-wrap items-center justify-between gap-2 border-t border-danger/30 px-4 py-2.5 text-xs',
             tone('dangerCardPanel')
