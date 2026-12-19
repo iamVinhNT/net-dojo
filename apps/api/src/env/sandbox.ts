@@ -11,6 +11,7 @@ import { sandboxImageTagPath } from '../config/paths.js';
 import {
   assertOwnedName,
   executeDocker,
+  isDockerNotFound,
   ProcessError,
   removeContainer,
   removeNetwork,
@@ -68,7 +69,6 @@ const SYSCTL_BIN = '/usr/sbin/sysctl';
 const MKDIR_BIN = '/usr/bin/mkdir';
 const TEE_BIN = '/usr/bin/tee';
 const NODE_SHELL_BIN = '/usr/local/bin/node-shell';
-const NO_SUCH = /\bNo such (container|object|network)\b|\bnot found\b/i;
 const SANDBOX_IMAGE_TAG_REGEX = /^net-dojo-sandbox:[0-9a-f]{16}$/;
 
 export interface SandboxTargetOptions {
@@ -153,7 +153,7 @@ async function ensureInternalNetwork(networkName: string): Promise<void> {
       await removeNetwork(networkName);
     }
   } catch (err) {
-    if (!(err instanceof ProcessError && NO_SUCH.test(err.stderr))) throw err;
+    if (!(err instanceof ProcessError && isDockerNotFound(err.stderr, 'network', networkName))) throw err;
   }
   await executeDocker(['network', 'create', '--internal', networkName], { timeoutMs: 30_000 });
 }
@@ -416,7 +416,7 @@ export async function sandboxState(options: SandboxTargetOptions = {}): Promise<
       startedAt: startedAt && startedAt !== '0001-01-01T00:00:00Z' ? startedAt : null,
     };
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) {
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'container', containerName)) {
       return { state: 'absent', imageTag: null, startedAt: null };
     }
     throw err;

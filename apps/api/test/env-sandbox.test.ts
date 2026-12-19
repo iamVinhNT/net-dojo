@@ -500,7 +500,10 @@ describe('env/sandbox', () => {
     });
 
     it('DELETE /api/env/sandbox deletes sandbox and rejects invalid env names', async () => {
-      installFakeDocker(() => ({ exitCode: 1, stderr: 'No such container' }));
+      installFakeDocker((args) => {
+        if (args[2] === 'network') return { exitCode: 1, stderr: 'No such network' };
+        return { exitCode: 1, stderr: 'No such container' };
+      });
       const server = buildServer({ logger: false });
       try {
         const okRes = await injectLocal(server, { method: 'DELETE', url: '/api/env/sandbox' });

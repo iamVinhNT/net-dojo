@@ -52,7 +52,28 @@ export function assertOwnedClusterName(name: string): void {
   if (!isOwnedClusterName(name)) throw new ForeignNameError();
 }
 
-const NO_SUCH = /\bNo such (container|object|network)\b|\bnot found\b/i;
+export type DockerResourceKind = 'container' | 'network' | 'volume' | 'image';
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Matches Docker CLI/daemon absence errors for the exact resource kind and name, covering both
+ * classic "No such <kind>" and Docker 29 "<kind> <name> not found" messages.
+ * Never matches a bare "not found" or a different resource kind (e.g. "image ... not found").
+ */
+export function isDockerNotFound(
+  stderr: string,
+  kind: DockerResourceKind,
+  name: string,
+): boolean {
+  const noSuch = new RegExp(`\\bNo such (?:${kind}|object)\\b`, 'i');
+  if (noSuch.test(stderr)) return true;
+  if (name.length === 0) return false;
+  const exactNotFound = new RegExp(`\\b${kind} ${escapeRegExp(name)} not found\\b`, 'i');
+  return exactNotFound.test(stderr);
+}
 
 export type ContainerState = 'running' | 'stopped' | 'absent';
 
@@ -68,7 +89,7 @@ export async function containerState(name: string): Promise<ContainerState> {
     if (gotName !== `/${name}`) return 'absent';
     return running === 'true' ? 'running' : 'stopped';
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) return 'absent';
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'container', name)) return 'absent';
     throw err;
   }
 }
@@ -88,7 +109,7 @@ export async function removeNetwork(name: string): Promise<void> {
     const res = await executeDocker(['network', 'inspect', '--format', '{{.Name}}', name], { timeoutMs: 15_000 });
     if (res.stdout.trim() !== name) return;
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) return;
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'network', name)) return;
     throw err;
   }
   await executeDocker(['network', 'rm', name], { timeoutMs: 60_000 });
