@@ -437,6 +437,21 @@ export async function createCluster(
   await ensureKindNetwork(networkName);
   const dockerHost = await getDefaultDockerHost();
 
+  // Check after installing kind so a previously missing binary can never trick a caller
+  // into overwriting or rolling back an already-existing cluster (F6).
+  const existingClustersRes = await runner.run(kindBin, ['get', 'clusters'], {
+    env: { DOCKER_HOST: dockerHost },
+    signal: ctx.signal,
+    timeoutMs: 30_000,
+  });
+  const alreadyExisted = existingClustersRes.stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .includes(clusterName);
+  if (alreadyExisted) {
+    throw new Error(`kind cluster "${clusterName}" already exists; refusing to overwrite or delete it`);
+  }
+
   const nodeImage = opts.nodeImage ?? (() => {
     const lock = loadImagesLock();
     const entry = lock['kind-node'];

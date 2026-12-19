@@ -511,6 +511,41 @@ describe('env/k8s', () => {
     expect(fs.existsSync(kubeconfigPath)).toBe(false);
   });
 
+  it('createCluster refuses to delete an already-existing cluster even if kind was absent before install', async () => {
+    installFakeDocker((args) => {
+      if (args[2] === 'network' && args[3] === 'inspect') {
+        return { stdout: 'net-dojo-kind\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const fakeBin = path.join(tmpDir, 'bin', 'kind-v0.33.0');
+    setKindRunner({
+      installTool: async () => ({ tool: 'kind', version: 'v0.33.0', path: fakeBin, downloaded: true }),
+      toolPath: () => fakeBin,
+      toolBinaryAbsent: () => true,
+      run: async (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        if (args[0] === 'get' && args[1] === 'clusters') {
+          return { stdout: 'net-dojo-k8s\n', stderr: '', exitCode: 0 };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+      runStream: (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        return makeStreamHandle(Promise.resolve(0));
+      },
+    });
+
+    const { ctx } = makeFakeJobContext();
+    await expect(
+      createCluster(ctx, { kubeconfigPath: path.join(tmpDir, 'kubeconfig') }),
+    ).rejects.toThrow(/already exists/);
+
+    expect(kindCalls.some((c) => c.args[0] === 'create' && c.args[1] === 'cluster')).toBe(false);
+    expect(kindCalls.some((c) => c.args[0] === 'delete' && c.args[1] === 'cluster')).toBe(false);
+  });
+
   it('importImages throws ImagePreloadError when crictl images does not list the imported image', async () => {
     installFakeDocker((args) => {
       if (args[2] === 'image' && args[3] === 'inspect') {
