@@ -29,6 +29,9 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 ## Review
 
 - H1 vòng 1 (2026-12-19): correctness PASS, sandbox-isolation PASS. Người dùng yêu cầu sửa hết, nên lead gửi lại 8 follow-up cho `sh-api` (rollback theo tập node trước và sau, kiểm guard trước khi đóng terminal, giải phóng cổng sau khi xóa container, inspect lỗi không coi là drift, `timeoutSec` cho sandbox, bọc `/usr/bin/timeout`, `maxBuffer`, retry 408/429), 1 việc kiểm digest dind trên Docker thật cho `sh-int`, và `timeoutSec` cho các bước k8s có nhiều lệnh chờ cho `sh-content`.
+- H1 vòng 2 (hẹp, phần follow-up `08e87c4`, `f160667`): đang review.
+- H3 vòng 1: correctness PASS, UI PASS (trình duyệt thật 1280/375 px). Lead gửi 8 follow-up: rebase lên `sh-api` và bỏ fallback `labEnv`, invalidate env khi gắn job đã xong, không tự mở lại panel đã đóng, trả focus sau Dismiss, khoảng thở cho alert Retry kèm e2e 375 px, token badge Disconnected, khóa Delete khi `creating`, e2e `reuseExistingServer: false`.
+- D2 giai đoạn D vòng 3: UI PASS, security BLOCK (slugger bậc hai với heading trùng). Người dùng đã yêu cầu sửa hết, nên lead mở vòng 4 hẹp (Map hậu tố, id khối đáp án không trùng thân bài).
 
 ## Nhật ký chạy
 
