@@ -242,6 +242,7 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
           network: DEFAULT_KIND_NETWORK,
           kubeconfigPath: defaultKubeconfigPath(),
         });
+        clearReservedPortsForEnv('k8s');
         ctx.emitStatus('Installing Envoy Gateway');
         await deps.installEnvoyGateway({
           container: DEFAULT_WORKSTATION_CONTAINER,

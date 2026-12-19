@@ -324,7 +324,10 @@ async function verifyContainerConfig(
       return 'drift';
     }
     return 'ok';
-  } catch {
+  } catch (err) {
+    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) {
+      return 'drift';
+    }
     return 'unknown';
   }
 }
@@ -451,7 +454,7 @@ export async function ensureDind(
       await createDindContainer(resolved, dindImage);
     } else if ((await containerState(resolved.container)) === 'stopped') {
       const configStatus = await verifyContainerConfig(resolved, dindImage);
-      if (configStatus !== 'drift') {
+      if (configStatus === 'ok') {
         await executeDocker(['start', resolved.container], { timeoutMs: 30_000 });
       } else {
         await removeContainer(resolved.container);

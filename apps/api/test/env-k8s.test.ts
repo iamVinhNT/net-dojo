@@ -783,6 +783,87 @@ describe('env/k8s', () => {
     expect(lines.some((l) => /do not all belong to this job/i.test(l))).toBe(true);
   });
 
+  it('createCluster emits a warning line when rollback kind delete fails and logs 0-node case', async () => {
+    installFakeDocker((args) => {
+      if (args[2] === 'network' && args[3] === 'inspect') {
+        return { stdout: 'net-dojo-kind\n' };
+      }
+      if (args[2] === 'image' && args[3] === 'inspect') {
+        return { exitCode: 1, stderr: 'No such image' };
+      }
+      if (args[2] === 'pull') {
+        return { exitCode: 1, stderr: 'pull denied' };
+      }
+      return { stdout: '' };
+    });
+
+    const fakeBin = path.join(tmpDir, 'bin', 'kind-v0.33.0');
+    const ac = new AbortController();
+    let getNodesCalls = 0;
+    let recordSignal: AbortSignal | undefined = ac.signal;
+    setKindRunner({
+      installTool: async () => ({ tool: 'kind', version: 'v0.33.0', path: fakeBin, downloaded: false }),
+      toolPath: () => fakeBin,
+      toolBinaryAbsent: () => false,
+      run: async (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        if (args[0] === 'get' && args[1] === 'nodes') {
+          getNodesCalls += 1;
+          if (getNodesCalls === 1) return { stdout: '', stderr: '', exitCode: 0 };
+          if (getNodesCalls === 2) {
+            recordSignal = options?.signal;
+            return { stdout: 'net-dojo-k8s-control-plane\n', stderr: '', exitCode: 0 };
+          }
+          return { stdout: 'net-dojo-k8s-control-plane\n', stderr: '', exitCode: 0 };
+        }
+        if (args[0] === 'get' && args[1] === 'kubeconfig') {
+          return { stdout: 'apiVersion: v1\nkind: Config\n', stderr: '', exitCode: 0 };
+        }
+        if (args[0] === 'delete' && args[1] === 'cluster') {
+          throw new ProcessError('delete failed', 1, '', 'daemon busy');
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+      runStream: (bin, args, options) => {
+        kindCalls.push({ kindBin: bin, args, env: options?.env });
+        return makeStreamHandle(Promise.resolve(0));
+      },
+    });
+
+    const kubeconfigPath = path.join(tmpDir, 'kubeconfig');
+    const { ctx, lines } = makeFakeJobContext();
+    await expect(
+      createCluster(ctx, {
+        kubeconfigPath,
+        images: [
+          {
+            name: 'broken',
+            ref: 'docker.io/library/broken:1.0',
+            digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+            use: ['kind'],
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ImagePreloadError);
+
+    expect(recordSignal).toBeUndefined();
+    expect(lines.some((l) => /rollback delete failed/i.test(l))).toBe(true);
+    expect(fs.existsSync(kubeconfigPath)).toBe(false);
+
+    // 0-node case emits explicit message
+    const ctx2 = makeFakeJobContext();
+    setKindRunner({
+      installTool: async () => ({ tool: 'kind', version: 'v0.33.0', path: fakeBin, downloaded: false }),
+      toolPath: () => fakeBin,
+      toolBinaryAbsent: () => false,
+      run: async () => ({ stdout: '', stderr: '', exitCode: 0 }),
+      runStream: () =>
+        makeStreamHandle(Promise.reject(new ProcessError('kind exited with code 1', 1, '', 'early failure'))),
+    });
+    await expect(createCluster(ctx2.ctx, { kubeconfigPath })).rejects.toThrow(/kind exited with code 1/);
+    expect(ctx2.lines.some((l) => /No kind nodes were created/i.test(l))).toBe(true);
+  });
+
   it('importImages throws ImagePreloadError when crictl images does not list the imported image', async () => {
     installFakeDocker((args) => {
       if (args[2] === 'image' && args[3] === 'inspect') {

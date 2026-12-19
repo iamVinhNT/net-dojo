@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
-import { resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
+import { ProcessError, resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
 import { reloadLabs } from '../src/labs/loader/index.js';
 import { resetJobManager, startJob } from '../src/jobs/index.js';
 import {
@@ -123,6 +123,76 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
         DEFAULT_K8S_STEP_TIMEOUT_MS,
       ),
     ).toBe(MAX_STEP_TIMEOUT_MS);
+  });
+
+  it('retries step without wrapper on exit 127 and reports clear message on timeout exit 124/137', async () => {
+    const calls: string[][] = [];
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      calls.push(args);
+      if (args.includes('/usr/bin/timeout')) {
+        throw new ProcessError('not found', 127, '', '/usr/bin/timeout: not found');
+      }
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+
+    await runWorkstationSteps('net-dojo-workstation', [
+      { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'get', 'pods'] },
+    ]);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual([
+      'exec',
+      '--user',
+      '1000:1000',
+      'net-dojo-workstation',
+      '/usr/local/bin/kubectl',
+      'get',
+      'pods',
+    ]);
+
+    setDockerRunner(async () => {
+      throw new ProcessError('timed out', 124, '', '');
+    });
+    await expect(
+      runWorkstationSteps('net-dojo-workstation', [
+        { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'wait'], timeoutSec: 15 },
+      ]),
+    ).rejects.toThrow('step timed out after 15 s');
+  });
+
+  it('startK8sLab re-checks for a running k8s job after setup completes and fails with JOB_RUNNING', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let lateJob: ReturnType<typeof startJob> | undefined;
+
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(tmpDir, 'progress.json')),
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
+        workstationState: async () => 'running',
+        resetNamespaces: async () => {},
+        runWorkstationSteps: async () => {
+          lateJob = startJob('k8s:delete', 'Delete cluster', () => gate, { env: 'k8s' });
+        },
+      },
+    });
+
+    try {
+      await expect(runtime.startLab('fixture-k8s')).rejects.toMatchObject({
+        statusCode: 409,
+        code: ERROR_CODES.JOB_RUNNING,
+      });
+    } finally {
+      release();
+      await lateJob?.promise;
+    }
   });
 
   it('Start fails with ENV_NOT_READY (409) when cluster or workstation is not running', async () => {

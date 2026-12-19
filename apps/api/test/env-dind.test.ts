@@ -892,6 +892,44 @@ describe('env/dind', () => {
     expect(subArgvs.some((a) => a[0] === 'run')).toBe(false);
   });
 
+  it('recreates a stopped dind container when its internal network was removed', async () => {
+    let networkRecreated = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (sub.includes('{{.Name}} {{.State.Running}}')) {
+          return { stdout: `/net-dojo-dind ${networkRecreated ? 'true' : 'false'}\n` };
+        }
+        return {
+          stdout: `/net-dojo-dind\t${networkRecreated ? 'true' : 'false'}\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+        };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return networkRecreated
+          ? { stdout: 'net-dojo-dind-net\ttrue\n' }
+          : { exitCode: 1, stderr: 'Error: No such network: net-dojo-dind-net' };
+      }
+      if (sub[0] === 'network' && sub[1] === 'create') {
+        networkRecreated = true;
+        return { stdout: 'net-id\n' };
+      }
+      if (sub[0] === 'volume' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-cache\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const subArgvs = calls.map((c) => c.args.slice(2));
+    expect(subArgvs).toContainEqual(['container', 'rm', '--force', 'net-dojo-dind']);
+    expect(subArgvs).toContainEqual(['network', 'create', '--internal', 'net-dojo-dind-net']);
+    expect(subArgvs.some((a) => a[0] === 'run')).toBe(true);
+    expect(subArgvs.some((a) => a[0] === 'start')).toBe(false);
+  });
+
   it('deleteDind removes container, network and volume by exact name without prune', async () => {
     installFakeDocker((args) => {
       const sub = args.slice(2);

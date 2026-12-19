@@ -10,7 +10,7 @@ import {
   type Step,
 } from '@net-dojo/shared';
 import { progressFile } from '../../config/paths.js';
-import { executeDocker, type ContainerState } from '../../docker/index.js';
+import { executeDocker, ProcessError, type ContainerState } from '../../docker/index.js';
 import {
   DindError,
   dindState,
@@ -115,10 +115,30 @@ async function runContainerSteps(
     } else {
       const timeoutMs = resolveStepTimeoutMs(step, defaultTimeoutMs);
       const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
-      await executeDocker(
-        [...execPrefix, '/usr/bin/timeout', '-k', '5', String(timeoutSec), ...step.argv],
-        { timeoutMs: timeoutMs + 10_000 },
-      );
+      let wrapperMissing = false;
+      try {
+        const res = await executeDocker(
+          [...execPrefix, '/usr/bin/timeout', '-k', '5', String(timeoutSec), ...step.argv],
+          { timeoutMs: timeoutMs + 10_000 },
+        );
+        if (res.exitCode === 127) {
+          wrapperMissing = true;
+        } else if (res.exitCode === 124 || res.exitCode === 137) {
+          throw new Error(`step timed out after ${timeoutSec} s`);
+        }
+      } catch (err) {
+        if (err instanceof ProcessError && err.exitCode === 127) {
+          wrapperMissing = true;
+        } else if (err instanceof ProcessError && (err.exitCode === 124 || err.exitCode === 137)) {
+          throw new Error(`step timed out after ${timeoutSec} s`, { cause: err });
+        } else {
+          throw err;
+        }
+      }
+      if (wrapperMissing) {
+        console.warn(`/usr/bin/timeout missing in ${containerName}; retrying step without wrapper`);
+        await executeDocker([...execPrefix, ...step.argv], { timeoutMs });
+      }
     }
   }
 }
@@ -347,7 +367,7 @@ export class LabRuntime {
     });
   }
 
-  private async ensureK8sReady(): Promise<void> {
+  private assertNoK8sJobRunning(): void {
     const runningJob = findRunningJobForEnv('k8s');
     if (runningJob) {
       throw new LabRuntimeError(
@@ -356,6 +376,10 @@ export class LabRuntime {
         409,
       );
     }
+  }
+
+  private async ensureK8sReady(): Promise<void> {
+    this.assertNoK8sJobRunning();
     const [cluster, ws] = await Promise.all([
       this.k8s.clusterState(),
       this.k8s.workstationState(this.k8s.workstationContainer),
@@ -373,6 +397,7 @@ export class LabRuntime {
     await resetNsFn(this.k8s.workstationContainer, lab.namespaces ?? []);
     const runStepsFn = this.k8s.runWorkstationSteps ?? runWorkstationSteps;
     await runStepsFn(this.k8s.workstationContainer, lab.setup.steps);
+    this.assertNoK8sJobRunning();
   }
 
   private async startK8sLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
@@ -384,6 +409,7 @@ export class LabRuntime {
         await resetNsFn(this.k8s.workstationContainer, lab.namespaces ?? []);
         const runStepsFn = this.k8s.runWorkstationSteps ?? runWorkstationSteps;
         await runStepsFn(this.k8s.workstationContainer, lab.setup.steps);
+        this.assertNoK8sJobRunning();
       } catch (err) {
         if (err instanceof LabRuntimeError) {
           throw err;

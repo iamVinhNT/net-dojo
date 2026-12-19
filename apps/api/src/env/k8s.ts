@@ -514,11 +514,13 @@ export async function createCluster(
     );
     let createdNodes: string[] | null = null;
     let recordNodesFailed = false;
+    let kubeconfigWrittenByThisJob = false;
     try {
       await handle.promise;
       // Record the exact nodes created by this job immediately after kind create succeeds.
+      // Not tied to ctx.signal so an abort here still records and rolls back the cluster this job created.
       try {
-        const nodesAfterCreate = await getKindNodes(kindBin, clusterName, dockerHost, ctx.signal);
+        const nodesAfterCreate = await getKindNodes(kindBin, clusterName, dockerHost);
         createdNodes = nodesAfterCreate.filter((node) => !nodesBefore.has(node));
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
@@ -536,6 +538,7 @@ export async function createCluster(
           timeoutMs: 30_000,
         },
       );
+      kubeconfigWrittenByThisJob = true;
       fs.writeFileSync(kubeconfigPath, kubeconfigRes.stdout, { mode: 0o600 });
       fs.chmodSync(kubeconfigPath, 0o600);
 
@@ -553,7 +556,12 @@ export async function createCluster(
       if (!failedBecauseAlreadyExists && !recordNodesFailed) {
         try {
           const currentNodes = await getKindNodes(kindBin, clusterName, dockerHost);
-          if (currentNodes.length > 0) {
+          if (currentNodes.length === 0) {
+            ctx.emitLine(`No kind nodes were created for "${clusterName}"; nothing to delete.`);
+            if (kubeconfigWrittenByThisJob) {
+              fs.rmSync(kubeconfigPath, { force: true });
+            }
+          } else {
             const ownedSet = new Set(
               createdNodes ?? currentNodes.filter((node) => !nodesBefore.has(node)),
             );
@@ -574,18 +582,21 @@ export async function createCluster(
         }
       }
       // Roll back only when every current node is one this job created.
-      // Not tied to ctx.signal so aborting the job still cleans up our partial cluster.
+      // Not tied to ctx.signal so aborting during record or later steps still rolls back this job's cluster.
       if (shouldRollback) {
-        await runner
-          .run(
+        try {
+          await runner.run(
             kindBin,
             ['delete', 'cluster', '--name', clusterName, '--kubeconfig', kubeconfigPath],
             {
               env: { DOCKER_HOST: dockerHost },
               timeoutMs: 120_000,
             },
-          )
-          .catch(() => {});
+          );
+        } catch (delErr) {
+          const detail = delErr instanceof Error ? delErr.message : String(delErr);
+          ctx.emitLine(`Warning: kind rollback delete failed for "${clusterName}" (${detail}).`);
+        }
         fs.rmSync(kubeconfigPath, { force: true });
       }
       throw err;
