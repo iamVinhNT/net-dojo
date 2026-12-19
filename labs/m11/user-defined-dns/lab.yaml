@@ -59,4 +59,4 @@ checks:
 hints:
   - "Tạo một mạng bridge tự định nghĩa tên app-net (bạn có thể chọn dải subnet riêng) bằng nhóm lệnh docker network để Docker bật máy chủ DNS nội bộ 127.0.0.11."
   - "Chạy container api từ image nginx:1.30.9-alpine và gắn vào app-net: docker run -d --name api --network app-net nginx:1.30.9-alpine."
-  - "Chạy container client từ busybox:1.37 trên cùng mạng app-net (docker run -d --name client --network app-net busybox:1.37 sleep 3600), rồi kiểm tra bằng docker exec client nslookup api. và wget."
+  - "Tạo mạng bằng docker network create --driver bridge --subnet 10.11.0.0/24 app-net, chạy client bằng docker run -d --name client --network app-net busybox:1.37 sleep 3600, rồi kiểm tra bằng docker exec client nslookup api. và wget -qO- -T 3 http://api/."

@@ -2,7 +2,7 @@
 
 Máy `app` (`10.30.1.10`) cần kết nối tới `db` (`10.30.2.20/24`) nằm sau `router`. Tuy nhiên, mọi gói tin từ `app` tới `db` đều thất bại với lỗi `Destination Host Unreachable`, dù `app` vẫn ping được `router` (`10.30.1.1`).
 
-## Vì sao sai subnet mask gây hỏng định tuyến?
+## Vì sao máy gửi bỏ qua gateway?
 
 Subnet mask quyết định phạm vi địa chỉ nào được coi là **on-link** (nối trực tiếp trên cùng mạng lớp 2) và phạm vi nào phải gửi qua **gateway**:
 
@@ -33,7 +33,7 @@ ip -4 addr show
 
 ## Nhiệm vụ
 
-Chẩn đoán bằng các lệnh trên để tìm giao diện cấu hình sai subnet mask và sửa lại cho đúng prefix length của mạng đó.
+Chẩn đoán bằng các lệnh trên để tìm cấu hình khiến `app` gửi thẳng tới `db` thay vì qua `router` và sửa tận gốc.
 
 > Lưu ý: không dùng cách vá tạm như thêm host route `/32`. Nếu thao tác xóa địa chỉ cũ làm rớt `default route`, nhớ khôi phục `default via 10.30.1.1 dev eth0` (hoặc thêm địa chỉ mới trước khi xóa địa chỉ cũ).
 

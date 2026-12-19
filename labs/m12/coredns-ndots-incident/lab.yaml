@@ -167,11 +167,15 @@ checks:
             [ "$resolv_searches" = "$spec_searches" ]
             [ "$resolv_ns" = "$spec_ns" ]
             ;;
-          ClusterFirst|"")
+          ClusterFirst|ClusterFirstWithHostNet|"")
             case "$resolv_searches" in
               "lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local"*) ;;
               *) exit 1 ;;
             esac
+            [ "$resolv_ns" = "10.96.0.10" ]
+            ;;
+          *)
+            exit 1
             ;;
         esac
         # Ensure CoreDNS Corefile was not modified with shortcuts.

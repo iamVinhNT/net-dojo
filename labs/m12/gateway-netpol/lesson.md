@@ -59,6 +59,7 @@ Kết quả mong đợi: Service của Envoy proxy có kiểu `ClusterIP`; `clie
 - Kubernetes Gateway API — HTTP Redirects and Rewrites (`URLRewrite`): https://gateway-api.sigs.k8s.io/guides/user-guides/http-redirect-rewrite/
 - Envoy Gateway Documentation: https://gateway.envoyproxy.io/docs/
 - Envoy Gateway Docs — Customize EnvoyProxy (`parametersRef`): https://gateway.envoyproxy.io/docs/tasks/operations/customize-envoyproxy/
+- Envoy Gateway API Reference — `KubernetesServiceSpec` (`envoyService.type`): https://gateway.envoyproxy.io/docs/api/extension_types/#kubernetesservicespec
 - Kubernetes Docs — Network Policies: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 - Kubernetes Docs — Ingress: https://kubernetes.io/docs/concepts/services-networking/ingress/
 - Kubernetes Blog — Ingress NGINX Retirement: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/

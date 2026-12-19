@@ -16,7 +16,7 @@ modules:
       - id: net.1.arp-gateway
         title: "Kiểm tra phân giải ARP và kết nối qua gateway"
       - id: net.1.subnet-debug
-        title: "Chẩn đoán sự cố sai subnet mask"
+        title: "Chẩn đoán sự cố host không liên lạc được máy khác mạng dù có default gateway"
 
   - id: 2
     title: "Linux networking"
@@ -36,7 +36,7 @@ modules:
       - id: net.3.dnat-port-forward
         title: "Cấu hình DNAT và chuyển tiếp cổng bằng nftables"
       - id: net.3.nat-conntrack-debug
-        title: "Chẩn đoán sự cố thiếu rule NAT hoặc conntrack"
+        title: "Chẩn đoán sự cố client không nhận được phản hồi qua router"
 
   - id: 4
     title: "TCP/UDP và quan sát"
@@ -126,6 +126,6 @@ modules:
       - id: net.12.service-kube-proxy
         title: "Theo dõi định tuyến Service qua kube-proxy (nftables/iptables)"
       - id: net.12.coredns-ndots
-        title: "Chẩn đoán phân giải tên miền với CoreDNS và cấu hình ndots"
+        title: "Chẩn đoán sự cố phân giải tên miền dịch vụ nội bộ trong Kubernetes"
       - id: net.12.ingress-gateway-netpol
         title: "Cấu hình Ingress/Gateway API và kiểm soát lưu lượng bằng NetworkPolicy"

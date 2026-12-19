@@ -11,9 +11,9 @@ env: sandbox
 prerequisites:
   - m01-arp-gateway
 objectives:
-  - "Chẩn đoán lỗi khi subnet mask quá rộng khiến host nhầm một máy ở mạng khác là on-link"
+  - "Chẩn đoán nguyên nhân khiến host coi một máy ở mạng khác là on-link và bỏ qua gateway"
   - "Dùng ip addr, ip route get và ip neigh để xác định nguyên nhân gốc"
-  - "Sửa đúng prefix length của giao diện mạng thay vì dùng tuyến đường vá tạm"
+  - "Khắc phục tận gốc cấu hình địa chỉ trên giao diện mạng thay vì dùng tuyến đường vá tạm"
 topology:
   nodes:
     - app
@@ -51,8 +51,8 @@ setup:
         - net.ipv4.ip_forward=1
 checks:
   - id: app-mask-24
-    description: "app dùng đúng địa chỉ 10.30.1.10/24 (và không còn /16) trên eth0"
-    failMessage: "eth0 trên app vẫn còn sai subnet mask (cần đúng 10.30.1.10/24, bỏ /16)."
+    description: "app có địa chỉ và prefix khớp với mạng trên eth0"
+    failMessage: "Cấu hình địa chỉ IP/prefix trên eth0 của app chưa khớp với mạng nội bộ."
     type: exec-output
     node: app
     argv:

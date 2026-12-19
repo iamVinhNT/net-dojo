@@ -41,11 +41,11 @@ ip -4 -br addr
 nft list ruleset
 ```
 
-So sánh giao diện nối ra `203.0.113.0/24` với điều kiện `oifname` trong chain `postrouting` của bảng `ip nat`.
+Đối chiếu từng rule với giao diện thực tế của router.
 
 ## 3. Nhiệm vụ
 
-Tìm và sửa đúng lỗi cấu hình NAT trên **`router`** để `client` truy cập được `http://203.0.113.50/who` với địa chỉ nguồn được dịch sang `203.0.113.1`.
+Tìm nguyên nhân và khôi phục kết nối trên **`router`** để `client` truy cập được `http://203.0.113.50/who` với địa chỉ nguồn được dịch sang `203.0.113.1`.
 
 *(Lưu ý: giữ nguyên chính sách lọc `policy drop` và các rule `ct state` trong `table inet filter`; không thêm route tĩnh trên `server`.)*
 
@@ -63,7 +63,7 @@ Kết quả mong đợi:
 203.0.113.1
 ```
 
-2. Trên `router`, xác nhận `conntrack -L -p tcp --dport 80` có cặp trả lời `dst=203.0.113.1`, `nft list table ip nat` hiển thị đúng `oifname "eth1"`, và `nft list chain inet filter forward` vẫn còn `policy drop;`.
+2. Trên `router`, xác nhận `conntrack -L -p tcp --dport 80` có cặp trả lời `dst=203.0.113.1`, và `nft list chain inet filter forward` vẫn còn `policy drop;`.
 
 ## Nguồn
 

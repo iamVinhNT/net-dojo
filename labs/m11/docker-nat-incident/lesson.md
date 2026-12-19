@@ -43,7 +43,7 @@ iptables -nvL FORWARD --line-numbers
 
 Quan sát số lượng packet/byte tăng lên ở từng rule sau khi chạy lại `wget` (và kiểm tra tiếp các chain được nhảy tới từ `FORWARD`) để xác định chính xác rule nào đang chặn gói tin.
 
-*(Theo `iptables(8)`: `-S` in rule theo dạng lệnh; `-L` liệt kê rule trong chain, `-n` giữ IP/cổng dạng số, `-v` hiển thị thêm packet/byte và giao diện, `--line-numbers` đánh số thứ tự từng rule để có thể xoá bằng `-D <chain> <số_thứ_tự>`.)*
+*(Theo `iptables(8)`: `-S` in rule theo dạng lệnh; `-L` liệt kê rule trong chain, `-n` giữ IP/cổng dạng số, `-v` hiển thị thêm packet/byte và giao diện, `--line-numbers` đánh số thứ tự từng rule để có thể xoá bằng `-D <chain> <số_thứ_tự>`; `-j` / `--jump` chỉ định hành động hoặc chain đích khi gói tin khớp rule.)*
 
 ## 3. Nhiệm vụ
 
