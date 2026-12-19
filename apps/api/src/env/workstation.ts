@@ -500,8 +500,9 @@ async function workstationMatchesConfig(
 
 /**
  * Ensures the workstation container is running on the specified network with kubeconfig mounted read-only.
+ * Returns true if the container was created or recreated, false on a no-op.
  */
-export async function ensureWorkstation(options: EnsureWorkstationOptions = {}): Promise<void> {
+export async function ensureWorkstation(options: EnsureWorkstationOptions = {}): Promise<boolean> {
   const container = options.container ?? DEFAULT_WORKSTATION_CONTAINER;
   const network = options.network ?? DEFAULT_WORKSTATION_NETWORK;
   const kubeconfigPath =
@@ -516,7 +517,7 @@ export async function ensureWorkstation(options: EnsureWorkstationOptions = {}):
   const state = await workstationState(container);
   if (state === 'running') {
     if (await workstationMatchesConfig(container, { imageTag, network, realKubeconfig })) {
-      return;
+      return false;
     }
     await removeContainer(container);
   } else if (state === 'stopped') {
@@ -531,6 +532,7 @@ export async function ensureWorkstation(options: EnsureWorkstationOptions = {}):
   });
 
   await executeDocker(runArgs, { timeoutMs: 60_000 });
+  return true;
 }
 
 export async function deleteWorkstation(

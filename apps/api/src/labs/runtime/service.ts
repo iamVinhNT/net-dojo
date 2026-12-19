@@ -117,20 +117,22 @@ async function runContainerSteps(
       const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
       let wrapperMissing = false;
       try {
-        const res = await executeDocker(
+        await executeDocker(
           [...execPrefix, '/usr/bin/timeout', '-k', '5', String(timeoutSec), ...step.argv],
           { timeoutMs: timeoutMs + 10_000 },
         );
-        if (res.exitCode === 127) {
-          wrapperMissing = true;
-        } else if (res.exitCode === 124 || res.exitCode === 137) {
-          throw new Error(`step timed out after ${timeoutSec} s`);
-        }
       } catch (err) {
-        if (err instanceof ProcessError && err.exitCode === 127) {
+        if (
+          err instanceof ProcessError &&
+          err.exitCode === 127 &&
+          err.stderr.includes('/usr/bin/timeout') &&
+          /executable file not found|no such file or directory/i.test(err.stderr)
+        ) {
           wrapperMissing = true;
-        } else if (err instanceof ProcessError && (err.exitCode === 124 || err.exitCode === 137)) {
+        } else if (err instanceof ProcessError && err.exitCode === 124) {
           throw new Error(`step timed out after ${timeoutSec} s`, { cause: err });
+        } else if (err instanceof ProcessError && err.exitCode === 137) {
+          throw new Error('step was killed (timeout or out of memory, exit 137)', { cause: err });
         } else {
           throw err;
         }
@@ -218,6 +220,7 @@ export interface LabRuntimeOptions {
   now?: () => Date;
   logger?: ProgressLogger;
   onBeforeSandboxRecreate?: () => Promise<void> | void;
+  onSandboxRecreated?: () => void;
 }
 
 export class LabRuntime {
@@ -233,6 +236,7 @@ export class LabRuntime {
   private readonly now: () => Date;
   private readonly logger: ProgressLogger;
   private onBeforeSandboxRecreate: () => Promise<void> | void;
+  private onSandboxRecreated: () => void;
   private readonly attempts = new AttemptStore();
 
   constructor(options: LabRuntimeOptions = {}) {
@@ -268,6 +272,8 @@ export class LabRuntime {
     this.createWorkstationRunnerFn = options.createWorkstationRunner ?? createWorkstationRunner;
     this.onBeforeSandboxRecreate =
       options.onBeforeSandboxRecreate ?? (() => defaultOnBeforeSandboxRecreate());
+    this.onSandboxRecreated =
+      options.onSandboxRecreated ?? (() => defaultOnSandboxRecreated());
   }
 
   setOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
@@ -352,6 +358,7 @@ export class LabRuntime {
       try {
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
+        this.onSandboxRecreated();
       } catch (err) {
         const state = this.sandbox.sandboxState
           ? await this.sandbox.sandboxState({ containerName: this.sandbox.containerName }).catch(() => null)
@@ -499,6 +506,7 @@ export class LabRuntime {
       try {
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
+        this.onSandboxRecreated();
       } catch (err) {
         const state = this.sandbox.sandboxState
           ? await this.sandbox.sandboxState({ containerName: this.sandbox.containerName }).catch(() => null)
@@ -593,6 +601,7 @@ export class LabRuntime {
 
 let defaultRuntime: LabRuntime | undefined;
 let defaultOnBeforeSandboxRecreate: () => Promise<void> | void = () => {};
+let defaultOnSandboxRecreated: () => void = () => {};
 
 /** Runs the hook that closes terminal sessions before the sandbox is recreated (set by the server). */
 export function runDefaultOnBeforeSandboxRecreate(): Promise<void> | void {
@@ -601,6 +610,10 @@ export function runDefaultOnBeforeSandboxRecreate(): Promise<void> | void {
 
 export function setDefaultOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
   defaultOnBeforeSandboxRecreate = fn;
+}
+
+export function setDefaultOnSandboxRecreated(fn: () => void): void {
+  defaultOnSandboxRecreated = fn;
 }
 
 export function getLabRuntime(): LabRuntime {

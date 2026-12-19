@@ -57,7 +57,8 @@ export class DindError extends Error {
   }
 }
 
-const NO_SUCH = /\bNo such (container|object|network|volume)\b|\bnot found\b/i;
+const NO_SUCH = /\bNo such (container|object|network|volume)\b/i;
+const NO_SUCH_CONTAINER_OR_NET = /\bNo such (container|object|network)\b/i;
 const DIND_READY_POLL_MS = 500;
 const DIND_DEFAULT_READY_TIMEOUT_MS = 60_000;
 const BUILTIN_DIND_NETWORKS = new Set(['bridge', 'host', 'none']);
@@ -325,7 +326,7 @@ async function verifyContainerConfig(
     }
     return 'ok';
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) {
+    if (err instanceof ProcessError && NO_SUCH_CONTAINER_OR_NET.test(err.stderr)) {
       return 'drift';
     }
     return 'unknown';

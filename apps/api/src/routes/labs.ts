@@ -17,7 +17,6 @@ import {
 import { getLabLoadError, getLoadedLabs, type LoadedLab } from '../labs/loader/index.js';
 import { LabRuntimeError, getLabRuntime } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
-import { clearReservedPortsForEnv } from '../terminal/index.js';
 import type { RouteDefinition } from './registry.js';
 import { examGateOpen } from './exam.js';
 
@@ -126,11 +125,7 @@ export const startLabRoute: RouteDefinition<LabIdParams, unknown, unknown, unkno
     if (!ensureCatalogValid(reply)) return reply;
     if (!examGateOpen(reply)) return reply;
     try {
-      const result = await getLabRuntime().startLab(req.params.id);
-      if (getLabRuntime().getActiveLab()?.env === 'sandbox') {
-        clearReservedPortsForEnv('sandbox');
-      }
-      return result;
+      return await getLabRuntime().startLab(req.params.id);
     } catch (err) {
       return handleLabError(err, reply);
     }

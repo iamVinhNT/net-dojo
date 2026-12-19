@@ -538,8 +538,8 @@ export async function createCluster(
           timeoutMs: 30_000,
         },
       );
-      kubeconfigWrittenByThisJob = true;
       fs.writeFileSync(kubeconfigPath, kubeconfigRes.stdout, { mode: 0o600 });
+      kubeconfigWrittenByThisJob = true;
       fs.chmodSync(kubeconfigPath, 0o600);
 
       await importImages(ctx, { ...opts, dataDir: baseDataDir });

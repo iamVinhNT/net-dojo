@@ -237,12 +237,14 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
         ctx.emitStatus('Building workstation image');
         await deps.buildWorkstationImage({ onLog: (msg) => ctx.emitLine(msg) });
         ctx.emitStatus('Starting workstation');
-        await deps.ensureWorkstation({
+        const wsRecreated = await deps.ensureWorkstation({
           container: DEFAULT_WORKSTATION_CONTAINER,
           network: DEFAULT_KIND_NETWORK,
           kubeconfigPath: defaultKubeconfigPath(),
         });
-        clearReservedPortsForEnv('k8s');
+        if (wsRecreated) {
+          clearReservedPortsForEnv('k8s');
+        }
         ctx.emitStatus('Installing Envoy Gateway');
         await deps.installEnvoyGateway({
           container: DEFAULT_WORKSTATION_CONTAINER,

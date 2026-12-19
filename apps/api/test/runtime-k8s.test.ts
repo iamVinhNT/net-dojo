@@ -125,13 +125,18 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
     ).toBe(MAX_STEP_TIMEOUT_MS);
   });
 
-  it('retries step without wrapper on exit 127 and reports clear message on timeout exit 124/137', async () => {
+  it('retries step without wrapper only when /usr/bin/timeout itself is missing, never on step exit 127, and maps 124/137 clearly', async () => {
     const calls: string[][] = [];
     setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
       const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
       calls.push(args);
       if (args.includes('/usr/bin/timeout')) {
-        throw new ProcessError('not found', 127, '', '/usr/bin/timeout: not found');
+        throw new ProcessError(
+          'not found',
+          127,
+          '',
+          'OCI runtime exec failed: exec failed: unable to start container process: exec: "/usr/bin/timeout": executable file not found in $PATH',
+        );
       }
       return { exitCode: 0, stdout: '', stderr: '' };
     });
@@ -150,6 +155,20 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
       'pods',
     ]);
 
+    // Step exiting 127 on its own (e.g. missing command inside shell) must NOT be retried
+    const singleRunCalls: string[][] = [];
+    setDockerRunner(async (_cmd, fullArgs): Promise<RunResult> => {
+      const args = fullArgs[0] === '--context' ? fullArgs.slice(2) : fullArgs;
+      singleRunCalls.push(args);
+      throw new ProcessError('command not found', 127, '', 'sh: 1: nosuchcmd: not found');
+    });
+    await expect(
+      runWorkstationSteps('net-dojo-workstation', [
+        { node: 'workstation', argv: ['/bin/sh', '-c', 'echo a >> f; nosuchcmd'] },
+      ]),
+    ).rejects.toThrow('command not found');
+    expect(singleRunCalls).toHaveLength(1);
+
     setDockerRunner(async () => {
       throw new ProcessError('timed out', 124, '', '');
     });
@@ -158,6 +177,15 @@ describe('LabRuntime k8s Start / Reset / Check', () => {
         { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'wait'], timeoutSec: 15 },
       ]),
     ).rejects.toThrow('step timed out after 15 s');
+
+    setDockerRunner(async () => {
+      throw new ProcessError('killed', 137, '', '');
+    });
+    await expect(
+      runWorkstationSteps('net-dojo-workstation', [
+        { node: 'workstation', argv: ['/usr/local/bin/kubectl', 'wait'], timeoutSec: 15 },
+      ]),
+    ).rejects.toThrow('step was killed (timeout or out of memory, exit 137)');
   });
 
   it('startK8sLab re-checks for a running k8s job after setup completes and fails with JOB_RUNNING', async () => {

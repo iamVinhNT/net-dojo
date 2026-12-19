@@ -751,6 +751,7 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       },
       ensureWorkstation: async () => {
         order.push('workstation:ensure');
+        return true;
       },
       installEnvoyGateway: async (opts) => {
         order.push(`gateway:install:${opts?.container}`);
