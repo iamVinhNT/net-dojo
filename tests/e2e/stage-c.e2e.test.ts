@@ -139,9 +139,14 @@ test('Environment: Create cluster streams SSE progress/log, Delete dind and Dele
   // Create cluster -> streams SSE progress and log lines
   await page.getByTestId('create-cluster-button').click();
   await expect(page.getByTestId('cluster-progress-panel')).toBeVisible();
+  await expect(page.getByTestId('job-events-stream')).toHaveAttribute('aria-live', 'off');
   await expect(page.getByTestId('job-events-stream')).toContainText('Ensuring cluster "net-dojo-k8s"');
   await expect(page.getByTestId('job-events-stream')).toContainText('Creating workstation net-dojo-workstation');
+  await expect(page.getByTestId('job-progress-heading')).toHaveText('Kubernetes cluster created');
+  await expect(page.getByTestId('job-progress-heading')).not.toContainText(JOB_ID);
   await expect(page.getByTestId('job-success-banner')).toBeVisible();
+  await expect(page.getByTestId('dismiss-progress-button')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Done' })).toHaveCount(0);
   await expect(page.getByTestId('k8s-status-badge')).toHaveText('Running');
 
   // Delete dind asks confirmation and names container, network, volume
@@ -247,6 +252,7 @@ test('Module 12 k8s lab: Start links to Environment when cluster absent, shows w
         level: 3,
         minutes: 25,
         order: 2,
+        env: 'k8s',
         competencies: ['net.12.service-kube-proxy'],
         passed: false,
         assisted: false,
@@ -324,15 +330,15 @@ test('Module 12 k8s lab: Start links to Environment when cluster absent, shows w
   await expect(envLink).toBeVisible();
   await expect(envLink).toHaveAttribute('href', '/environment');
 
-  // Topology tab shows "This lab has no network topology" instead of an error
-  await page.getByTestId('tab-topology').click();
-  await expect(page.getByTestId('topology-not-applicable')).toContainText('This lab has no network topology');
-  await expect(page.getByTestId('topology-error')).toHaveCount(0);
+  // Topology tab is hidden for labs without network topology
+  await expect(page.getByTestId('tab-topology')).toHaveCount(0);
 
-  // 2. Cluster running -> Start lab -> workstation + kind node view entries appear
+  // 2. Cluster running -> Start lab -> confirm dialog -> workstation + kind node view entries appear
   k8sRunning = true;
   await page.reload();
   await page.getByTestId('lab-start-button').click();
+  await expect(page.getByTestId('lab-start-dialog')).toContainText('Open terminal sessions close');
+  await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('terminal-node-workstation')).toBeVisible();
   for (const node of KIND_NODES) {
     await expect(page.getByTestId(`terminal-node-view-${node}`)).toBeVisible();
@@ -383,6 +389,7 @@ test('Module 11 dind lab: shows dind terminal target and no-topology message (AC
         level: 3,
         minutes: 20,
         order: 1,
+        env: 'dind',
         competencies: ['net.11.docker-bridge'],
         passed: false,
         assisted: false,
@@ -427,6 +434,45 @@ test('Module 11 dind lab: shows dind terminal target and no-topology message (AC
   await expect(page.getByTestId('terminal-node-dind')).toBeVisible();
   await expect.poll(() => terminalEnv).toBe('dind');
 
-  await page.getByTestId('tab-topology').click();
-  await expect(page.getByTestId('topology-not-applicable')).toContainText('This lab has no network topology');
+  await expect(page.getByTestId('tab-topology')).toHaveCount(0);
+});
+
+test('Environment: Retry error alert scrolls fully into viewport at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await seedTheme(page, 'light');
+  await setupStageCEnvMocks(page, {
+    dindState: 'running',
+    k8sState: 'error',
+    k8sError: 'kind create cluster exited with code 1',
+  });
+  await page.route('**/api/env/k8s', (route) => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: { code: 'DOCKER_UNAVAILABLE', message: 'Docker daemon unreachable' },
+        }),
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.goto('/environment');
+  await page.getByTestId('create-cluster-button').click();
+  const alert = page.getByTestId('create-cluster-error');
+  await expect(alert).toBeVisible();
+  const retryBtn = alert.getByTestId('create-cluster-error-retry');
+  await expect(retryBtn).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const box = await alert.boundingBox();
+      const btnBox = await retryBtn.boundingBox();
+      if (!box || !btnBox) return false;
+      const alertInView = box.y >= 0 && box.y + box.height <= 667 && box.x >= 0 && box.x + box.width <= 375;
+      const btnInView = btnBox.y >= 0 && btnBox.y + btnBox.height <= 667 && btnBox.x >= 0 && btnBox.x + btnBox.width <= 375;
+      return alertInView && btnInView;
+    })
+    .toBe(true);
 });

@@ -263,7 +263,8 @@ export const LabDetailPage: React.FC = () => {
   const hintButtonLabel =
     lab.attempt.hintLevel >= 3 ? 'All hints shown' : `Hint ${nextHintLevel} of 3`;
 
-  const labEnv: EnvName = lab.module === 11 ? 'dind' : lab.module === 12 ? 'k8s' : 'sandbox';
+  const labEnv: EnvName = lab.env;
+  const hasTopology = labEnv === 'sandbox';
   const terminalNodes =
     lab.nodes.length > 0
       ? lab.nodes
@@ -283,16 +284,23 @@ export const LabDetailPage: React.FC = () => {
 
   const sandboxRunning = envQuery.data?.sandbox.state === 'running';
   const dindRunning = envQuery.data?.dind.state === 'running';
+  const k8sRunning = envQuery.data?.k8s.state === 'running';
   const needsStartConfirm =
     lab.attempt.started ||
     (labEnv === 'sandbox' && sandboxRunning) ||
-    (labEnv === 'dind' && dindRunning);
+    (labEnv === 'dind' && dindRunning) ||
+    (labEnv === 'k8s' && k8sRunning);
 
+  const k8sState = envQuery.data?.k8s.state;
   const liveCheckStatusText = checkMutation.isPending
     ? 'Running checks...'
     : startNeedsEnvSetup && !examRunning
       ? labEnv === 'k8s'
-        ? 'Kubernetes cluster is not running. Create it on Environment first.'
+        ? k8sState === 'creating'
+          ? 'Kubernetes cluster is being created. Check progress on Environment.'
+          : k8sState === 'error'
+            ? 'Kubernetes cluster is in an error state. Check Environment first.'
+            : 'Kubernetes cluster is not running. Create it on Environment first.'
         : 'Docker-in-Docker is in an error state. Check Environment first.'
       : lab.attempt.lastResult && lab.attempt.lastResult.length > 0
         ? formatCheckSummary(lab.checks.length, lab.attempt.lastResult)
@@ -556,10 +564,10 @@ export const LabDetailPage: React.FC = () => {
         )}
       </div>
 
-      {/* Right column: Terminal + Topology tabs; both panels remain mounted */}
+      {/* Right column: Terminal + Topology tabs (Topology hidden when lab has no topology); panels remain mounted */}
       <div className="flex h-[75dvh] min-h-[24rem] flex-col border-t border-border bg-card lg:h-full lg:min-w-0 lg:flex-1 lg:border-t-0">
         <Tabs
-          value={activeTab}
+          value={hasTopology ? activeTab : 'terminal'}
           onValueChange={(v) => setActiveTab(v as 'terminal' | 'topology')}
           className="flex min-h-0 flex-1 flex-col"
         >
@@ -568,15 +576,17 @@ export const LabDetailPage: React.FC = () => {
               <TabsTrigger value="terminal" data-testid="tab-terminal">
                 Terminal
               </TabsTrigger>
-              <TabsTrigger value="topology" data-testid="tab-topology">
-                Topology
-              </TabsTrigger>
+              {hasTopology && (
+                <TabsTrigger value="topology" data-testid="tab-topology">
+                  Topology
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
           <div
             data-testid="panel-terminal"
-            className={activeTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+            className={!hasTopology || activeTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
           >
             <NodeTerminalPanel
               nodes={terminalNodes}
@@ -588,19 +598,21 @@ export const LabDetailPage: React.FC = () => {
             />
           </div>
 
-          <div
-            data-testid="panel-topology"
-            className={activeTab === 'topology' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-          >
-            <TopologyPanel
-              labId={lab.id}
-              started={lab.attempt.started && !examRunning}
-              hasTopology={labEnv === 'sandbox'}
-              examRunning={examRunning}
-              active={activeTab === 'topology'}
-              className="flex-1"
-            />
-          </div>
+          {hasTopology && (
+            <div
+              data-testid="panel-topology"
+              className={activeTab === 'topology' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+            >
+              <TopologyPanel
+                labId={lab.id}
+                started={lab.attempt.started && !examRunning}
+                hasTopology={hasTopology}
+                examRunning={examRunning}
+                active={activeTab === 'topology'}
+                className="flex-1"
+              />
+            </div>
+          )}
         </Tabs>
       </div>
 

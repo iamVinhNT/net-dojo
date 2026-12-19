@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -33,6 +33,7 @@ function mockHealthyApi() {
           level: 1,
           minutes: 15,
           order: 1,
+          env: 'sandbox',
           competencies: ['net.0.debug-flow'],
           passed: false,
           assisted: false,
@@ -46,10 +47,16 @@ function mockHealthyApi() {
       if (url.endsWith('/api/labs')) return jsonResponse(200, []);
       if (url.endsWith('/api/progress')) return jsonResponse(200, { version: 1, labs: {} });
       if (url.endsWith('/api/preflight')) return jsonResponse(200, { ok: true, checks: [] });
+      if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
       throw new Error(`Unexpected URL ${url}`);
     })
   );
 }
+
+// Preload the lazy LabDetailPage chunk so the dynamic import transform never eats into findBy's 1s timeout under load.
+beforeAll(async () => {
+  await import('../src/pages/LabDetail/index.js');
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -102,5 +109,33 @@ describe('AppShell and routing', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     fireEvent.click(toggleBtn);
     expect(document.documentElement.classList.contains('light')).toBe(true);
+  });
+
+  it('uses warning dot token when sandbox state is creating (AC9)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'creating', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'absent', imageTag: null, startedAt: null },
+          });
+        }
+        if (url.endsWith('/api/labs')) return jsonResponse(200, []);
+        if (url.endsWith('/api/progress')) return jsonResponse(200, { version: 1, labs: {} });
+        if (url.endsWith('/api/preflight')) return jsonResponse(200, { ok: true, checks: [] });
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        throw new Error(`Unexpected URL ${url}`);
+      })
+    );
+    window.history.pushState({}, '', '/');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<App client={client} />);
+
+    const links = await screen.findAllByRole('link', { name: 'Sandbox · Creating' });
+    const dot = links[0]!.querySelector('span[aria-hidden="true"]');
+    expect(dot?.className).toContain('text-warning');
   });
 });

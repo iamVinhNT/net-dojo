@@ -43,9 +43,11 @@ export const KindNodeViewPanel: React.FC<KindNodeViewPanelProps> = ({ node }) =>
           type="button"
           variant="outline"
           label="Refresh node view"
-          disabled={viewQuery.isFetching}
+          aria-busy={viewQuery.isFetching}
           data-testid="node-view-refresh-button"
-          onClick={() => void viewQuery.refetch()}
+          onClick={() => {
+            if (!viewQuery.isFetching) void viewQuery.refetch();
+          }}
         >
           <RotateCw
             className={cn(viewQuery.isFetching && 'animate-spin motion-reduce:animate-none')}

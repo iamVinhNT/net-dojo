@@ -8,6 +8,7 @@ import {
   ExamResultsResponse,
   ExamSessionResponse,
   HealthResponse,
+  JobSummary,
   KindNodesResponse,
   LabCheckResponse,
   LabDetailResponse,
@@ -105,6 +106,7 @@ export const getHealth = () => getJson('/api/health', HealthResponse);
 export const getPreflight = () => getJson('/api/preflight', PreflightReportSchema);
 export const getEnv = () => getJson('/api/env', EnvStatusResponse);
 export const createK8sEnv = () => requestJson('/api/env/k8s', CreateEnvResponse, { method: 'POST', body: {} });
+export const getJob = (id: string) => getJson(`/api/jobs/${encodeURIComponent(id)}`, JobSummary);
 export const deleteEnv = (env: EnvName) =>
   requestJson(`/api/env/${env}`, DeleteEnvResponse, { method: 'DELETE' });
 export const getKindNodes = () => getJson('/api/env/k8s/nodes', KindNodesResponse);

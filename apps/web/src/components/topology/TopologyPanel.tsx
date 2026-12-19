@@ -66,7 +66,6 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
         <PageState
           variant="empty"
           icon={<Network className="size-5" aria-hidden="true" />}
-          title="No network topology"
           message="This lab has no network topology."
         />
       </div>
@@ -139,9 +138,11 @@ export const TopologyPanel: React.FC<TopologyPanelProps> = ({
           type="button"
           variant="outline"
           label="Refresh topology"
-          disabled={topologyQuery.isFetching}
+          aria-busy={topologyQuery.isFetching}
           data-testid="topology-refresh-button"
-          onClick={() => void topologyQuery.refetch()}
+          onClick={() => {
+            if (!topologyQuery.isFetching) void topologyQuery.refetch();
+          }}
         >
           <RotateCw
             className={cn(topologyQuery.isFetching && 'animate-spin motion-reduce:animate-none')}

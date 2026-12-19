@@ -44,8 +44,7 @@ export const LabSummary = z.strictObject({
   id: LabId,
   title: z.string(),
   module: z.number().int().min(0).max(12),
-  // Optional in schema so pre-AC10 web fixtures/clients keep parsing while the API always sends lab.env.
-  env: EnvName.optional(),
+  env: EnvName,
   kind: LabKind,
   level: z.number().int().min(1).max(5),
   minutes: z.number().int().positive(),
