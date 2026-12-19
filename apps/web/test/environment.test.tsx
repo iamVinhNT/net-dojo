@@ -456,10 +456,56 @@ describe('EnvironmentPage', () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId('cluster-progress-panel')).not.toBeInTheDocument();
-      expect(screen.getByTestId('k8s-card-heading')).toHaveFocus();
+      const heading = screen.getByTestId('k8s-card-heading');
+      expect(heading).toHaveFocus();
+      expect(heading).toHaveAttribute('role', 'heading');
+      expect(heading).toHaveAttribute('aria-level', '3');
+      expect(heading.className).not.toContain('outline-none');
     });
     // EventSource must only have been opened once (no immediate re-attach on stale env).
     expect(MockEventSource.instances).toHaveLength(1);
+  });
+
+  it('moves focus to empty-state Create cluster button when dismissing a failed job with k8s absent', async () => {
+    const jobId = '88888888-8888-4888-8888-888888888888';
+    vi.stubGlobal('EventSource', MockEventSource);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url.endsWith('/api/preflight')) return jsonResponse(200, okPreflight);
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        if (url.endsWith('/api/env') && method === 'GET') return jsonResponse(200, absentEnv);
+        if (url.endsWith('/api/env/k8s') && method === 'POST') {
+          return jsonResponse(202, { jobId });
+        }
+        if (url.endsWith(`/api/jobs/${jobId}`) && method === 'GET') {
+          return jsonResponse(200, {
+            id: jobId,
+            kind: 'k8s-create',
+            label: 'Create Kubernetes cluster',
+            state: 'running',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      })
+    );
+
+    renderEnvironment();
+    fireEvent.click(await screen.findByTestId('create-cluster-button'));
+    expect(await screen.findByTestId('cluster-progress-panel')).toBeInTheDocument();
+
+    act(() => {
+      MockEventSource.instances[0]!.emitMessage({ jobId, seq: 1, kind: 'error', text: 'failed' });
+    });
+    fireEvent.click(await screen.findByTestId('dismiss-progress-button'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('cluster-progress-panel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('create-cluster-button')).toHaveFocus();
+    });
   });
 
   it('attaches to running job on 409 JOB_RUNNING, handles SSE error event + Retry, and handles dropped stream + Reconnect', async () => {

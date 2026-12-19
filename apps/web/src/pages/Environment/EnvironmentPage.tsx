@@ -674,6 +674,7 @@ export const EnvironmentPage: React.FC = () => {
               <div className="flex flex-col items-center gap-3">
                 <ExamGatedControl gated={examRunning}>
                   <Button
+                    ref={createClusterBtnRef}
                     type="button"
                     size="sm"
                     disabled={examRunning || createK8sMutation.isPending}
@@ -705,9 +706,11 @@ export const EnvironmentPage: React.FC = () => {
                 <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
                 <CardTitle
                   ref={k8sCardHeadingRef}
+                  role="heading"
+                  aria-level={3}
                   tabIndex={-1}
                   data-testid="k8s-card-heading"
-                  className="font-mono text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                  className="font-mono text-sm font-semibold"
                 >
                   net-dojo-k8s
                 </CardTitle>
