@@ -18,6 +18,7 @@ objectives:
 setup:
   steps:
     - node: workstation
+      timeoutSec: 300
       argv:
         - /bin/sh
         - -c
@@ -224,5 +225,5 @@ checks:
     retryMs: 3000
 hints:
   - "Kiểm tra GatewayClass eg (kubectl get gatewayclass eg) và tìm hiểu cách dùng tài nguyên EnvoyProxy qua parametersRef để đổi kiểu Service của Envoy proxy từ LoadBalancer mặc định sang ClusterIP."
-  - "Tạo HTTPRoute trỏ parentRefs tới web-gw với hostnames: [\"app.example\"], khớp PathPrefix /app và dùng filter URLRewrite (ReplacePrefixMatch -> /) tới backendRefs web-svc cổng 80; đồng thời tạo NetworkPolicy cho podSelector app=web (policyTypes: [Ingress]) cho phép access=allowed và Envoy proxy trong envoy-gateway-system (nhãn kubernetes.io/metadata.name: envoy-gateway-system, gateway.envoyproxy.io/owning-gateway-name: web-gw) tới TCP 80."
-  - "Tạo EnvoyProxy tên clusterip-proxy trong lab-gw-netpol với spec.provider.type: Kubernetes và spec.provider.kubernetes.envoyService.type: ClusterIP, rồi gắn vào Gateway web-gw qua spec.infrastructure.parametersRef (group: gateway.envoyproxy.io, kind: EnvoyProxy, name: clusterip-proxy)."
+  - "Tạo EnvoyProxy kiểu ClusterIP rồi gắn vào Gateway web-gw qua parametersRef; tiếp theo khai báo HTTPRoute (host app.example, PathPrefix /app, rewrite về /) trỏ tới web-svc và NetworkPolicy giới hạn ingress TCP 80 cho backend."
+  - "Đặt EnvoyProxy clusterip-proxy với spec.provider.type: Kubernetes và spec.provider.kubernetes.envoyService.type: ClusterIP (gắn qua spec.infrastructure.parametersRef: group gateway.envoyproxy.io, kind EnvoyProxy). HTTPRoute dùng URLRewrite ReplacePrefixMatch -> /. NetworkPolicy cho podSelector app=web (policyTypes: [Ingress]) chỉ cho phép access=allowed và namespaceSelector kubernetes.io/metadata.name: envoy-gateway-system kèm podSelector gateway.envoyproxy.io/owning-gateway-name: web-gw tới TCP 80."

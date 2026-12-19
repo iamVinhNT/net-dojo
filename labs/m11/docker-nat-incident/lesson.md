@@ -13,7 +13,7 @@ Khi gỡ lỗi đường đi gói tin của Docker trên Linux (`iptables-nft`),
 
 1. Gói tin từ `client` tới `10.11.3.1:8080` đi qua hook `PREROUTING` trong bảng `nat` -> vào chain `DOCKER` và được **DNAT** sang IP của `web` ở cổng `80`.
 2. Sau khi định tuyến sang bridge của `web-net`, gói tin đi qua hook `FORWARD` trong bảng `filter`.
-3. Trong chain `FORWARD`, Docker luôn nhảy vào chain **`DOCKER-USER`** *trước* các chain lọc khác trong `FORWARD`. Đây là nơi quản trị viên đặt các rule lọc gói tuỳ chỉnh chạy trước các rule tự động của Docker.
+3. Trong chain `FORWARD`, lưu lượng đi qua các chain lọc do Docker quản lý và bất kỳ rule lọc tuỳ chỉnh nào của quản trị viên trước khi tới container đích.
 
 ## 2. Cách quan sát
 
@@ -38,10 +38,12 @@ docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}: {{$v.IPA
 ```sh
 iptables -t nat -S DOCKER
 iptables -S FORWARD
-iptables -nvL DOCKER-USER --line-numbers
+iptables -nvL FORWARD --line-numbers
 ```
 
-Quan sát số lượng packet/byte tăng lên ở từng rule sau khi chạy lại `wget` để xác định chính xác rule nào đang chặn gói tin.
+Quan sát số lượng packet/byte tăng lên ở từng rule sau khi chạy lại `wget` (và kiểm tra tiếp các chain được nhảy tới từ `FORWARD`) để xác định chính xác rule nào đang chặn gói tin.
+
+*(Theo `iptables(8)`: `-S` in rule theo dạng lệnh; `-L` liệt kê rule trong chain, `-n` giữ IP/cổng dạng số, `-v` hiển thị thêm packet/byte và giao diện, `--line-numbers` đánh số thứ tự từng rule để có thể xoá bằng `-D <chain> <số_thứ_tự>`; `-j` / `--jump` chỉ định hành động hoặc chain đích khi gói tin khớp rule.)*
 
 ## 3. Nhiệm vụ
 
@@ -63,3 +65,4 @@ Kết quả mong đợi: trả về HTML chứa `Welcome to nginx!`.
 - Docker Docs — Docker with iptables: https://docs.docker.com/engine/network/firewall-iptables/
 - Docker Docs — Publishing ports: https://docs.docker.com/engine/network/port-publishing/
 - Docker Docs — Bridge network driver: https://docs.docker.com/engine/network/drivers/bridge/
+- Linux man-pages — `iptables(8)`: https://man7.org/linux/man-pages/man8/iptables.8.html

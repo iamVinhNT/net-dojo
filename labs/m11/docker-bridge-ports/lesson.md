@@ -31,6 +31,8 @@ docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' web
 iptables -t nat -S DOCKER
 ```
 
+*(Trong `iptables(8)`, `-t` chọn bảng — ở đây là `nat` — còn `-S` / `--list-rules` in các rule trong chain theo dạng lệnh cấu hình.)*
+
 Bạn sẽ thấy một dòng dạng:
 
 ```text
@@ -68,3 +70,4 @@ Kết quả mong đợi của `docker port web 80/tcp` có dòng `0.0.0.0:8080` 
 - Docker Docs — Bridge network driver: https://docs.docker.com/engine/network/drivers/bridge/
 - Docker Docs — Publishing ports: https://docs.docker.com/engine/network/port-publishing/
 - Docker Docs — Docker with iptables: https://docs.docker.com/engine/network/firewall-iptables/
+- Linux man-pages — `iptables(8)`: https://man7.org/linux/man-pages/man8/iptables.8.html

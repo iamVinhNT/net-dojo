@@ -77,14 +77,18 @@ function resolveWaitMs(): number {
 }
 
 function assertStartChecks(lab: LoadedLab, result: LabCheckResponse): void {
-  expect(result.checks.some((c) => c.error)).toBe(false);
+  const errored = result.checks.filter((c) => c.error);
+  expect(
+    errored,
+    `Check error(s) in ${lab.id}: ${errored.map((c) => `${c.id}: error=${c.error} message=${c.message}`).join('; ')}`,
+  ).toEqual([]);
   for (const check of lab.checks) {
     const got = result.checks.find((c) => c.id === check.id);
     expect(got, `Missing result for check "${check.id}" in ${lab.id}`).toBeDefined();
     const expectedPass = check.atStart === 'pass';
     expect(
       got!.passed,
-      `Check "${check.id}" in ${lab.id}: expected passed=${String(expectedPass)} at Start (atStart=${String(check.atStart)})`,
+      `Check "${check.id}" in ${lab.id}: expected passed=${String(expectedPass)} at Start (atStart=${String(check.atStart)}), message=${got!.message}`,
     ).toBe(expectedPass);
   }
 }
@@ -246,6 +250,37 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
     expect(() => assertStartChecks(badLab!, initialCheck)).toThrow(/expected passed=false at Start/);
   }, 60_000);
 
+  const corednsLab = HARNESS_LABS.find((l) => l.id === 'coredns-ndots-incident');
+  if (corednsLab) {
+    it('matches the default Corefile of a fresh test cluster before any lab starts (AC18)', async () => {
+      const k8s = await ensureSharedK8s();
+      const firstStep = corednsLab.setup.steps[0];
+      const setupScript = firstStep && 'argv' in firstStep ? (firstStep.argv[2] ?? '') : '';
+      const m = setupScript.match(/<<'COREFILE'\n([\s\S]*?)\nCOREFILE/);
+      expect(m, 'coredns-ndots-incident setup missing COREFILE heredoc').not.toBeNull();
+      const expectedCorefile = `${m![1]}\n`;
+
+      const res = await run('docker', [
+        'exec',
+        '--user',
+        '1000:1000',
+        k8s.workstationContainer,
+        '/usr/local/bin/kubectl',
+        '--kubeconfig',
+        '/etc/net-dojo/kubeconfig',
+        '-n',
+        'kube-system',
+        'get',
+        'configmap',
+        'coredns',
+        '-o',
+        'jsonpath={.data.Corefile}',
+      ]);
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toBe(expectedCorefile);
+    }, 300_000);
+  }
+
   for (const lab of HARNESS_LABS) {
     if (lab.env === 'k8s') {
       it(
@@ -318,6 +353,82 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
 
           const afterResetCheck = await runtime.checkLab(lab.id);
           assertStartChecks(lab, afterResetCheck);
+
+          if (lab.id === 'coredns-ndots-incident') {
+            // AC18: mutate Corefile with a rewrite rule, verify no-shortcuts fails, then Reset restores it.
+            const firstStep = lab.setup.steps[0];
+            const setupScript = firstStep && 'argv' in firstStep ? (firstStep.argv[2] ?? '') : '';
+            const m = setupScript.match(/<<'COREFILE'\n([\s\S]*?)\nCOREFILE/);
+            expect(m, 'coredns-ndots-incident setup missing COREFILE heredoc').not.toBeNull();
+            const expectedCorefile = `${m![1]}\n`;
+
+            const readCorefile = async () => {
+              const res = await run('docker', [
+                'exec',
+                '--user',
+                '1000:1000',
+                k8s.workstationContainer,
+                '/usr/local/bin/kubectl',
+                '--kubeconfig',
+                '/etc/net-dojo/kubeconfig',
+                '-n',
+                'kube-system',
+                'get',
+                'configmap',
+                'coredns',
+                '-o',
+                'jsonpath={.data.Corefile}',
+              ]);
+              expect(res.code, res.stderr).toBe(0);
+              return res.stdout;
+            };
+
+            const patchCorefile = async (corefile: string) => {
+              const res = await run('docker', [
+                'exec',
+                '--user',
+                '1000:1000',
+                k8s.workstationContainer,
+                '/usr/local/bin/kubectl',
+                '--kubeconfig',
+                '/etc/net-dojo/kubeconfig',
+                '-n',
+                'kube-system',
+                'patch',
+                'configmap',
+                'coredns',
+                '--type=merge',
+                '-p',
+                JSON.stringify({ data: { Corefile: corefile } }),
+              ]);
+              expect(res.code, res.stderr).toBe(0);
+            };
+
+            const mutatedCorefile = expectedCorefile.replace(
+              '    errors\n',
+              '    errors\n    rewrite name exact api-svc api-svc.lab-dns-inc.svc.cluster.local\n',
+            );
+            expect(mutatedCorefile).not.toBe(expectedCorefile);
+
+            try {
+              await patchCorefile(mutatedCorefile);
+
+              const tamperedCheck = await runtime.checkLab(lab.id);
+              const noShortcuts = tamperedCheck.checks.find((c) => c.id === 'no-shortcuts');
+              expect(noShortcuts?.passed, 'no-shortcuts must fail after Corefile rewrite edit').toBe(false);
+
+              const resetAfterTamper = await runtime.resetLab(lab.id);
+              expect(resetAfterTamper.attempt.started).toBe(true);
+              expect(resetAfterTamper.attempt.passed).toBe(false);
+              expect(await readCorefile()).toBe(expectedCorefile);
+
+              const restoredCheck = await runtime.checkLab(lab.id);
+              assertStartChecks(lab, restoredCheck);
+            } finally {
+              // Restore default Corefile even if an assertion fails mid-test so later labs stay clean.
+              await patchCorefile(expectedCorefile).catch(() => {});
+            }
+          }
         },
         600_000,
       );

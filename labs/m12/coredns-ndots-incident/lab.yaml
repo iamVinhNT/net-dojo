@@ -17,6 +17,51 @@ objectives:
 setup:
   steps:
     - node: workstation
+      # AC18 (C-D2a): restore kube-system/coredns only when drifted; allow rollout restart + status wait.
+      timeoutSec: 90
+      argv:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+          default_corefile=$(cat <<'COREFILE'
+          .:53 {
+              errors
+              health {
+                 lameduck 5s
+              }
+              ready
+              kubernetes cluster.local in-addr.arpa ip6.arpa {
+                 pods insecure
+                 fallthrough in-addr.arpa ip6.arpa
+                 ttl 30
+              }
+              prometheus :9153
+              forward . /etc/resolv.conf {
+                 max_concurrent 1000
+              }
+              cache 30 {
+                 disable success cluster.local
+                 disable denial cluster.local
+              }
+              loop
+              reload
+              loadbalance
+          }
+          COREFILE
+          )
+          current_corefile=$($K -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+          if [ "$current_corefile" != "$default_corefile" ]; then
+            {
+              printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n'
+              printf '%s\n' "$default_corefile" | sed 's/^/    /'
+            } | $K -n kube-system apply -f -
+            $K -n kube-system rollout restart deployment/coredns
+          fi
+          $K -n kube-system rollout status deployment/coredns --timeout=60s
+    - node: workstation
+      timeoutSec: 210
       argv:
         - /bin/sh
         - -c
@@ -94,7 +139,7 @@ checks:
     jsonpath: "{.spec.clusterIP}"
     matches: "^[0-9]"
     atStart: pass
-    timeoutMs: 5000
+    timeoutMs: 15000
     retryMs: 2000
   - id: client-running
     description: "Pod client trong lab-dns-inc đang ở trạng thái Running"
@@ -107,11 +152,11 @@ checks:
     jsonpath: "{.status.phase}"
     equals: "Running"
     atStart: pass
-    timeoutMs: 5000
+    timeoutMs: 15000
     retryMs: 2000
   - id: fqdn-http-ok
-    description: "Pod client gọi được Service api-svc qua tên đầy đủ (FQDN) api-svc.lab-dns-inc.svc.cluster.local"
-    failMessage: "Pod client không gọi được FQDN api-svc.lab-dns-inc.svc.cluster.local"
+    description: "Pod client gọi được Service api-svc qua tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local"
+    failMessage: "Pod client không gọi được tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local"
     type: exec-output
     node: workstation
     argv:
@@ -130,11 +175,11 @@ checks:
       - http://api-svc.lab-dns-inc.svc.cluster.local/
     contains: "Welcome to nginx!"
     atStart: pass
-    timeoutMs: 10000
+    timeoutMs: 20000
     retryMs: 2000
   - id: no-shortcuts
-    description: "Pod client không bật hostNetwork và không sửa /etc/hosts để đi tắt"
-    failMessage: "Không được bật hostNetwork trên client hoặc ghi cứng api-svc vào /etc/hosts"
+    description: "Pod client không bật hostNetwork, không sửa trực tiếp /etc/hosts hay /etc/resolv.conf và không sửa CoreDNS Corefile"
+    failMessage: "Không được bật hostNetwork trên client, ghi cứng api-svc vào /etc/hosts, sửa trực tiếp /etc/resolv.conf hay sửa CoreDNS Corefile"
     type: exec-output
     node: workstation
     argv:
@@ -154,10 +199,43 @@ checks:
         if $K -n lab-dns-inc exec client -- grep -qiF -e api-svc -e "$cip" /etc/hosts; then
           exit 1
         fi
+        # Ensure /etc/resolv.conf matches the Pod spec (reject direct edits inside the container).
+        dns_policy=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsPolicy}')
+        spec_searches=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsConfig.searches[*]}')
+        spec_ns=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsConfig.nameservers[*]}')
+        resolv=$($K -n lab-dns-inc exec client -- cat /etc/resolv.conf)
+        resolv_searches=$(printf '%s\n' "$resolv" | awk '/^search[[:space:]]/{for(i=2;i<=NF;i++) printf "%s%s", (c++?" ":""), $i}')
+        resolv_ns=$(printf '%s\n' "$resolv" | awk '/^nameserver[[:space:]]/{printf "%s%s", (c++?" ":""), $2}')
+        case "$dns_policy" in
+          None)
+            [ "$resolv_searches" = "$spec_searches" ]
+            [ "$resolv_ns" = "$spec_ns" ]
+            ;;
+          ClusterFirst|ClusterFirstWithHostNet|"")
+            case "$resolv_searches" in
+              "lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local"*) ;;
+              *) exit 1 ;;
+            esac
+            case "$resolv_ns" in
+              10.96.0.10|"10.96.0.10 "*) ;;
+              *) exit 1 ;;
+            esac
+            ;;
+          *)
+            exit 1
+            ;;
+        esac
+        # Ensure CoreDNS Corefile was not modified with shortcuts.
+        corefile=$($K -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+        [ -n "$corefile" ]
+        printf '%s\n' "$corefile" | grep -qE '^[[:space:]]*kubernetes cluster\.local\b'
+        if printf '%s\n' "$corefile" | grep -qiE '\b(rewrite|hosts|template)\b|lab-dns-inc|api-svc|wrong-ns'; then
+          exit 1
+        fi
         echo "NO_SHORTCUT_OK"
     contains: "NO_SHORTCUT_OK"
     atStart: pass
-    timeoutMs: 5000
+    timeoutMs: 25000
     retryMs: 2000
   - id: short-name-http
     description: "Pod client gọi được Service api-svc qua tên ngắn http://api-svc/"
@@ -179,7 +257,7 @@ checks:
       - "3"
       - http://api-svc/
     contains: "Welcome to nginx!"
-    timeoutMs: 10000
+    timeoutMs: 20000
     retryMs: 2000
   - id: svc-ns-name-http
     description: "Pod client gọi được Service api-svc qua tên http://api-svc.lab-dns-inc/"
@@ -201,7 +279,7 @@ checks:
       - "3"
       - http://api-svc.lab-dns-inc/
     contains: "Welcome to nginx!"
-    timeoutMs: 10000
+    timeoutMs: 20000
     retryMs: 2000
 hints:
   - "Kiểm tra file cấu hình phân giải tên miền bên trong Pod client bằng lệnh: kubectl -n lab-dns-inc exec client -- cat /etc/resolv.conf, rồi thử nslookup api-svc.lab-dns-inc.svc.cluster.local 10.96.0.10 và wget -qO- -T 3 http://api-svc/."

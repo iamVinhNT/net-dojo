@@ -2,7 +2,7 @@
 
 ## 1. Kiến thức nền tảng
 
-Trên mạng **`bridge` mặc định**, các container chỉ thấy nhau qua địa chỉ IP và không thể dùng tên container để gọi nhau (`/etc/resolv.conf` bên trong container chỉ sao chép cấu hình DNS của host; quan sát trong môi trường `dind` của bài lab này, container trên `bridge` mặc định thấy `nameserver 8.8.8.8` vì `/etc/resolv.conf` của chính container `dind` chỉ có địa chỉ loopback `127.0.0.11`). Cờ `--link` cũ đã lỗi thời và không nên dùng.
+Trên mạng **`bridge` mặc định**, các container chỉ thấy nhau qua địa chỉ IP và không thể dùng tên container để gọi nhau (Docker sao chép cấu hình DNS phù hợp từ host vào `/etc/resolv.conf` của container và không cung cấp embedded DNS `127.0.0.11`). Cờ `--link` cũ đã lỗi thời và không nên dùng.
 
 Ngược lại, khi bạn tạo một **mạng bridge tự định nghĩa (user-defined bridge network)** bằng `docker network create`:
 

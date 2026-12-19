@@ -1,5 +1,6 @@
 steps:
   - node: workstation
+    timeoutSec: 200
     argv:
       - /bin/sh
       - -c

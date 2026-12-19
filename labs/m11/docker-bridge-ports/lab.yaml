@@ -42,7 +42,7 @@ checks:
     argv:
       - /bin/sh
       - -c
-      - 'ip=$(docker inspect -f "{{.NetworkSettings.Networks.bridge.IPAddress}}" web) && [ -n "$ip" ] && docker run --rm busybox:1.37 wget -qO- -T 3 "http://${ip}:80/"'
+      - 'ip=$(/usr/local/bin/docker inspect -f "{{.NetworkSettings.Networks.bridge.IPAddress}}" web) && [ -n "$ip" ] && /usr/local/bin/docker run --rm busybox:1.37 wget -qO- -T 3 "http://${ip}:80/"'
     contains: "Welcome to nginx!"
     timeoutMs: 10000
     retryMs: 2000
@@ -59,6 +59,6 @@ checks:
     timeoutMs: 3000
     retryMs: 1000
 hints:
-  - "Chạy container nginx:1.30.9-alpine với tên web và cờ publish cổng -p 8080:80 ở chế độ nền (-d): docker run -d --name web -p 8080:80 nginx:1.30.9-alpine."
+  - "Khởi chạy container web từ image nginx:1.30.9-alpine ở chế độ nền và dùng cờ publish cổng của docker run để ánh xạ cổng 8080 của host vào cổng 80 của container."
   - "Kiểm tra cổng đã ánh xạ bằng docker port web và lấy IP trên mạng bridge mặc định bằng docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' web."
-  - "Xác nhận kết nối qua cổng publish (wget -qO- http://127.0.0.1:8080/), qua IP container từ busybox:1.37 (docker run --rm busybox:1.37 wget -qO- http://<IP>:80/), và xem rule NAT bằng iptables -t nat -S DOCKER."
+  - "Chạy docker run -d --name web -p 8080:80 nginx:1.30.9-alpine, rồi xác nhận qua cổng publish (wget -qO- http://127.0.0.1:8080/), qua IP container từ busybox:1.37 (docker run --rm busybox:1.37 wget -qO- http://<IP>:80/), và xem rule NAT bằng iptables -t nat -S DOCKER."

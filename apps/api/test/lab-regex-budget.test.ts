@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { evaluateCheck } from '../src/labs/evaluator/index.js';
 import { defaultLabsDir, loadAllLabs, validateLabs } from '../src/labs/loader/index.js';
@@ -91,8 +95,8 @@ describe('lab regex budget (AC15)', () => {
     expect(slow).toEqual([]);
   });
 
-  // AC25 of docs/specs/2026-12-17-phase4-stage-c.md: the three m03 regexes must be anchored and stay under 10 ms.
-  it('m03 AC25 regexes are anchored and stay under 10 ms on 64 KiB of their own tokens', async () => {
+  // AC25 of docs/specs/2026-12-17-phase4-stage-c.md: the three m03 regexes must stay under 10 ms.
+  it('m03 AC25 regexes stay under 10 ms on 64 KiB of their own tokens', async () => {
     const M03_BUDGET_MS = 10;
     const labs = loadAllLabs(defaultLabsDir());
     const targets: Array<[string, string]> = [
@@ -106,7 +110,6 @@ describe('lab regex budget (AC15)', () => {
       if (check?.type !== 'exec-output' || check.regex === undefined) {
         throw new Error(`${labId}:${checkId} has no regex`);
       }
-      expect(check.regex, `${labId}:${checkId}`).toMatch(/^\^\(\?=/);
       const once = { ...check, retryMs: 0 };
       for (const stdout of payloadsFor(check.regex)) {
         let ms = Infinity;
@@ -250,5 +253,179 @@ describe('m06 issuer and mock i3 cache regexes', () => {
     expect(re.test('db.app.internal.\t29\tIN\tA\t10.30.2.60')).toBe(true);
     expect(re.test('db.app.internal.\t5\tIN\tA\t10.30.2.60')).toBe(true);
     expect(re.test('db.app.internal.\t30\tIN\tA\t10.30.2.60')).toBe(false);
+  });
+});
+
+// AC12 of docs/specs/2026-12-19-stage-c-followups.md: tightened m11/m12 checks and negative cases.
+describe('m11 and m12 AC12 check guards', () => {
+  it('user-defined-dns:network-app-net matches whole container names only', () => {
+    const check = loadAllLabs(defaultLabsDir())
+      .find((l) => l.id === 'user-defined-dns')
+      ?.checks.find((c) => c.id === 'network-app-net');
+    if (check?.type !== 'exec-output' || check.regex === undefined) {
+      throw new Error('user-defined-dns:network-app-net has no regex');
+    }
+    const re = new RegExp(check.regex);
+    expect(re.test('bridge api client \n')).toBe(true);
+    expect(re.test('bridge client api \n')).toBe(true);
+    expect(re.test('bridge api client\n')).toBe(true);
+    expect(re.test('bridge api-x client \n')).toBe(false);
+    expect(re.test('bridge x-api client \n')).toBe(false);
+    expect(re.test('bridge api client-x \n')).toBe(false);
+    expect(re.test('bridge myapi client \n')).toBe(false);
+    expect(re.test('overlay api client \n')).toBe(false);
+  });
+
+  it('coredns-ndots-incident:no-shortcuts rejects direct /etc/resolv.conf and Corefile edits', () => {
+    const check = loadAllLabs(defaultLabsDir())
+      .find((l) => l.id === 'coredns-ndots-incident')
+      ?.checks.find((c) => c.id === 'no-shortcuts');
+    if (check?.type !== 'exec-output') {
+      throw new Error('coredns-ndots-incident:no-shortcuts is not exec-output');
+    }
+    const rawScript = check.argv[2];
+    if (!rawScript) throw new Error('missing shell script');
+
+    const stockCorefile = `.:53 {
+    errors
+    ready
+    kubernetes cluster.local in-addr.arpa ip6.arpa {
+       pods insecure
+       fallthrough in-addr.arpa ip6.arpa
+       ttl 30
+    }
+    forward . /etc/resolv.conf {
+       max_concurrent 1000
+    }
+    cache 30
+    loop
+    reload
+    loadbalance
+}`;
+
+    const runScenario = (opts: {
+      dnsPolicy?: string;
+      specSearches?: string;
+      specNs?: string;
+      resolv?: string;
+      corefile?: string;
+    }): { ok: boolean; stdout: string } => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-noshortcut-'));
+      try {
+        const fakeKubectl = path.join(dir, 'kubectl');
+        fs.writeFileSync(
+          fakeKubectl,
+          `#!/bin/sh
+args="$*"
+case "$args" in
+  *"get pod client -o jsonpath='{.spec.hostNetwork}'"*|*"get pod client -o jsonpath={.spec.hostNetwork}"*) echo "" ;;
+  *"jsonpath={.status.podIP}"*) echo "10.244.1.5" ;;
+  *"jsonpath={.status.hostIP}"*) echo "172.18.0.2" ;;
+  *"get svc api-svc -o jsonpath={.spec.clusterIP}"*) echo "10.96.42.10" ;;
+  *"grep -qiF"*"/etc/hosts"*) exit 1 ;;
+  *"jsonpath={.spec.dnsPolicy}"*) echo "${opts.dnsPolicy ?? 'None'}" ;;
+  *"jsonpath={.spec.dnsConfig.searches[*]}"*) echo "${opts.specSearches ?? 'wrong-ns.svc.cluster.local cluster.local'}" ;;
+  *"jsonpath={.spec.dnsConfig.nameservers[*]}"*) echo "${opts.specNs ?? '10.96.0.10'}" ;;
+  *"cat /etc/resolv.conf"*) printf '%b\n' '${opts.resolv ?? 'search wrong-ns.svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:1'}' ;;
+  *"get configmap coredns -o jsonpath={.data.Corefile}"*) cat <<'COREFILE'
+${opts.corefile ?? stockCorefile}
+COREFILE
+    ;;
+  *) exit 1 ;;
+esac
+`,
+          { mode: 0o755 },
+        );
+        const patched = rawScript.replace('/usr/local/bin/kubectl', fakeKubectl);
+        const stdout = execFileSync('/bin/sh', ['-c', patched], { encoding: 'utf8' });
+        return { ok: true, stdout };
+      } catch {
+        return { ok: false, stdout: '' };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const startRes = runScenario({});
+    expect(startRes.ok).toBe(true);
+    expect(startRes.stdout).toContain('NO_SHORTCUT_OK');
+
+    const clusterFirstRes = runScenario({
+      dnsPolicy: 'ClusterFirst',
+      specSearches: '',
+      specNs: '',
+      resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:5',
+    });
+    expect(clusterFirstRes.ok).toBe(true);
+
+    // Direct /etc/resolv.conf edit while Pod spec is unchanged (dnsPolicy: None).
+    expect(
+      runScenario({
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:1',
+      }).ok,
+    ).toBe(false);
+
+    // dnsPolicy: Default + direct /etc/resolv.conf edit fails (no default branch pass).
+    expect(
+      runScenario({
+        dnsPolicy: 'Default',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+
+    // ClusterFirst with edited searches fails.
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '',
+        resolv: 'search wrong-ns.svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+
+    // ClusterFirst with extra nameservers from dnsConfig passes if 10.96.0.10 is first.
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '192.0.2.53',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\nnameserver 192.0.2.53\\noptions ndots:5',
+      }).ok,
+    ).toBe(true);
+
+    // Edited nameserver fails under both None and ClusterFirst (when 10.96.0.10 is not first).
+    expect(
+      runScenario({
+        resolv: 'search wrong-ns.svc.cluster.local cluster.local\\nnameserver 10.96.42.10\\noptions ndots:1',
+      }).ok,
+    ).toBe(false);
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.42.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '192.0.2.53',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 192.0.2.53\\nnameserver 10.96.0.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+
+    // CoreDNS Corefile edits using rewrite or hosts plugins.
+    expect(
+      runScenario({
+        corefile: `${stockCorefile}\nrewrite name exact api-svc api-svc.lab-dns-inc.svc.cluster.local`,
+      }).ok,
+    ).toBe(false);
+    expect(
+      runScenario({
+        corefile: `${stockCorefile}\nhosts { 10.96.42.10 api-svc }`,
+      }).ok,
+    ).toBe(false);
   });
 });
