@@ -14,6 +14,7 @@ import {
   assertOwnedClusterName,
   executeDocker,
   ForeignNameError,
+  isDockerNotFound,
   ProcessError,
   removeNetwork,
 } from '../docker/index.js';
@@ -34,8 +35,6 @@ export const DEFAULT_KIND_NETWORK = 'net-dojo-kind';
 export const KIND_VERSION = 'v0.33.0';
 export const K8S_JOB_CREATE = 'k8s:create';
 export const K8S_JOB_DELETE = 'k8s:delete';
-
-const NO_SUCH = /\bNo such (container|object|network|image)\b|\bnot found\b/i;
 
 // D7: kind joins only net-dojo-kind or a test network, never net-dojo-net or shared `kind`.
 // Mirrors KIND_NETWORK_RE in apps/api/src/tools/exec.ts.
@@ -188,7 +187,7 @@ export async function ensureKindNetwork(networkName: string = DEFAULT_KIND_NETWO
       return;
     }
   } catch (err) {
-    if (!(err instanceof ProcessError && NO_SUCH.test(err.stderr))) {
+    if (!(err instanceof ProcessError && isDockerNotFound(err.stderr, 'network', networkName))) {
       throw err;
     }
   }
@@ -250,7 +249,7 @@ async function ensureHostImage(
       );
       return JSON.parse(res.stdout.trim() || '[]') as string[];
     } catch (err) {
-      if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) {
+      if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'image', target)) {
         return null;
       }
       throw err;
@@ -671,7 +670,7 @@ export async function clusterState(opts: K8sClusterOptions = {}): Promise<EnvSta
         startedAt = nodeStartedAt;
       }
     } catch (err) {
-      if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) {
+      if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'container', node)) {
         allRunning = false;
         stoppedNodes.push(node);
       } else {

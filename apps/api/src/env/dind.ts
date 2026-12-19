@@ -7,6 +7,7 @@ import {
   assertOwnedName,
   containerState,
   executeDocker,
+  isDockerNotFound,
   ProcessError,
   removeContainer,
   removeNetwork,
@@ -57,10 +58,6 @@ export class DindError extends Error {
   }
 }
 
-const NO_SUCH =
-  /\bNo such (container|object|network|volume)\b|\b(container|network|volume) \S+ not found\b/i;
-const NO_SUCH_CONTAINER_OR_NET =
-  /\bNo such (container|object|network)\b|\b(container|network) \S+ not found\b/i;
 const DIND_READY_POLL_MS = 500;
 const DIND_DEFAULT_READY_TIMEOUT_MS = 60_000;
 const BUILTIN_DIND_NETWORKS = new Set(['bridge', 'host', 'none']);
@@ -127,7 +124,7 @@ async function ensureInternalNetwork(networkName: string): Promise<void> {
       await removeNetwork(networkName);
     }
   } catch (err) {
-    if (!(err instanceof ProcessError && NO_SUCH.test(err.stderr))) throw err;
+    if (!(err instanceof ProcessError && isDockerNotFound(err.stderr, 'network', networkName))) throw err;
   }
   await executeDocker(['network', 'create', '--internal', networkName], { timeoutMs: 30_000 });
 }
@@ -141,7 +138,7 @@ async function ensureVolume(volumeName: string): Promise<void> {
     );
     if (res.stdout.trim() === volumeName) return;
   } catch (err) {
-    if (!(err instanceof ProcessError && NO_SUCH.test(err.stderr))) throw err;
+    if (!(err instanceof ProcessError && isDockerNotFound(err.stderr, 'volume', volumeName))) throw err;
   }
   await executeDocker(['volume', 'create', volumeName], { timeoutMs: 30_000 });
 }
@@ -155,7 +152,7 @@ async function removeVolume(volumeName: string): Promise<void> {
     );
     if (res.stdout.trim() !== volumeName) return;
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) return;
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'volume', volumeName)) return;
     throw err;
   }
   await executeDocker(['volume', 'rm', volumeName], { timeoutMs: 60_000 });
@@ -328,7 +325,11 @@ async function verifyContainerConfig(
     }
     return 'ok';
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH_CONTAINER_OR_NET.test(err.stderr)) {
+    if (
+      err instanceof ProcessError &&
+      (isDockerNotFound(err.stderr, 'network', names.network) ||
+        isDockerNotFound(err.stderr, 'container', names.container))
+    ) {
       return 'drift';
     }
     return 'unknown';
@@ -393,7 +394,7 @@ export async function dindState(
       startedAt: parsedStartedAt,
     };
   } catch (err) {
-    if (err instanceof ProcessError && NO_SUCH.test(err.stderr)) {
+    if (err instanceof ProcessError && isDockerNotFound(err.stderr, 'container', container)) {
       dindErrors.delete(container);
       return { state: 'absent', imageTag: null, startedAt: null };
     }
