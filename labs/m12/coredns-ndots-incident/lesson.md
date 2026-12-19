@@ -37,7 +37,7 @@ kubectl -n lab-dns-inc exec client -- wget -qO- -T 3 http://api-svc.lab-dns-inc.
 
 Tìm nguyên nhân và khôi phục cấu hình phân giải tên miền cho Pod `client` trong namespace `lab-dns-inc` để cả `http://api-svc/` lẫn `http://api-svc.lab-dns-inc/` đều truy cập thành công qua CoreDNS.
 
-*(Lưu ý: một số trường cấu hình DNS trên Pod đang chạy là bất biến sau khi tạo, nên bạn có thể xóa Pod `client` và tạo lại với image `busybox:1.37`, `imagePullPolicy: IfNotPresent`. Không bật `hostNetwork` và không thêm ánh xạ vào `/etc/hosts`.)*
+*(Lưu ý: một số trường cấu hình DNS trên Pod đang chạy là bất biến sau khi tạo, nên bạn có thể xóa Pod `client` và tạo lại với image `busybox:1.37`, `imagePullPolicy: Never`. Không bật `hostNetwork` và không thêm ánh xạ vào `/etc/hosts`.)*
 
 ## 4. Cách tự kiểm tra
 

@@ -37,7 +37,7 @@ setup:
             containers:
               - name: nginx
                 image: nginx:1.30.9-alpine
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Never
                 ports:
                   - containerPort: 80
           EOF
@@ -104,4 +104,4 @@ checks:
 hints:
   - "Xem Pod web đang chạy ở node nào và nhận IP nào bằng lệnh: kubectl -n lab-pod-cni get pod web -o wide, và xem PodCIDR của các node bằng kubectl get nodes -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR."
   - "Mở bảng xem node ip-route trên các node worker trong giao diện để quan sát route tới PodCIDR của các node khác qua eth0."
-  - "Tạo Pod client dùng image busybox:1.37 (imagePullPolicy: IfNotPresent, lệnh sleep 3600) với spec.nodeName trỏ tới node khác node của web, rồi kiểm tra bằng kubectl -n lab-pod-cni exec client -- wget -qO- http://<IP_cua_web>/."
+  - "Tạo Pod client dùng image busybox:1.37 (imagePullPolicy: Never, lệnh sleep 3600) với spec.nodeName trỏ tới node khác node của web, rồi kiểm tra bằng kubectl -n lab-pod-cni exec client -- wget -qO- http://<IP_cua_web>/."

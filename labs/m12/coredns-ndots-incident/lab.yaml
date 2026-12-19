@@ -41,7 +41,7 @@ setup:
                 containers:
                   - name: nginx
                     image: nginx:1.30.9-alpine
-                    imagePullPolicy: IfNotPresent
+                    imagePullPolicy: Never
                     ports:
                       - containerPort: 80
           ---
@@ -77,7 +77,7 @@ setup:
             containers:
               - name: busybox
                 image: busybox:1.37
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Never
                 command: ["sleep", "3600"]
           EOF
           $K -n lab-dns-inc wait --for=condition=Available deployment/api --timeout=90s
@@ -206,4 +206,4 @@ checks:
 hints:
   - "Kiểm tra file cấu hình phân giải tên miền bên trong Pod client bằng lệnh: kubectl -n lab-dns-inc exec client -- cat /etc/resolv.conf, rồi thử nslookup api-svc.lab-dns-inc.svc.cluster.local 10.96.0.10 và wget -qO- -T 3 http://api-svc/."
   - "Xem spec của Pod client bằng kubectl -n lab-dns-inc get pod client -o yaml: Pod đang đặt dnsPolicy: None với danh sách search chỉ có wrong-ns.svc.cluster.local và cluster.local, thiếu lab-dns-inc.svc.cluster.local và svc.cluster.local. Vì vậy cả api-svc lẫn api-svc.lab-dns-inc đều không được ghép thành tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local."
-  - "Vì dnsPolicy và dnsConfig của Pod là trường bất biến sau khi tạo, hãy xóa Pod client và tạo lại với dnsPolicy: ClusterFirst (bỏ dnsConfig sai): kubectl -n lab-dns-inc delete pod client --wait=true rồi apply Pod client chuẩn dùng image busybox:1.37 (imagePullPolicy: IfNotPresent)."
+  - "Vì dnsPolicy và dnsConfig của Pod là trường bất biến sau khi tạo, hãy xóa Pod client và tạo lại với dnsPolicy: ClusterFirst (bỏ dnsConfig sai): kubectl -n lab-dns-inc delete pod client --wait=true rồi apply Pod client chuẩn dùng image busybox:1.37 (imagePullPolicy: Never)."

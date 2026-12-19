@@ -25,7 +25,7 @@ steps:
           containers:
             - name: busybox
               image: busybox:1.37
-              imagePullPolicy: IfNotPresent
+              imagePullPolicy: Never
               command: ["sleep", "3600"]
         EOF
         $K -n lab-pod-cni wait --for=condition=Ready pod/client --timeout=90s

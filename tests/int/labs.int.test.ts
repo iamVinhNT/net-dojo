@@ -19,7 +19,7 @@ import {
   getTestBridgeNames,
   takeHostSnapshot,
 } from './helpers/host-snapshot.js';
-import { sandboxImage, skipDocker, testName } from './helpers/sandbox.js';
+import { run, sandboxImage, skipDocker, testName } from './helpers/sandbox.js';
 
 /** A module number 0-12, or `mock` for exam incidents (labs/mock/ and the fixture mock). */
 function resolveHarnessModule(): number | 'mock' | undefined {
@@ -279,6 +279,22 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
           const solvedCheck = await runtime.checkLab(lab.id);
           expect(solvedCheck.allPassed).toBe(true);
           expect(solvedCheck.checks.every((c) => c.passed && !c.error)).toBe(true);
+
+          // AC9: prove no pod pulled an image from the network during Start or Solution.
+          const eventsRes = await run('docker', [
+            'exec',
+            '--user',
+            '1000:1000',
+            k8s.workstationContainer,
+            '/usr/local/bin/kubectl',
+            '--kubeconfig',
+            '/etc/net-dojo/kubeconfig',
+            'get',
+            'events',
+            '-A',
+          ]);
+          expect(eventsRes.code, eventsRes.stderr).toBe(0);
+          expect(eventsRes.stdout, `${lab.id} events`).not.toContain('Pulling image');
 
           const resetRes = await runtime.resetLab(lab.id);
           expect(resetRes.attempt.started).toBe(true);

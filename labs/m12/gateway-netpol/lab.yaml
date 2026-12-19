@@ -50,7 +50,7 @@ setup:
                 containers:
                   - name: nginx
                     image: nginx:1.30.9-alpine
-                    imagePullPolicy: IfNotPresent
+                    imagePullPolicy: Never
                     ports:
                       - containerPort: 80
           ---
@@ -78,7 +78,7 @@ setup:
             containers:
               - name: busybox
                 image: busybox:1.37
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Never
                 command: ["sleep", "3600"]
           ---
           apiVersion: v1
@@ -92,7 +92,7 @@ setup:
             containers:
               - name: busybox
                 image: busybox:1.37
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Never
                 command: ["sleep", "3600"]
           ---
           apiVersion: v1
@@ -104,7 +104,7 @@ setup:
             containers:
               - name: busybox
                 image: busybox:1.37
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Never
                 command: ["sleep", "3600"]
           EOF
           cat <<'EOF' | $K -n lab-gw-netpol-out apply -f -
@@ -117,7 +117,7 @@ setup:
             containers:
               - name: busybox
                 image: busybox:1.37
-                imagePullPolicy: IfNotPresent
+                imagePullPolicy: Never
                 command: ["sleep", "3600"]
           EOF
           $K -n lab-gw-netpol wait --for=condition=Available deployment/web --timeout=90s

@@ -68,7 +68,7 @@ Trong namespace `lab-pod-cni`:
 
 1. Kiểm tra node mà Pod `web` đang chạy.
 2. **(Quan sát)** Mở bảng xem node `ip-route` để đối chiếu `PodCIDR` và gateway `10.200.x.*` của các node.
-3. Tạo một Pod tên **`client`** dùng image `busybox:1.37` (với `imagePullPolicy: IfNotPresent` và lệnh `sleep 3600`) được lập lịch lên **node khác node của `web`** (dùng `spec.nodeName`, và **không** bật `hostNetwork: true`).
+3. Tạo một Pod tên **`client`** dùng image `busybox:1.37` (với `imagePullPolicy: Never` và lệnh `sleep 3600`) được lập lịch lên **node khác node của `web`** (dùng `spec.nodeName`, và **không** bật `hostNetwork: true`).
 4. Xác nhận `client` nhận IP thuộc `PodCIDR` của node mới và gọi HTTP thành công tới Pod IP của `web` trên cổng `80`.
 
 Ví dụ manifest (thay `<node-khac>` bằng tên một node khác với node của `web`):
@@ -84,7 +84,7 @@ spec:
   containers:
     - name: busybox
       image: busybox:1.37
-      imagePullPolicy: IfNotPresent
+      imagePullPolicy: Never
       command: ["sleep", "3600"]
 EOF
 ```
