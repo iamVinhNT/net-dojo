@@ -104,9 +104,12 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
   }
   let sharedK8s: SharedK8s | undefined;
   let sharedK8sPromise: Promise<SharedK8s> | undefined;
+  let sharedK8sAbort: AbortController | undefined;
 
   function ensureSharedK8s(): Promise<SharedK8s> {
     if (sharedK8sPromise) return sharedK8sPromise;
+    sharedK8sAbort = new AbortController();
+    const signal = sharedK8sAbort.signal;
     sharedK8sPromise = (async () => {
       const clusterName = `net-dojo-test-k8s-${randomBytes(3).toString('hex')}`;
       const networkName = testName('harness-k8s-net');
@@ -117,7 +120,7 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
 
       const ctx = {
         jobId: 'harness-k8s-create',
-        signal: new AbortController().signal,
+        signal,
         emit: () => {},
         emitStatus: () => {},
         emitLine: () => {},
@@ -181,10 +184,17 @@ describe.skipIf(skipDocker)('labs integration harness (AC3, AC12)', () => {
       await deleteDind(sharedDindNames).catch(() => {});
       sharedDindNames = undefined;
     }
+    if (sharedK8sAbort) {
+      sharedK8sAbort.abort();
+      sharedK8sAbort = undefined;
+    }
+    if (sharedK8sPromise) {
+      await sharedK8sPromise.catch(() => {});
+      sharedK8sPromise = undefined;
+    }
     if (sharedK8s) {
       const k8s = sharedK8s;
       sharedK8s = undefined;
-      sharedK8sPromise = undefined;
       await deleteWorkstation(k8s.workstationContainer).catch(() => {});
       await makeDeleteClusterRunner({
         clusterName: k8s.clusterName,

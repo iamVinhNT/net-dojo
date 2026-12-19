@@ -231,7 +231,12 @@ describe.skipIf(skipDocker)('docker inspect isolation across sandbox, dind, work
       const name = c.Name.replace(/^\//, '');
       expect(c.HostConfig.Privileged, name).toBe(isAllowedPrivilegedNetDojoContainer(name));
       if (c.HostConfig.Privileged && (name.startsWith('net-dojo-k8s-') || name.startsWith('net-dojo-test-k8s-'))) {
-        expect(c.Config?.Labels?.['io.x-k8s.kind.cluster'], `${name} kind cluster label`).toBeTruthy();
+        const label = c.Config?.Labels?.['io.x-k8s.kind.cluster'];
+        if (name.startsWith(`${clusterName}-`)) {
+          expect(label, `${name} kind cluster label`).toBe(clusterName);
+        } else {
+          expect(label, `${name} kind cluster label`).toBeTruthy();
+        }
       }
       expect(c.HostConfig.NetworkMode, name).not.toBe('host');
       const networks = Object.keys(c.NetworkSettings?.Networks ?? {});

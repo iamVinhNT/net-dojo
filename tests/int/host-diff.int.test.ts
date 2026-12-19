@@ -174,6 +174,9 @@ describe.skipIf(skipDocker)('host-diff integration for kind cluster (AC22)', () 
       takeHostSnapshot(await getTestBridgeNames(networkName), baseline),
     );
 
+    const kindNetBeforeDelete = await run('docker', ['network', 'inspect', networkName]);
+    expect(kindNetBeforeDelete.code, kindNetBeforeDelete.stderr).toBe(0);
+
     const netsBeforeDelete = await getDockerNetworkNames();
     await deleteCluster(undefined, opts);
     await assertNoNewForeignNetworks(netsBeforeDelete, getDockerNetworkNames);

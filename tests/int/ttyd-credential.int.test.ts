@@ -280,9 +280,9 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
 
 describe.skipIf(skipDocker)('AC6: ttyd credential never appears in host docker argv for dind and workstation', () => {
   const dindNames: DindNames = {
-    container: testName('ttyd-dind-c'),
-    network: testName('ttyd-dind-n'),
-    volume: testName('ttyd-dind-v'),
+    container: testName('dind-ttyd'),
+    network: testName('dind-ttyd-n'),
+    volume: testName('dind-ttyd-v'),
   };
   const wsContainer = testName('ttyd-ws');
   const wsNetwork = testName('ttyd-ws-net');
@@ -317,7 +317,7 @@ describe.skipIf(skipDocker)('AC6: ttyd credential never appears in host docker a
     _resetSessionManagerForTesting();
     clearSandboxLock();
     await deleteWorkstation(wsContainer).catch(() => {});
-    await run('docker', ['network', 'rm', wsNetwork]).catch(() => {});
+    await run('docker', ['--context', 'default', 'network', 'rm', wsNetwork]).catch(() => {});
     await deleteDind(dindNames).catch(() => {});
     if (tmpDir) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
