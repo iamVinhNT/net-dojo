@@ -612,16 +612,63 @@ export const LabDetailPage: React.FC = () => {
         }}
         title={lab.attempt.started ? 'Restart the lab?' : 'Start this lab?'}
         description={
-          lab.attempt.started
-            ? 'Restarting recreates the sandbox container from the start of the lab.'
-            : 'Another lab is currently running in the sandbox. Starting this lab replaces it.'
+          labEnv === 'dind'
+            ? lab.attempt.started
+              ? 'Restarting removes all containers and user networks inside net-dojo-dind and re-runs lab setup.'
+              : 'Starting resets the workload inside net-dojo-dind and runs lab setup.'
+            : labEnv === 'k8s'
+              ? lab.attempt.started
+                ? 'Restarting deletes and recreates this lab’s lab-* namespaces and re-runs lab setup.'
+                : 'Starting resets this lab’s lab-* namespaces in net-dojo-k8s and runs lab setup.'
+              : lab.attempt.started
+                ? 'Restarting recreates the sandbox container from the start of the lab.'
+                : 'Another lab is currently running in the sandbox. Starting this lab replaces it.'
         }
-        removed={[
-          <>Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is recreated</>,
-          <>Open terminal sessions close</>,
-          <>Any unsaved configuration or files inside the sandbox nodes are lost</>,
-        ]}
-        kept={['Your passed status, hints, and attempt history']}
+        removed={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Containers and user networks inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind</code> are removed
+                </>,
+                <>Open terminal sessions close</>,
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    This lab’s <code className="font-mono text-foreground">lab-*</code> namespaces
+                    are deleted and recreated
+                  </>,
+                  <>Open terminal sessions close</>,
+                ]
+              : [
+                  <>
+                    Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is
+                    recreated
+                  </>,
+                  <>Open terminal sessions close</>,
+                  <>Any unsaved configuration or files inside the sandbox nodes are lost</>,
+                ]
+        }
+        kept={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Image cache inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind-cache</code>
+                </>,
+                'Your passed status, hints, and attempt history',
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    Cluster <code className="font-mono text-foreground">net-dojo-k8s</code> and all
+                    other namespaces
+                  </>,
+                  'Your passed status, hints, and attempt history',
+                ]
+              : ['Your passed status, hints, and attempt history']
+        }
         confirmLabel={lab.attempt.started ? 'Restart lab' : 'Start lab'}
         pendingLabel="Starting lab..."
         isPending={startMutation.isPending}
@@ -653,13 +700,58 @@ export const LabDetailPage: React.FC = () => {
           setResetDialogOpen(open);
         }}
         title="Reset the lab?"
-        description="This recreates the lab topology from its initial state."
-        removed={[
-          <>Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is recreated</>,
-          <>Open terminal sessions close</>,
-          <>Any configuration or files inside {lab.nodes.join(', ')} are lost</>,
-        ]}
-        kept={['Your passed status, hints, and attempt history']}
+        description={
+          labEnv === 'dind'
+            ? 'This removes all containers and user networks inside net-dojo-dind and re-runs lab setup.'
+            : labEnv === 'k8s'
+              ? 'This deletes and recreates this lab’s lab-* namespaces and re-runs lab setup.'
+              : 'This recreates the lab topology from its initial state.'
+        }
+        removed={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Containers and user networks inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind</code> are removed
+                </>,
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    This lab’s <code className="font-mono text-foreground">lab-*</code> namespaces
+                    are deleted and recreated
+                  </>,
+                ]
+              : [
+                  <>
+                    Container <code className="font-mono text-foreground">net-dojo-sandbox</code> is
+                    recreated
+                  </>,
+                  <>Open terminal sessions close</>,
+                  <>Any configuration or files inside {lab.nodes.join(', ')} are lost</>,
+                ]
+        }
+        kept={
+          labEnv === 'dind'
+            ? [
+                <>
+                  Image cache inside{' '}
+                  <code className="font-mono text-foreground">net-dojo-dind-cache</code>
+                </>,
+                'Open terminal sessions stay open',
+                'Your passed status, hints, and attempt history',
+              ]
+            : labEnv === 'k8s'
+              ? [
+                  <>
+                    Cluster <code className="font-mono text-foreground">net-dojo-k8s</code> and all
+                    other namespaces
+                  </>,
+                  'Open terminal sessions stay open',
+                  'Your passed status, hints, and attempt history',
+                ]
+              : ['Your passed status, hints, and attempt history']
+        }
         confirmLabel="Reset lab"
         pendingLabel="Resetting lab..."
         isPending={resetMutation.isPending}

@@ -155,4 +155,107 @@ describe('LabDetailPage', () => {
     fireEvent.click(checkBtn);
     expect(await screen.findByTestId('lab-progress-save-warning')).toBeInTheDocument();
   });
+
+  it('shows sandbox-specific Restart and Reset dialogs for sandbox labs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          ...sampleDetail,
+          attempt: { ...sampleDetail.attempt, started: true },
+        })
+      )
+    );
+    renderLabDetail();
+
+    fireEvent.click(await screen.findByTestId('lab-start-button'));
+    const startDialog = await screen.findByTestId('lab-start-dialog');
+    expect(startDialog).toHaveTextContent('net-dojo-sandbox');
+    expect(startDialog).toHaveTextContent('Open terminal sessions close');
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
+
+    fireEvent.click(await screen.findByTestId('lab-reset-button'));
+    const resetDialog = await screen.findByTestId('lab-reset-dialog');
+    expect(resetDialog).toHaveTextContent('net-dojo-sandbox');
+    expect(resetDialog).toHaveTextContent('Open terminal sessions close');
+    expect(resetDialog).toHaveTextContent('client, server');
+  });
+
+  it('shows dind-specific Restart and Reset dialogs for module 11 labs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'running', imageTag: 'docker:29-dind', startedAt: null },
+            k8s: { state: 'absent', imageTag: null, startedAt: null },
+          });
+        }
+        return jsonResponse(200, {
+          ...sampleDetail,
+          id: 'docker-bridge-ports',
+          module: 11,
+          nodes: [],
+          attempt: { ...sampleDetail.attempt, started: true },
+        });
+      })
+    );
+    renderLabDetail('docker-bridge-ports');
+
+    fireEvent.click(await screen.findByTestId('lab-start-button'));
+    const startDialog = await screen.findByTestId('lab-start-dialog');
+    expect(startDialog).toHaveTextContent('net-dojo-dind');
+    expect(startDialog).toHaveTextContent('net-dojo-dind-cache');
+    expect(startDialog).not.toHaveTextContent('net-dojo-sandbox');
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
+
+    fireEvent.click(await screen.findByTestId('lab-reset-button'));
+    const resetDialog = await screen.findByTestId('lab-reset-dialog');
+    expect(resetDialog).toHaveTextContent('net-dojo-dind');
+    expect(resetDialog).toHaveTextContent('net-dojo-dind-cache');
+    expect(resetDialog).toHaveTextContent('Open terminal sessions stay open');
+    expect(resetDialog).not.toHaveTextContent('net-dojo-sandbox');
+    expect(resetDialog).not.toHaveTextContent('Open terminal sessions close');
+  });
+
+  it('shows k8s-specific Restart and Reset dialogs for module 12 labs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: null },
+          });
+        }
+        return jsonResponse(200, {
+          ...sampleDetail,
+          id: 'service-kube-proxy',
+          module: 12,
+          nodes: [],
+          attempt: { ...sampleDetail.attempt, started: true },
+        });
+      })
+    );
+    renderLabDetail('service-kube-proxy');
+
+    fireEvent.click(await screen.findByTestId('lab-start-button'));
+    const startDialog = await screen.findByTestId('lab-start-dialog');
+    expect(startDialog).toHaveTextContent('lab-*');
+    expect(startDialog).toHaveTextContent('net-dojo-k8s');
+    expect(startDialog).not.toHaveTextContent('net-dojo-sandbox');
+    fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
+
+    fireEvent.click(await screen.findByTestId('lab-reset-button'));
+    const resetDialog = await screen.findByTestId('lab-reset-dialog');
+    expect(resetDialog).toHaveTextContent('lab-*');
+    expect(resetDialog).toHaveTextContent('net-dojo-k8s');
+    expect(resetDialog).toHaveTextContent('Open terminal sessions stay open');
+    expect(resetDialog).not.toHaveTextContent('net-dojo-sandbox');
+    expect(resetDialog).not.toHaveTextContent('Open terminal sessions close');
+  });
 });
