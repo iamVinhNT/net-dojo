@@ -31,3 +31,5 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 | Thời điểm | Việc | nproc | load1 | MemAvailable | Worker đang chạy |
 |---|---|---|---|---|---|
 | 2026-12-19 13:45 | Start H1, H3, H4 và D2 vòng 3; H2 chờ H1 | 22 | 5,95 | 13 GiB | 0 |
+| 2026-12-19 14:30 | H1 xong (`0028410`), start review H1 (correctness, sandbox-isolation); start H2 trên nhánh `iamVinhNT/sh-api` | 22 | 14,5 | 9 GiB | `sh-web`, `sh-content`, `sh-int` |
+| 2026-12-19 14:40 | H3 xong (`1426775`), start review H3 (correctness, UI); e2e chạy qua `flock /var/tmp/net-dojo-e2e.lock` vì cổng 5280 dùng chung | 22 | — | — | `sh-content`, `sh-int` |
