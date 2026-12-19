@@ -1,5 +1,5 @@
 id: m01-subnet-debug
-title: "Chẩn đoán sự cố sai subnet mask"
+title: "Sự cố app không kết nối được tới db dù đã có default gateway"
 module: 1
 competencies:
   - net.1.subnet-debug

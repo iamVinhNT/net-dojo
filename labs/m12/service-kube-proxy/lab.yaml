@@ -17,6 +17,7 @@ objectives:
 setup:
   steps:
     - node: workstation
+      timeoutSec: 210
       argv:
         - /bin/sh
         - -c

@@ -17,6 +17,7 @@ objectives:
 setup:
   steps:
     - node: workstation
+      timeoutSec: 210
       argv:
         - /bin/sh
         - -c
@@ -110,8 +111,8 @@ checks:
     timeoutMs: 5000
     retryMs: 2000
   - id: fqdn-http-ok
-    description: "Pod client gọi được Service api-svc qua tên đầy đủ (FQDN) api-svc.lab-dns-inc.svc.cluster.local"
-    failMessage: "Pod client không gọi được FQDN api-svc.lab-dns-inc.svc.cluster.local"
+    description: "Pod client gọi được Service api-svc qua tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local"
+    failMessage: "Pod client không gọi được tên đầy đủ api-svc.lab-dns-inc.svc.cluster.local"
     type: exec-output
     node: workstation
     argv:
@@ -133,8 +134,8 @@ checks:
     timeoutMs: 10000
     retryMs: 2000
   - id: no-shortcuts
-    description: "Pod client không bật hostNetwork và không sửa /etc/hosts để đi tắt"
-    failMessage: "Không được bật hostNetwork trên client hoặc ghi cứng api-svc vào /etc/hosts"
+    description: "Pod client không bật hostNetwork, không sửa trực tiếp /etc/hosts hay /etc/resolv.conf và không sửa CoreDNS Corefile"
+    failMessage: "Không được bật hostNetwork trên client, ghi cứng api-svc vào /etc/hosts, sửa trực tiếp /etc/resolv.conf hay sửa CoreDNS Corefile"
     type: exec-output
     node: workstation
     argv:
@@ -152,6 +153,32 @@ checks:
         [ -n "$cip" ]
         # glibc matches /etc/hosts names case-insensitively, so match the name the same way.
         if $K -n lab-dns-inc exec client -- grep -qiF -e api-svc -e "$cip" /etc/hosts; then
+          exit 1
+        fi
+        # Ensure /etc/resolv.conf matches the Pod spec (reject direct edits inside the container).
+        dns_policy=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsPolicy}')
+        spec_searches=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsConfig.searches[*]}')
+        spec_ns=$($K -n lab-dns-inc get pod client -o jsonpath='{.spec.dnsConfig.nameservers[*]}')
+        resolv=$($K -n lab-dns-inc exec client -- cat /etc/resolv.conf)
+        resolv_searches=$(printf '%s\n' "$resolv" | awk '/^search[[:space:]]/{for(i=2;i<=NF;i++) printf "%s%s", (c++?" ":""), $i}')
+        resolv_ns=$(printf '%s\n' "$resolv" | awk '/^nameserver[[:space:]]/{printf "%s%s", (c++?" ":""), $2}')
+        case "$dns_policy" in
+          None)
+            [ "$resolv_searches" = "$spec_searches" ]
+            [ "$resolv_ns" = "$spec_ns" ]
+            ;;
+          ClusterFirst|"")
+            case "$resolv_searches" in
+              "lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local"*) ;;
+              *) exit 1 ;;
+            esac
+            ;;
+        esac
+        # Ensure CoreDNS Corefile was not modified with shortcuts.
+        corefile=$($K -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+        [ -n "$corefile" ]
+        printf '%s\n' "$corefile" | grep -qE '^[[:space:]]*kubernetes cluster\.local\b'
+        if printf '%s\n' "$corefile" | grep -qiE '\b(rewrite|hosts|template)\b|lab-dns-inc|api-svc|wrong-ns'; then
           exit 1
         fi
         echo "NO_SHORTCUT_OK"

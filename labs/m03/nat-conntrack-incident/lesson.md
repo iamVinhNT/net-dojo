@@ -1,4 +1,4 @@
-# Sự cố mất kết nối ra ngoài do cấu hình sai rule NAT
+# Sự cố client không kết nối được tới dịch vụ bên ngoài
 
 ## 1. Bối cảnh sự cố
 
