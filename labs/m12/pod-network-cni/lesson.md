@@ -25,7 +25,7 @@ Trong mô hình mạng của Kubernetes, mọi Pod trong cluster đều có mộ
 
 Trong terminal `workstation`, bạn có thể kiểm tra cấu trúc mạng Pod và node bằng `kubectl`:
 
-1. Xem `PodCIDR` của từng node và địa chỉ IP nội bộ (`INTERNAL-IP` trên mạng `net-dojo-kind`, dải `10.200.x`):
+1. Xem `PodCIDR` của từng node và địa chỉ IP nội bộ (`INTERNAL-IP` trên mạng `net-dojo-kind`):
 
 ```sh
 kubectl get nodes -o wide
@@ -44,12 +44,12 @@ kubectl -n lab-pod-cni get pod web -o wide
 [
   {
     "dst": "10.244.0.0/24",
-    "gateway": "10.200.x.y",
+    "gateway": "<IP_node_control_plane>",
     "dev": "eth0"
   },
   {
     "dst": "10.244.2.0/24",
-    "gateway": "10.200.x.z",
+    "gateway": "<IP_node_worker2>",
     "dev": "eth0"
   },
   {
@@ -60,16 +60,18 @@ kubectl -n lab-pod-cni get pod web -o wide
 ]
 ```
 
-Trong đó các route `10.244.<n>.0/24` qua `gateway` `10.200.x.*` dẫn tới `PodCIDR` của hai node khác, còn các route `/32` với `scope: "host"` trỏ thẳng ra giao diện `veth...` của từng Pod đang chạy trên chính node đó.
+Trong đó các route `10.244.<n>.0/24` qua `gateway` là IP của node trên mạng `net-dojo-kind` (tùy cấu hình Docker pool trên máy, ví dụ dải `10.200.x.*`) dẫn tới `PodCIDR` của hai node khác, còn các route `/32` với `scope: "host"` trỏ thẳng ra giao diện `veth...` của từng Pod đang chạy trên chính node đó.
 
 ## 3. Nhiệm vụ
 
 Trong namespace `lab-pod-cni`:
 
 1. Kiểm tra node mà Pod `web` đang chạy.
-2. **(Quan sát)** Mở bảng xem node `ip-route` để đối chiếu `PodCIDR` và gateway `10.200.x.*` của các node.
+2. **(Quan sát)** Mở bảng xem node `ip-route` để đối chiếu `PodCIDR` và gateway (IP node trên `net-dojo-kind`, ví dụ `10.200.x.*`) của các node.
 3. Tạo một Pod tên **`client`** dùng image `busybox:1.37` (với `imagePullPolicy: Never` và lệnh `sleep 3600`) được lập lịch lên **node khác node của `web`** (dùng `spec.nodeName`, và **không** bật `hostNetwork: true`).
 4. Xác nhận `client` nhận IP thuộc `PodCIDR` của node mới và gọi HTTP thành công tới Pod IP của `web` trên cổng `80`.
+
+*(Lưu ý về `imagePullPolicy: Never`: cluster chạy offline không có Internet; chỉ có `busybox:1.37` và `nginx:1.30.9-alpine` được nạp sẵn trên mọi node, mọi image khác sẽ báo lỗi `ErrImageNeverPull`.)*
 
 Ví dụ manifest (thay `<node-khac>` bằng tên một node khác với node của `web`):
 
@@ -105,4 +107,5 @@ Kết quả mong đợi: `web` và `client` nằm trên hai node khác nhau, c�
 - Kubernetes Docs — Cluster Networking: https://kubernetes.io/docs/concepts/cluster-administration/networking/
 - Kubernetes Docs — Network Plugins (CNI & container runtime): https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
 - Kubernetes Docs — Pods: https://kubernetes.io/docs/concepts/workloads/pods/
+- Kubernetes Docs — Images (`imagePullPolicy: Never`): https://kubernetes.io/docs/concepts/containers/images/
 - kind Docs — Configuration & Networking (kindnet): https://kind.sigs.k8s.io/docs/user/configuration/#networking

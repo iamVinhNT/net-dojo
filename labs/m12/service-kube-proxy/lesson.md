@@ -34,8 +34,10 @@ map service-ips { <clusterIP> . tcp . 80 : goto service-<hash>-lab-svc-kp/web-sv
 Và bên trong chain `service-<hash>-lab-svc-kp/web-svc/tcp/http`, `kube-proxy` dùng biểu thức chọn ngẫu nhiên để DNAT tới các Pod backend:
 
 ```text
-dnat ip to numgen random mod 2 map { 0 : <podIP_1> . 80, 1 : <podIP_2> . 80 }
+meta l4proto tcp dnat ip addr . port to numgen random mod 2 map { 0 : <podIP_1> . 80, 1 : <podIP_2> . 80 }
 ```
+
+*(Lưu ý: khi `nft list ruleset` in lại quy tắc đã nạp trong kernel, lệnh có thể hiển thị gọn thành `dnat ip to numgen random mod 2 map { ... }`.)*
 
 ## 3. Nhiệm vụ
 
@@ -43,7 +45,7 @@ Trong namespace `lab-svc-kp`:
 
 1. Kiểm tra lại nhãn của Deployment `backend` và selector hiện tại của Service `web-svc`.
 2. Sửa `spec.selector.app` của Service `web-svc` thành **`backend`** để Service chọn đúng các Pod của `backend` (giữ nguyên kiểu ClusterIP).
-3. **(Quan sát)** Mở bảng xem node **`nft-ruleset`** và quan sát `table ip kube-proxy` đã chuyển `web-svc` từ `no-endpoint-services` sang `service-ips` với rule `dnat ip to numgen random mod 2 ...`.
+3. **(Quan sát)** Mở bảng xem node **`nft-ruleset`** và quan sát `table ip kube-proxy` đã chuyển `web-svc` từ `no-endpoint-services` sang `service-ips` với rule `meta l4proto tcp dnat ip addr . port to numgen random mod 2 ...` (hiển thị gọn trong `nft list ruleset` là `dnat ip to numgen random mod 2 ...`).
 4. Kiểm tra kết nối HTTP từ Pod `client` tới `http://web-svc/`.
 
 ## 4. Cách tự kiểm tra

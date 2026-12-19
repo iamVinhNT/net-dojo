@@ -4,7 +4,7 @@
 
 Trong namespace `lab-dns-inc`, Deployment `api` và Service `api-svc` đang hoạt động bình thường. Tuy nhiên, ứng dụng chạy trên Pod `client` báo lỗi không phân giải được tên miền nội bộ khi gọi `http://api-svc/` hoặc `http://api-svc.lab-dns-inc/`.
 
-Khi kiểm tra nhanh, nếu gọi bằng tên đầy đủ (**FQDN** — *Fully Qualified Domain Name*, tức tên miền đầy đủ kết thúc ở miền gốc cụm) là `http://api-svc.lab-dns-inc.svc.cluster.local/`, kết nối vẫn thành công.
+Khi kiểm tra nhanh, nếu gọi bằng tên đầy đủ (**FQDN** — *Fully Qualified Domain Name*, tức tên miền đầy đủ tới miền gốc DNS, có dấu chấm `.` cuối cùng) là `http://api-svc.lab-dns-inc.svc.cluster.local./`, kết nối vẫn thành công.
 
 Để hiểu chuyện gì đang xảy ra, cần nắm hai thành phần của DNS trong Kubernetes:
 
@@ -37,7 +37,7 @@ kubectl -n lab-dns-inc exec client -- wget -qO- -T 3 http://api-svc.lab-dns-inc.
 
 Tìm nguyên nhân và khôi phục cấu hình phân giải tên miền cho Pod `client` trong namespace `lab-dns-inc` để cả `http://api-svc/` lẫn `http://api-svc.lab-dns-inc/` đều truy cập thành công qua CoreDNS.
 
-*(Lưu ý: một số trường cấu hình DNS trên Pod đang chạy là bất biến sau khi tạo, nên bạn có thể xóa Pod `client` và tạo lại với image `busybox:1.37`, `imagePullPolicy: Never`. Không bật `hostNetwork` và không thêm ánh xạ vào `/etc/hosts`.)*
+*(Lưu ý: một số trường cấu hình DNS trên Pod đang chạy là bất biến sau khi tạo, nên bạn có thể xóa Pod `client` và tạo lại với image `busybox:1.37`, `imagePullPolicy: Never`. Cluster chạy offline không có Internet; chỉ có `busybox:1.37` và `nginx:1.30.9-alpine` được nạp sẵn trên mọi node, image khác sẽ báo `ErrImageNeverPull`. Không bật `hostNetwork` và không thêm ánh xạ vào `/etc/hosts`.)*
 
 ## 4. Cách tự kiểm tra
 
@@ -54,3 +54,4 @@ Kết quả mong đợi: cả hai lệnh `wget` đều trả về `Welcome to ng
 - Kubernetes Docs — DNS for Services and Pods: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
 - CoreDNS Docs — kubernetes plugin: https://coredns.io/plugins/kubernetes/
 - Linux man-pages — `resolv.conf(5)`: https://man7.org/linux/man-pages/man5/resolv.conf.5.html
+- Kubernetes Docs — Images (`imagePullPolicy: Never`): https://kubernetes.io/docs/concepts/containers/images/
