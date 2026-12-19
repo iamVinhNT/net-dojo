@@ -141,7 +141,7 @@ let isShuttingDown = false;
 let nextPortCursor = BASE_TTYD_PORT;
 
 const sessions = new Map<string, TerminalSession>();
-const reservedPorts = new Set<number>();
+const reservedPorts = new Map<number, EnvName>();
 
 export function _setDockerOpsForTesting(ops: Partial<DockerTerminalOps> | null): void {
   activeDockerOps = ops ? { ...defaultDockerOps, ...ops } : defaultDockerOps;
@@ -237,7 +237,7 @@ export function buildWorkstationTtydExecArgs(opts: {
 }
 
 function allocatePort(): number {
-  const used = new Set<number>(reservedPorts);
+  const used = new Set<number>(reservedPorts.keys());
   for (const s of sessions.values()) {
     used.add(s.port);
   }
@@ -359,7 +359,7 @@ async function teardownSession(
     try {
       await activeDockerOps.killTtyd(session.containerName, session.ip, session.port);
     } catch {
-      reservedPorts.add(session.port);
+      reservedPorts.set(session.port, session.env);
     }
   }
 }
@@ -485,7 +485,7 @@ export async function startSession(
     const ready = await waitForTtyd(ip, port);
     if (!ready) {
       // A ttyd that may still listen keeps its port out of the pool.
-      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => void reservedPorts.add(port));
+      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => void reservedPorts.set(port, env));
       throw new TerminalStartFailedError('ttyd did not start listening within timeout');
     }
 
@@ -493,7 +493,7 @@ export async function startSession(
     // registered, so re-check and do not leave a shell open after the exam ended.
     if (exam && !examOwner()) {
       // A ttyd that may still listen keeps its port out of the pool.
-      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => void reservedPorts.add(port));
+      await activeDockerOps.killTtyd(containerName, ip, port).catch(() => void reservedPorts.set(port, env));
       throw new EnvNotReadyError('The exam ended while the terminal was starting');
     }
 
@@ -659,9 +659,18 @@ export async function closeAllSessions(opts: { killProcesses?: boolean } = {}): 
   reservedPorts.clear();
 }
 
+export function clearReservedPortsForEnv(env: EnvName): void {
+  for (const [port, ownerEnv] of reservedPorts.entries()) {
+    if (ownerEnv === env) {
+      reservedPorts.delete(port);
+    }
+  }
+}
+
 /**
  * Closes only sandbox terminal sessions immediately (called before Delete removes the sandbox container).
  * Must not acquire the sandbox lock because callers already hold it.
+ * Call `clearReservedPortsForEnv('sandbox')` only after the container delete succeeds.
  */
 export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
   await closeSessionsWhere((s) => s.env === 'sandbox', opts);
@@ -670,6 +679,7 @@ export async function closeSandboxSessions(opts: { killProcesses?: boolean } = {
 /**
  * Closes only dind terminal sessions immediately (called before Delete removes the dind container).
  * Must not acquire the sandbox lock because callers already hold it.
+ * Call `clearReservedPortsForEnv('dind')` only after the container delete succeeds.
  */
 export async function closeDindSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
   await closeSessionsWhere((s) => s.env === 'dind', opts);
@@ -678,6 +688,7 @@ export async function closeDindSessions(opts: { killProcesses?: boolean } = {}):
 /**
  * Closes only k8s workstation terminal sessions immediately (called before Delete removes the cluster).
  * Must not acquire the sandbox lock because callers already hold it.
+ * Call `clearReservedPortsForEnv('k8s')` only after the container delete succeeds.
  */
 export async function closeK8sSessions(opts: { killProcesses?: boolean } = {}): Promise<void> {
   await closeSessionsWhere((s) => s.env === 'k8s', opts);

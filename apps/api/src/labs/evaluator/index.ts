@@ -535,7 +535,7 @@ function evalResource(
   if (name !== undefined) {
     let resource: unknown | null;
     if (res.code !== 0) {
-      if (res.stderr.includes('(NotFound)') && res.stderr.includes(name)) {
+      if (res.stderr.includes('(NotFound)') && res.stderr.includes(`"${name}" not found`)) {
         resource = null;
       } else {
         return infraErrorResult(check, `Check could not run: kubectl get ${targetDesc} exited with code ${res.code}`);

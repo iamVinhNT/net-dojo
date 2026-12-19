@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@net-dojo/shared';
 import { findRepoRoot } from '../src/config/paths.js';
+import { ExamEngine } from '../src/exam/index.js';
 import { clearLabCache, reloadLabs } from '../src/labs/loader/index.js';
 import {
   LabRuntime,
@@ -18,6 +19,9 @@ import {
   buildWorkstationTtydExecArgs,
   closeAllSessions,
   closeSandboxSessions,
+  closeDindSessions,
+  closeK8sSessions,
+  clearReservedPortsForEnv,
   getSession,
   listSessions,
   startSession,
@@ -176,5 +180,151 @@ describe('Workstation terminal & session cleanup (T12)', () => {
     } finally {
       await server.close();
     }
+  });
+
+  it('starting an exam closes both dind and workstation terminal sessions via default hook', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    const k8sLab = labs.find((l) => l.id === 'fixture-k8s')!;
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(dataDir, 'progress.json')),
+      dind: {
+        names: { container: 'net-dojo-dind', network: 'net-dojo-dind-net', volume: 'net-dojo-dind-cache' },
+        ensureDind: async () => {},
+        resetDindWorkload: async () => {},
+        runDindSteps: async () => {},
+      },
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
+        workstationState: async () => 'running',
+        resetNamespaces: async () => {},
+        runWorkstationSteps: async () => {},
+      },
+    });
+    setLabRuntime(runtime);
+
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.22.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => {},
+    });
+    _setSessionOptionsForTesting({
+      waitForTtyd: async () => true,
+      examOwner: () => null,
+    });
+
+    const server = buildServer({ logger: false });
+    const mockExam = {
+      id: 'mock-1',
+      title: 'Mock 1',
+      minutes: 60 as const,
+      passPercent: 70 as const,
+      incidents: [{ lab: k8sLab.id, weight: 1 }],
+      dir: dataDir,
+      labs: [k8sLab],
+    };
+    const engine = new ExamEngine({
+      getMocks: () => [mockExam],
+      file: path.join(dataDir, 'exam.json'),
+      startSandbox: async () => {},
+      deleteSandbox: async () => {},
+      onSandboxTaken: () => runtime.onSandboxDeleted(),
+    });
+
+    try {
+      await runtime.startLab('fixture-dind');
+      const dindSession = await startSession('dind', 'dind');
+      expect(getSession(dindSession.id)).toBeDefined();
+
+      engine.start('mock-1');
+      await engine.whenStarted();
+      expect(getSession(dindSession.id)).toBeUndefined();
+
+      await runtime.startLab('fixture-k8s');
+      const k8sSession = await startSession('k8s', 'workstation');
+      expect(getSession(k8sSession.id)).toBeDefined();
+
+      await engine.abandon();
+      engine.start('mock-1');
+      await engine.whenStarted();
+      expect(getSession(k8sSession.id)).toBeUndefined();
+      expect(listSessions()).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('clearReservedPortsForEnv frees only its own env ports and leaves others reserved', async () => {
+    const labs = reloadLabs(FIXTURES_DIR);
+    const runtime = new LabRuntime({
+      getLabs: () => labs,
+      progress: new ProgressStore(path.join(dataDir, 'progress.json')),
+      dind: {
+        names: { container: 'net-dojo-dind', network: 'net-dojo-dind-net', volume: 'net-dojo-dind-cache' },
+        ensureDind: async () => {},
+        resetDindWorkload: async () => {},
+        runDindSteps: async () => {},
+      },
+      k8s: {
+        clusterName: 'net-dojo-k8s',
+        networkName: 'net-dojo-kind',
+        workstationContainer: 'net-dojo-workstation',
+        clusterState: async () => ({ state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: '2026-12-17T00:00:00Z' }),
+        workstationState: async () => 'running',
+        resetNamespaces: async () => {},
+        runWorkstationSteps: async () => {},
+      },
+    });
+    setLabRuntime(runtime);
+
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.22.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => {
+        throw new Error('kill failed');
+      },
+    });
+    _setSessionOptionsForTesting({ waitForTtyd: async () => true, examOwner: () => null });
+
+    await runtime.startLab('fixture-dind');
+    const dindSession = await startSession('dind', 'dind');
+    await closeDindSessions();
+
+    await runtime.startLab('fixture-k8s');
+    const k8sSession = await startSession('k8s', 'workstation');
+    await closeK8sSessions();
+
+    // Freeing dind ports must NOT free k8sSession.port
+    clearReservedPortsForEnv('dind');
+    _setDockerOpsForTesting({
+      containerState: async () => 'running',
+      containerIp: async () => '172.22.0.5',
+      execDetached: async () => {},
+      killTtyd: async () => {},
+    });
+
+    const portsAfterDindClear: number[] = [];
+    for (let i = 0; i < 99; i++) {
+      const s = await startSession('k8s', 'workstation');
+      portsAfterDindClear.push(s.port);
+      await closeK8sSessions();
+    }
+    expect(portsAfterDindClear).toContain(dindSession.port);
+    expect(portsAfterDindClear).not.toContain(k8sSession.port);
+
+    // Freeing k8s ports now frees k8sSession.port
+    clearReservedPortsForEnv('k8s');
+    const portsAfterK8sClear: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      const s = await startSession('k8s', 'workstation');
+      portsAfterK8sClear.push(s.port);
+      await closeK8sSessions();
+    }
+    expect(portsAfterK8sClear).toContain(k8sSession.port);
   });
 });

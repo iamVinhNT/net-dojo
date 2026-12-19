@@ -33,13 +33,19 @@ import {
   DEFAULT_WORKSTATION_CONTAINER,
   buildWorkstationImage,
   deleteWorkstation,
+  ensureEnvoyGatewayManifest,
   ensureWorkstation,
   workstationState,
 } from '../env/workstation.js';
 import { findRunningJobForEnv, listJobs, startEnvJob } from '../jobs/index.js';
 import { LabRuntimeError, getLabRuntime, withSandboxLock } from '../labs/runtime/index.js';
 import { createApiError } from '../server/errors.js';
-import { closeDindSessions, closeK8sSessions, closeSandboxSessions } from '../terminal/index.js';
+import {
+  clearReservedPortsForEnv,
+  closeDindSessions,
+  closeK8sSessions,
+  closeSandboxSessions,
+} from '../terminal/index.js';
 import { run } from '../tools/exec.js';
 import { toolBinaryAbsent, toolPath } from '../tools/index.js';
 import type { RouteDefinition } from './registry.js';
@@ -59,12 +65,14 @@ export function _setListKindNodesForTesting(fn: (() => Promise<KindNodeName[]>) 
 }
 
 export interface CreateK8sDeps {
+  ensureEnvoyGatewayManifest: typeof ensureEnvoyGatewayManifest;
   buildWorkstationImage: typeof buildWorkstationImage;
   ensureWorkstation: typeof ensureWorkstation;
   installEnvoyGateway: typeof installEnvoyGateway;
 }
 
 const defaultCreateK8sDeps: CreateK8sDeps = {
+  ensureEnvoyGatewayManifest,
   buildWorkstationImage,
   ensureWorkstation,
   installEnvoyGateway,
@@ -221,17 +229,22 @@ export const postK8sEnvRoute: RouteDefinition<unknown, unknown, unknown, unknown
       K8S_JOB_CREATE,
       'Create Kubernetes cluster',
       async (ctx) => {
+        ctx.emitStatus('Verifying Envoy Gateway manifest');
+        await deps.ensureEnvoyGatewayManifest({ onLog: (msg) => ctx.emitLine(msg) });
         ctx.emitStatus('Ensuring kind network');
         await ensureKindNetwork();
         await createClusterRunner(ctx);
         ctx.emitStatus('Building workstation image');
         await deps.buildWorkstationImage({ onLog: (msg) => ctx.emitLine(msg) });
         ctx.emitStatus('Starting workstation');
-        await deps.ensureWorkstation({
+        const wsRecreated = await deps.ensureWorkstation({
           container: DEFAULT_WORKSTATION_CONTAINER,
           network: DEFAULT_KIND_NETWORK,
           kubeconfigPath: defaultKubeconfigPath(),
         });
+        if (wsRecreated) {
+          clearReservedPortsForEnv('k8s');
+        }
         ctx.emitStatus('Installing Envoy Gateway');
         await deps.installEnvoyGateway({
           container: DEFAULT_WORKSTATION_CONTAINER,
@@ -265,6 +278,7 @@ async function deleteSandboxEnv(): Promise<void> {
     try {
       await closeSandboxSessions();
       await deleteSandbox();
+      clearReservedPortsForEnv('sandbox');
     } finally {
       getLabRuntime().onSandboxDeleted();
     }
@@ -276,6 +290,7 @@ async function deleteDindEnv(): Promise<void> {
     try {
       await closeDindSessions();
       await deleteDind();
+      clearReservedPortsForEnv('dind');
     } finally {
       getLabRuntime().onDindDeleted();
     }
@@ -302,6 +317,7 @@ async function deleteK8sEnv(): Promise<void> {
         ctx.emitStatus('Deleting workstation');
         await deleteWorkstation(DEFAULT_WORKSTATION_CONTAINER);
         await deleteClusterRunner(ctx);
+        clearReservedPortsForEnv('k8s');
       },
     );
     if (alreadyRunning) {
@@ -407,9 +423,8 @@ export const getKindNodeViewRoute: RouteDefinition<KindNodeViewParams, unknown, 
     }
 
     const argv = KIND_NODE_VIEW_ARGV[view];
-    const maxBuffer = NODE_VIEW_MAX_BYTES + 64 * 1024;
+    const maxBuffer = NODE_VIEW_MAX_BYTES + 128 * 1024;
     let rawStdout: string;
-    let maxBufferHit = false;
     try {
       const res = await executeDocker(['exec', node, ...argv], {
         timeoutMs: 15_000,
@@ -419,13 +434,12 @@ export const getKindNodeViewRoute: RouteDefinition<KindNodeViewParams, unknown, 
     } catch (err) {
       if (err instanceof ProcessError && err.stderr.startsWith('maxBuffer exceeded')) {
         rawStdout = err.stdout;
-        maxBufferHit = true;
       } else {
         throw err;
       }
     }
     const rawBuf = Buffer.from(rawStdout, 'utf8');
-    const truncated = maxBufferHit || rawBuf.byteLength > NODE_VIEW_MAX_BYTES;
+    const truncated = rawBuf.byteLength > NODE_VIEW_MAX_BYTES;
     const output =
       rawBuf.byteLength > NODE_VIEW_MAX_BYTES
         ? rawBuf.subarray(0, NODE_VIEW_MAX_BYTES).toString('utf8')

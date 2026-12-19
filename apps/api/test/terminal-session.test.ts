@@ -15,6 +15,7 @@ import {
   closeAllSessions,
   closeDindSessions,
   closeSandboxSessions,
+  clearReservedPortsForEnv,
   listSessions,
   startSession,
   stopSession,
@@ -385,9 +386,11 @@ describe('Terminal Session Manager', () => {
 
       const s1 = await startSession('sandbox', 'client');
       await stopSession(s1.id);
-      await closeAllSessions();
+      await closeSandboxSessions();
+      // Port must still be reserved until container delete succeeds
+      clearReservedPortsForEnv('sandbox');
 
-      // Now 100 ports should be available again (s1.port was freed by closeAllSessions)
+      // Now 100 ports should be available again (s1.port was freed after sandbox delete)
       _setDockerOpsForTesting({
         containerState: async () => 'running',
         containerIp: async () => '172.18.0.5',

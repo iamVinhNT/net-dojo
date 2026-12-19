@@ -57,11 +57,13 @@ export class DindError extends Error {
   }
 }
 
-const NO_SUCH = /\bNo such (container|object|network|volume)\b|\bnot found\b/i;
+const NO_SUCH = /\bNo such (container|object|network|volume)\b/i;
+const NO_SUCH_CONTAINER_OR_NET = /\bNo such (container|object|network)\b/i;
 const DIND_READY_POLL_MS = 500;
 const DIND_DEFAULT_READY_TIMEOUT_MS = 60_000;
 const BUILTIN_DIND_NETWORKS = new Set(['bridge', 'host', 'none']);
 const READY_MARKER_PATH = '/etc/net-dojo-ready';
+const DIND_HEX_ID_RE = /^[0-9a-f]{12,64}$/;
 
 /** Tracks the most recent setup/preload error per dind container name so `dindState` reports `error`. */
 const dindErrors = new Map<string, string>();
@@ -228,8 +230,9 @@ async function preloadImageIntoDind(
   onPreloadSave?: (refWithDigest: string) => void,
 ): Promise<void> {
   const refWithDigest = `${entry.ref}@${entry.digest}`;
-  const expectedId = await getHostImageId(refWithDigest);
   const dindId = await getDindImageId(container, entry.ref);
+  if (dindId === entry.digest) return;
+  const expectedId = await getHostImageId(refWithDigest);
   if (expectedId && dindId === expectedId) return;
 
   const baseDir = dataDir();
@@ -283,22 +286,24 @@ async function hasAllDindImages(
   for (const entry of Object.values(images)) {
     if (!entry.use.includes('dind')) continue;
     const id = await getDindImageId(container, entry.ref);
-    if (!id) return false;
+    if (!id || id !== entry.digest) return false;
   }
   return true;
 }
 
-async function verifyStoppedContainerConfig(
+type ContainerConfigStatus = 'ok' | 'drift' | 'unknown';
+
+async function verifyContainerConfig(
   names: DindNames,
   expectedImage: string,
-): Promise<boolean> {
+): Promise<ContainerConfigStatus> {
   try {
     const netRes = await executeDocker(
       ['network', 'inspect', '--format', '{{.Name}}\t{{.Internal}}', names.network],
       { timeoutMs: 15_000 },
     );
     const [netName, internal] = netRes.stdout.trim().split('\t');
-    if (netName !== names.network || internal !== 'true') return false;
+    if (netName !== names.network || internal !== 'true') return 'drift';
 
     const inspectRes = await executeDocker(['container', 'inspect', names.container], {
       timeoutMs: 15_000,
@@ -309,19 +314,22 @@ async function verifyStoppedContainerConfig(
       Mounts?: Array<{ Type?: string; Name?: string; Destination?: string }>;
     }>;
     const c = parsed[0];
-    if (!c) return false;
-    if (c.HostConfig?.Privileged !== true) return false;
-    if (c.HostConfig?.NetworkMode !== names.network) return false;
-    if (c.Config?.Image !== expectedImage) return false;
+    if (!c) return 'drift';
+    if (c.HostConfig?.Privileged !== true) return 'drift';
+    if (c.HostConfig?.NetworkMode !== names.network) return 'drift';
+    if (c.Config?.Image !== expectedImage) return 'drift';
     const mounts = c.Mounts ?? [];
-    if (mounts.length !== 1) return false;
+    if (mounts.length !== 1) return 'drift';
     const m = mounts[0]!;
     if (m.Type !== 'volume' || m.Name !== names.volume || m.Destination !== '/var/lib/docker') {
-      return false;
+      return 'drift';
     }
-    return true;
-  } catch {
-    return false;
+    return 'ok';
+  } catch (err) {
+    if (err instanceof ProcessError && NO_SUCH_CONTAINER_OR_NET.test(err.stderr)) {
+      return 'drift';
+    }
+    return 'unknown';
   }
 }
 
@@ -424,16 +432,19 @@ export async function ensureDind(
   const resolved = resolveDindNames(names);
   await withContainerLock(resolved.container, async () => {
     const images = opts.images ?? readImagesLock();
-    const current = await dindState(resolved, { images });
-    if (current.state === 'running') {
-      return;
-    }
-
     const dindEntry = images.dind;
     if (!dindEntry) {
       throw new Error('versions/images.lock.json is missing the "dind" entry');
     }
     const dindImage = `${dindEntry.ref}@${dindEntry.digest}`;
+    const current = await dindState(resolved, { images });
+    if (current.state === 'running') {
+      const configStatus = await verifyContainerConfig(resolved, dindImage);
+      if (configStatus !== 'drift') {
+        return;
+      }
+    }
+
     const preloadEntries = Object.entries(images).filter(([, entry]) => entry.use.includes('dind'));
 
     // Verify ttyd sha256 before creating any network, volume or container (AC5).
@@ -443,10 +454,16 @@ export async function ensureDind(
     if (current.state === 'absent') {
       await createDindContainer(resolved, dindImage);
     } else if ((await containerState(resolved.container)) === 'stopped') {
-      const configOk = await verifyStoppedContainerConfig(resolved, dindImage);
-      if (configOk) {
+      const configStatus = await verifyContainerConfig(resolved, dindImage);
+      if (configStatus === 'ok') {
         await executeDocker(['start', resolved.container], { timeoutMs: 30_000 });
       } else {
+        await removeContainer(resolved.container);
+        await createDindContainer(resolved, dindImage);
+      }
+    } else {
+      const configStatus = await verifyContainerConfig(resolved, dindImage);
+      if (configStatus === 'drift') {
         await removeContainer(resolved.container);
         await createDindContainer(resolved, dindImage);
       }
@@ -484,7 +501,7 @@ export async function resetDindWorkload(names?: Partial<DindNames>): Promise<voi
     const containerIds = psRes.stdout
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter((id) => DIND_HEX_ID_RE.test(id));
     if (containerIds.length > 0) {
       await executeDocker(['exec', container, 'docker', 'rm', '-f', ...containerIds], {
         timeoutMs: 60_000,
@@ -500,7 +517,10 @@ export async function resetDindWorkload(names?: Partial<DindNames>): Promise<voi
       .map((line) => line.trim())
       .filter(Boolean)
       .map((line) => line.split('\t'))
-      .filter(([id, name]) => Boolean(id) && !BUILTIN_DIND_NETWORKS.has(name ?? ''))
+      .filter(
+        ([id, name]) =>
+          Boolean(id) && DIND_HEX_ID_RE.test(id!) && !BUILTIN_DIND_NETWORKS.has(name ?? ''),
+      )
       .map(([id]) => id!);
     if (userNetworkIds.length > 0) {
       await executeDocker(['exec', container, 'docker', 'network', 'rm', ...userNetworkIds], {

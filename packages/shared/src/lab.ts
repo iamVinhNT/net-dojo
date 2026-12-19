@@ -176,7 +176,12 @@ const Arg = z.string().max(4096).refine((a) => !a.includes('\0'), 'Arguments mus
 export const LabFileName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/, 'File name must be a plain name under /srv/lab/<node>/');
 
 /** Runs argv inside a node through node-shell (capabilities already dropped). */
-export const ExecStep = z.strictObject({ node: NodeName, argv: z.array(Arg).min(1) });
+export const ExecStep = z.strictObject({
+  node: NodeName,
+  argv: z.array(Arg).min(1),
+  /** Optional per-step timeout in seconds (bounded ceiling: 300s). */
+  timeoutSec: z.number().int().min(1).max(300).optional(),
+});
 /** Writes a file to /srv/lab/<node>/<file> through node-shell. */
 export const FileStep = z.strictObject({ node: NodeName, file: LabFileName, content: z.string().max(64 * 1024) });
 export const Step = z.union([ExecStep, FileStep]);

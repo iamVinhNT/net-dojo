@@ -245,8 +245,28 @@ describe('env/sandbox', () => {
       }
 
       calls = [];
-      await runSteps('net-dojo-sandbox', [{ node: 'client', argv: ['/usr/bin/true'] }]);
-      expect(calls[0]?.args.slice(4)).toEqual(['/usr/local/bin/node-shell', 'client', '/usr/bin/true']);
+      await runSteps('net-dojo-sandbox', [
+        { node: 'client', argv: ['/usr/bin/true'] },
+        { node: 'client', argv: ['/usr/bin/true'], timeoutSec: 45 },
+      ]);
+      expect(calls[0]?.args.slice(4)).toEqual([
+        '/usr/local/bin/node-shell',
+        'client',
+        '/usr/bin/timeout',
+        '-k',
+        '5',
+        '30',
+        '/usr/bin/true',
+      ]);
+      expect(calls[1]?.args.slice(4)).toEqual([
+        '/usr/local/bin/node-shell',
+        'client',
+        '/usr/bin/timeout',
+        '-k',
+        '5',
+        '45',
+        '/usr/bin/true',
+      ]);
     });
 
     it('puts bridges in sw-<bridge> namespace', async () => {

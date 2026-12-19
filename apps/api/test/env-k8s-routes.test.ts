@@ -109,6 +109,10 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       runStream: () => makeStreamHandle(clusterGate),
     });
 
+    _setCreateK8sDepsForTesting({
+      ensureEnvoyGatewayManifest: async () => path.join(dataDir, 'manifests', 'envoy-gateway-install.yaml'),
+    });
+
     const server = buildServer({ logger: false });
     try {
       const first = await injectLocal(server, { method: 'POST', url: '/api/env/k8s', payload: {} });
@@ -461,6 +465,10 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       },
     });
 
+    _setCreateK8sDepsForTesting({
+      ensureEnvoyGatewayManifest: async () => path.join(dataDir, 'manifests', 'envoy-gateway-install.yaml'),
+    });
+
     const server = buildServer({ logger: false });
     try {
       const [r1, r2] = await Promise.all([
@@ -636,10 +644,35 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
         method: 'GET',
         url: '/api/env/k8s/nodes/net-dojo-k8s-control-plane/views/nft-ruleset',
       });
-      expect(capturedMaxBuffer).toBe(NODE_VIEW_MAX_BYTES + 64 * 1024);
+      expect(capturedMaxBuffer).toBe(NODE_VIEW_MAX_BYTES + 128 * 1024);
       expect(res.statusCode).toBe(200);
       expect(res.json().truncated).toBe(true);
       expect(Buffer.byteLength(res.json().output, 'utf8')).toBe(NODE_VIEW_MAX_BYTES);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('node view route reports truncated: false when stderr overflows maxBuffer but stdout was not cut', async () => {
+    _setListKindNodesForTesting(async () => ['net-dojo-k8s-control-plane']);
+    setDockerRunner(async (_cmd, _args, opts): Promise<RunResult> => {
+      throw new ProcessError(
+        'Command failed',
+        1,
+        'short stdout output\n',
+        `maxBuffer exceeded (${opts?.maxBuffer} bytes)`,
+      );
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const res = await injectLocal(server, {
+        method: 'GET',
+        url: '/api/env/k8s/nodes/net-dojo-k8s-control-plane/views/nft-ruleset',
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().truncated).toBe(false);
+      expect(res.json().output).toBe('short stdout output\n');
     } finally {
       await server.close();
     }
@@ -677,6 +710,7 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       return { exitCode: 1, stdout: '', stderr: 'No such container' };
     });
 
+    let clusterCreated = false;
     setKindRunner({
       toolBinaryAbsent: () => false,
       toolPath: () => '/fake/kind',
@@ -695,23 +729,29 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
           return { exitCode: 0, stdout: 'apiVersion: v1\nkind: Config\nclusters: []\n', stderr: '' };
         }
         if (args[0] === 'get' && args[1] === 'nodes') {
-          return { exitCode: 0, stdout: 'net-dojo-k8s-control-plane\n', stderr: '' };
+          return { exitCode: 0, stdout: clusterCreated ? 'net-dojo-k8s-control-plane\n' : '', stderr: '' };
         }
         return { exitCode: 0, stdout: '', stderr: '' };
       },
       runStream: () => {
+        clusterCreated = true;
         order.push('cluster:create');
         return makeStreamHandle(Promise.resolve(0));
       },
     });
 
     _setCreateK8sDepsForTesting({
+      ensureEnvoyGatewayManifest: async () => {
+        order.push('manifest:verify');
+        return path.join(dataDir, 'manifests', 'envoy-gateway-install.yaml');
+      },
       buildWorkstationImage: async () => {
         order.push('workstation:build');
         return { tag: 'net-dojo-workstation:0123456789abcdef', hash: '0123456789abcdef', built: false };
       },
       ensureWorkstation: async () => {
         order.push('workstation:ensure');
+        return true;
       },
       installEnvoyGateway: async (opts) => {
         order.push(`gateway:install:${opts?.container}`);
@@ -728,11 +768,45 @@ describe('/api/env/k8s, /api/jobs, node views, and exam gate (T12)', () => {
       await job!.promise;
       expect(job!.state, job!.error).toBe('succeeded');
       expect(order).toEqual([
+        'manifest:verify',
         'cluster:create',
         'workstation:build',
         'workstation:ensure',
         'gateway:install:net-dojo-workstation',
       ]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('POST /api/env/k8s fails before creating the cluster when Envoy Gateway manifest checksum fails', async () => {
+    let createCalled = false;
+    setKindRunner({
+      toolBinaryAbsent: () => false,
+      toolPath: () => '/fake/kind',
+      run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      runStream: () => {
+        createCalled = true;
+        return makeStreamHandle(Promise.resolve(0));
+      },
+    });
+    _setCreateK8sDepsForTesting({
+      ensureEnvoyGatewayManifest: async () => {
+        throw new Error('Checksum mismatch for envoy-gateway-install');
+      },
+    });
+
+    const server = buildServer({ logger: false });
+    try {
+      const res = await injectLocal(server, { method: 'POST', url: '/api/env/k8s', payload: {} });
+      expect(res.statusCode).toBe(202);
+      const { jobId } = res.json() as { jobId: string };
+      const job = listJobs().find((j) => j.id === jobId);
+      expect(job).toBeDefined();
+      await job!.promise.catch(() => {});
+      expect(job!.state).toBe('failed');
+      expect(job!.error).toContain('Checksum mismatch');
+      expect(createCalled).toBe(false);
     } finally {
       await server.close();
     }

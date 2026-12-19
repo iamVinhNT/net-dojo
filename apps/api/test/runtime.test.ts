@@ -506,7 +506,17 @@ describe('LabRuntime', () => {
     ]);
 
     expect(calls).toEqual([
-      ['exec', 'net-dojo-test-dind-c', '/usr/local/bin/docker', 'ps', '-a'],
+      [
+        'exec',
+        'net-dojo-test-dind-c',
+        '/usr/bin/timeout',
+        '-k',
+        '5',
+        '30',
+        '/usr/local/bin/docker',
+        'ps',
+        '-a',
+      ],
     ]);
   });
 });

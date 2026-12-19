@@ -8,6 +8,7 @@ import {
   subscribe,
   shutdownJobs,
   resetJobManager,
+  MAX_JOB_ERROR_BYTES,
   RING_BUFFER_CAPACITY,
   RING_BUFFER_MAX_BYTES,
   JobId,
@@ -194,15 +195,18 @@ describe('Job Manager', () => {
       expect(job.events[job.events.length - 1]?.kind).toBe('done');
     });
 
-    it('truncates an oversized single event to RING_BUFFER_MAX_BYTES while preserving job.error', async () => {
-      const hugeMessage = 'e'.repeat(RING_BUFFER_MAX_BYTES + 1024);
+    it('truncates an oversized job.error by UTF-8 bytes without splitting multi-byte characters', async () => {
+      // 'é' is 2 bytes in UTF-8; repeating it exceeds MAX_JOB_ERROR_BYTES with an odd boundary test.
+      const hugeMessage = 'a' + 'é'.repeat(MAX_JOB_ERROR_BYTES);
       const job = startJob('huge-error-test', 'test', async () => {
         throw new Error(hugeMessage);
       });
 
       await expect(job.promise).rejects.toThrow();
 
-      expect(job.error).toBe(hugeMessage);
+      expect(job.error).toBeDefined();
+      expect(Buffer.byteLength(job.error!, 'utf8')).toBeLessThanOrEqual(MAX_JOB_ERROR_BYTES);
+      expect(job.error).not.toContain('\uFFFD');
       const totalBytes = job.events.reduce(
         (sum, e) => sum + Buffer.byteLength(e.text, 'utf8'),
         0,
@@ -371,16 +375,15 @@ describe('Job Manager', () => {
       expect(sub.replay[1]!.seq).toBe(job.events[0]!.seq);
     });
 
-    it('emits at most one error event followed by terminal done event even if runner emits error before throwing', async () => {
-      const job = startJob('single-error-test', 'test', async (ctx) => {
-        ctx.emit('error', 'explicit runner error');
-        throw new Error('runner threw error');
+    it('rejects ctx.emit for terminal kinds done and error', async () => {
+      const doneJob = startJob('reject-done-test', 'test', async (ctx) => {
+        expect(() => ctx.emit('done', 'nope')).toThrow(/terminal event kind "done"/);
+        expect(() => ctx.emit('error', 'nope')).toThrow(/terminal event kind "error"/);
       });
-
-      await expect(job.promise).rejects.toThrow('runner threw error');
-      const errorEvents = job.events.filter((e) => e.kind === 'error');
-      expect(errorEvents.length).toBe(1);
-      expect(job.events[job.events.length - 1]?.kind).toBe('done');
+      await doneJob.promise;
+      expect(doneJob.state).toBe('succeeded');
+      expect(doneJob.events.filter((e) => e.kind === 'error')).toHaveLength(0);
+      expect(doneJob.events.filter((e) => e.kind === 'done')).toHaveLength(1);
     });
   });
 });

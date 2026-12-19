@@ -1,4 +1,5 @@
 import {
+  ERROR_CODES,
   LabNamespace,
   type Check,
   type EnvState,
@@ -9,7 +10,7 @@ import {
   type Step,
 } from '@net-dojo/shared';
 import { progressFile } from '../../config/paths.js';
-import { executeDocker, type ContainerState } from '../../docker/index.js';
+import { executeDocker, ProcessError, type ContainerState } from '../../docker/index.js';
 import {
   DindError,
   dindState,
@@ -26,12 +27,16 @@ import {
   workstationState,
 } from '../../env/workstation.js';
 import {
+  DEFAULT_STEP_TIMEOUT_MS,
+  MAX_STEP_TIMEOUT_MS,
   SANDBOX_CONTAINER,
+  resolveStepTimeoutMs,
   sandboxState,
   startSandbox,
   type SandboxState,
   type SandboxTargetOptions,
 } from '../../env/sandbox.js';
+import { findRunningJobForEnv } from '../../jobs/index.js';
 import { ProgressStore, type ProgressLogger } from '../../progress/index.js';
 import {
   createDindRunner,
@@ -84,10 +89,15 @@ export interface K8sOps extends K8sConfig {
   resetNamespaces?: (containerName: string, namespaces: readonly string[]) => Promise<void>;
 }
 
+export { MAX_STEP_TIMEOUT_MS, resolveStepTimeoutMs };
+export const DEFAULT_DIND_STEP_TIMEOUT_MS = DEFAULT_STEP_TIMEOUT_MS;
+export const DEFAULT_K8S_STEP_TIMEOUT_MS = 120_000;
+
 async function runContainerSteps(
   containerName: string,
   steps: readonly Step[],
   user?: string,
+  defaultTimeoutMs = DEFAULT_DIND_STEP_TIMEOUT_MS,
 ): Promise<void> {
   const execPrefix = user ? ['exec', '--user', user, containerName] : ['exec', containerName];
   const execInputPrefix = user
@@ -103,19 +113,46 @@ async function runContainerSteps(
         { input: step.content, timeoutMs: 15_000 },
       );
     } else {
-      await executeDocker([...execPrefix, ...step.argv], { timeoutMs: 30_000 });
+      const timeoutMs = resolveStepTimeoutMs(step, defaultTimeoutMs);
+      const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
+      let wrapperMissing = false;
+      try {
+        await executeDocker(
+          [...execPrefix, '/usr/bin/timeout', '-k', '5', String(timeoutSec), ...step.argv],
+          { timeoutMs: timeoutMs + 10_000 },
+        );
+      } catch (err) {
+        if (
+          err instanceof ProcessError &&
+          err.exitCode === 127 &&
+          err.stderr.includes('/usr/bin/timeout') &&
+          /executable file not found|no such file or directory/i.test(err.stderr)
+        ) {
+          wrapperMissing = true;
+        } else if (err instanceof ProcessError && err.exitCode === 124) {
+          throw new Error(`step timed out after ${timeoutSec} s`, { cause: err });
+        } else if (err instanceof ProcessError && err.exitCode === 137) {
+          throw new Error('step was killed (timeout or out of memory, exit 137)', { cause: err });
+        } else {
+          throw err;
+        }
+      }
+      if (wrapperMissing) {
+        console.warn(`/usr/bin/timeout missing in ${containerName}; retrying step without wrapper`);
+        await executeDocker([...execPrefix, ...step.argv], { timeoutMs });
+      }
     }
   }
 }
 
 /** Runs setup steps sequentially inside the dind container via `docker exec`. */
 export async function runDindSteps(containerName: string, steps: readonly Step[]): Promise<void> {
-  await runContainerSteps(containerName, steps);
+  await runContainerSteps(containerName, steps, undefined, DEFAULT_DIND_STEP_TIMEOUT_MS);
 }
 
 /** Runs setup steps sequentially inside the workstation container as uid:gid 1000:1000. */
 export async function runWorkstationSteps(containerName: string, steps: readonly Step[]): Promise<void> {
-  await runContainerSteps(containerName, steps, WORKSTATION_USER);
+  await runContainerSteps(containerName, steps, WORKSTATION_USER, DEFAULT_K8S_STEP_TIMEOUT_MS);
 }
 
 /** Deletes and recreates only the declared `lab-*` namespaces using kubectl inside the workstation. */
@@ -183,6 +220,7 @@ export interface LabRuntimeOptions {
   now?: () => Date;
   logger?: ProgressLogger;
   onBeforeSandboxRecreate?: () => Promise<void> | void;
+  onSandboxRecreated?: () => void;
 }
 
 export class LabRuntime {
@@ -198,6 +236,7 @@ export class LabRuntime {
   private readonly now: () => Date;
   private readonly logger: ProgressLogger;
   private onBeforeSandboxRecreate: () => Promise<void> | void;
+  private onSandboxRecreated: () => void;
   private readonly attempts = new AttemptStore();
 
   constructor(options: LabRuntimeOptions = {}) {
@@ -233,6 +272,8 @@ export class LabRuntime {
     this.createWorkstationRunnerFn = options.createWorkstationRunner ?? createWorkstationRunner;
     this.onBeforeSandboxRecreate =
       options.onBeforeSandboxRecreate ?? (() => defaultOnBeforeSandboxRecreate());
+    this.onSandboxRecreated =
+      options.onSandboxRecreated ?? (() => defaultOnSandboxRecreated());
   }
 
   setOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
@@ -317,6 +358,7 @@ export class LabRuntime {
       try {
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
+        this.onSandboxRecreated();
       } catch (err) {
         const state = this.sandbox.sandboxState
           ? await this.sandbox.sandboxState({ containerName: this.sandbox.containerName }).catch(() => null)
@@ -332,7 +374,19 @@ export class LabRuntime {
     });
   }
 
+  private assertNoK8sJobRunning(): void {
+    const runningJob = findRunningJobForEnv('k8s');
+    if (runningJob) {
+      throw new LabRuntimeError(
+        'A Kubernetes environment job is currently running. Wait for it to finish.',
+        ERROR_CODES.JOB_RUNNING,
+        409,
+      );
+    }
+  }
+
   private async ensureK8sReady(): Promise<void> {
+    this.assertNoK8sJobRunning();
     const [cluster, ws] = await Promise.all([
       this.k8s.clusterState(),
       this.k8s.workstationState(this.k8s.workstationContainer),
@@ -350,13 +404,19 @@ export class LabRuntime {
     await resetNsFn(this.k8s.workstationContainer, lab.namespaces ?? []);
     const runStepsFn = this.k8s.runWorkstationSteps ?? runWorkstationSteps;
     await runStepsFn(this.k8s.workstationContainer, lab.setup.steps);
+    this.assertNoK8sJobRunning();
   }
 
   private async startK8sLab(lab: LoadedLab): Promise<{ attempt: LabAttempt }> {
     return withSandboxLock(async () => {
       try {
+        await this.ensureK8sReady();
         await this.onBeforeSandboxRecreate();
-        await this.setupK8sLab(lab);
+        const resetNsFn = this.k8s.resetNamespaces ?? resetK8sNamespaces;
+        await resetNsFn(this.k8s.workstationContainer, lab.namespaces ?? []);
+        const runStepsFn = this.k8s.runWorkstationSteps ?? runWorkstationSteps;
+        await runStepsFn(this.k8s.workstationContainer, lab.setup.steps);
+        this.assertNoK8sJobRunning();
       } catch (err) {
         if (err instanceof LabRuntimeError) {
           throw err;
@@ -446,6 +506,7 @@ export class LabRuntime {
       try {
         await this.onBeforeSandboxRecreate();
         await this.sandbox.startSandbox(lab);
+        this.onSandboxRecreated();
       } catch (err) {
         const state = this.sandbox.sandboxState
           ? await this.sandbox.sandboxState({ containerName: this.sandbox.containerName }).catch(() => null)
@@ -540,6 +601,7 @@ export class LabRuntime {
 
 let defaultRuntime: LabRuntime | undefined;
 let defaultOnBeforeSandboxRecreate: () => Promise<void> | void = () => {};
+let defaultOnSandboxRecreated: () => void = () => {};
 
 /** Runs the hook that closes terminal sessions before the sandbox is recreated (set by the server). */
 export function runDefaultOnBeforeSandboxRecreate(): Promise<void> | void {
@@ -548,6 +610,10 @@ export function runDefaultOnBeforeSandboxRecreate(): Promise<void> | void {
 
 export function setDefaultOnBeforeSandboxRecreate(fn: () => Promise<void> | void): void {
   defaultOnBeforeSandboxRecreate = fn;
+}
+
+export function setDefaultOnSandboxRecreated(fn: () => void): void {
+  defaultOnSandboxRecreated = fn;
 }
 
 export function getLabRuntime(): LabRuntime {

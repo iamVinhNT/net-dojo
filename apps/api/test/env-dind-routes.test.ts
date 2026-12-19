@@ -7,6 +7,7 @@ import { findRepoRoot } from '../src/config/paths.js';
 import { resetDockerRunner, setDockerRunner } from '../src/docker/index.js';
 import type { RunResult } from '../src/tools/exec.js';
 import { resetExamEngine, setExamEngine, type ExamEngine, type ExamOwner } from '../src/exam/index.js';
+import { readImagesLock } from '../src/env/dind.js';
 import { clearLabCache, reloadLabs } from '../src/labs/loader/index.js';
 import { clearSandboxLock, resetLabRuntime } from '../src/labs/runtime/index.js';
 import { buildServer } from '../src/server/index.js';
@@ -60,7 +61,9 @@ describe('/api/env dind routes and exam gate (T11)', () => {
         return { exitCode: 0, stdout: '', stderr: '' };
       }
       if (args[0] === 'exec' && args[1] === 'net-dojo-dind' && args[2] === 'docker' && args[3] === 'image') {
-        return { exitCode: 0, stdout: 'sha256:1234\n', stderr: '' };
+        const ref = args[args.length - 1];
+        const entry = Object.values(readImagesLock()).find((img) => img.ref === ref);
+        return { exitCode: 0, stdout: `${entry?.digest ?? 'sha256:1234'}\n`, stderr: '' };
       }
       return { exitCode: 1, stdout: '', stderr: 'No such container' };
     });
