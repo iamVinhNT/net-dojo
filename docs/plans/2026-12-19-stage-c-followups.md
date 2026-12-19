@@ -43,6 +43,9 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 - Ghi cho D3: khi gộp giai đoạn C vào `phase4-stage-d`, thêm `env: 'sandbox'` vào `SAMPLE_LABS` của `tests/e2e/theory.e2e.test.ts` (`env` bắt buộc sau H3).
 - H3 sửa vòng focus (`eca3cef`): UI kiểm lại PASS. H3 ACCEPT; gộp `--no-ff` vào `phase4-stage-c` (`1e2776c`); `verify changed` PASSED (858 test, tree `ac16c3eb7a42`).
 - H2 (`sh-int`) nộp lần đầu trên `sh-api` cũ (`f160667`): int lô 1 và lô 2 qua, harness m11 5/5, m12 6/6, digest trong dind khớp bản ghim. Lead yêu cầu rebase lên `phase4-stage-c` và chạy lại trên `sh-api` cuối trước khi review.
+- Hồi quy tìm thấy bằng harness m11 trên Docker thật: sau `4a2c330`, Docker 29 báo thiếu network bằng `network <name> not found`, regex hẹp không khớp nên tạo dind lỗi. `sh-api` sửa (`2354b53`, tách regex vắng mặt và regex drift); sandbox-isolation PASS; dind-env 4/4, dind-runtime 1/1, harness m11 5/5; gộp `dcdf66f`; `verify changed` PASSED (tree `79c18ecbc769`). Follow-up đang làm: áp cùng mẫu theo loại tài nguyên cho `docker/index.ts`, `sandbox.ts`, `k8s.ts`.
+- H2 (`sh-int`) vòng 1: sandbox-isolation PASS; correctness BLOCK (kiểm cache-hit dind rỗng vì lần gọi thứ hai thoát sớm). Worker sửa (`053f8de`, `1cf3954`) cùng 7 follow-up, trừ DELETE+DELETE qua route HTTP (route nhắm cluster mặc định của người dùng, không phải cluster test); lead đồng ý. Đang chạy lại toàn bộ suite int trên `dcdf66f`.
+- H4 vòng 2: B1, B3, F1–F6 đóng, B2 còn lộ; vòng 3 (`e96aaf7`, `1f7ddb0`) đóng B2 trừ objective 3 và `failMessage` của `m01-subnet-debug`; đang sửa hai dòng này.
 
 ## Nhật ký chạy
 
