@@ -34,7 +34,21 @@ describe.skipIf(skipDocker)('Docker helpers leave foreign containers alone (deco
   beforeAll(async () => {
     const image = sandboxImage();
     for (const name of [...decoys, owned]) {
-      const r = await run('docker', ['run', '-d', '--name', name, '--network', 'none', '--read-only', '--cap-drop', 'ALL', image]);
+      const r = await run('docker', [
+        'run',
+        '-d',
+        '--rm',
+        '--name',
+        name,
+        '--network',
+        'none',
+        '--read-only',
+        '--cap-drop',
+        'ALL',
+        image,
+        '/usr/bin/sleep',
+        '14400',
+      ]);
       expect(r.code, r.stderr).toBe(0);
     }
   }, 60_000);

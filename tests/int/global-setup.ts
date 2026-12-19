@@ -88,6 +88,7 @@ export async function setup(): Promise<() => Promise<void>> {
     const res = await run('docker', [
       'run',
       '-d',
+      '--rm',
       '--name',
       name,
       '--network',
@@ -96,6 +97,8 @@ export async function setup(): Promise<() => Promise<void>> {
       '--cap-drop',
       'ALL',
       image,
+      '/usr/bin/sleep',
+      '14400',
     ]);
     if (res.code !== 0) {
       for (const cleanupName of decoys) {
@@ -112,6 +115,7 @@ export async function setup(): Promise<() => Promise<void>> {
     const res = await run('docker', [
       'run',
       '-d',
+      '--rm',
       '--name',
       'net-dojo-sandbox',
       '--network',
@@ -120,6 +124,8 @@ export async function setup(): Promise<() => Promise<void>> {
       '--cap-drop',
       'ALL',
       image,
+      '/usr/bin/sleep',
+      '14400',
     ]);
     if (res.code !== 0) {
       for (const cleanupName of decoys) {

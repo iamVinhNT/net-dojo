@@ -88,7 +88,7 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       // AC2: host decoy container & network vs inner container & network isolation
       const decoyName = testName('decoy');
       hostDecoys.push(decoyName);
-      const decoyRun = await run('docker', ['run', '-d', '--name', decoyName, busyboxHostImage, 'sleep', '60']);
+      const decoyRun = await run('docker', ['run', '-d', '--rm', '--name', decoyName, busyboxHostImage, 'sleep', '14400']);
       expect(decoyRun.code, decoyRun.stderr).toBe(0);
 
       const decoyNet = testName('decoy-net');

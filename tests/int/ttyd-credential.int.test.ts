@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setDockerRunner, resetDockerRunner } from '../../apps/api/src/docker/index.js';
 import type { LoadedLab } from '../../apps/api/src/labs/loader/index.js';
 import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
@@ -10,6 +11,7 @@ import {
   startSession,
   stopSession,
 } from '../../apps/api/src/terminal/session-manager.js';
+import { run as execRun } from '../../apps/api/src/tools/exec.js';
 import { run, sandboxFlags, sandboxImage, skipDocker, testName } from './helpers/sandbox.js';
 
 const DROP_ALL_CAPS = [
@@ -111,6 +113,7 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
   }, 60_000);
 
   afterAll(async () => {
+    resetDockerRunner();
     _resetSessionManagerForTesting();
     clearSandboxLock();
     await run('docker', ['rm', '-f', containerName]).catch(() => {});
@@ -132,6 +135,12 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
     });
     await runtime.startLab(lab.id);
 
+    const recorded: Array<{ args: string[]; env?: Record<string, string | undefined> }> = [];
+    setDockerRunner((cmd, args, opts) => {
+      recorded.push({ args: [...args], env: opts?.env ? { ...opts.env } : undefined });
+      return execRun(cmd, args, opts);
+    });
+
     const observedProcs = new Map<string, string>();
     let polling = true;
     const pollPromise = (async () => {
@@ -146,6 +155,8 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
     const session = await startSession('sandbox', 'client', {
       runtime,
       networkName,
+    }).finally(() => {
+      resetDockerRunner();
     });
 
     // Capture a final snapshot right after startSession completes.
@@ -158,9 +169,22 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
     try {
       expect(session.credential).toMatch(/^netdojo:[0-9a-f]{32}$/);
 
-      // AC16: prove the probe observed both the docker exec of ttyd-wrapper and the running ttyd process.
+      // AC16: deterministically verify the recorded docker exec -d call passed the credential via env only.
+      const wrapperCall = recorded.find(
+        (call) =>
+          call.args.includes('exec') &&
+          call.args.includes('-d') &&
+          call.args.includes('/usr/local/lib/net-dojo/ttyd-wrapper'),
+      );
+      expect(wrapperCall, 'expected recorded docker exec -d ttyd-wrapper call').toBeDefined();
+      const envFlagIdx = wrapperCall!.args.indexOf('-e');
+      expect(envFlagIdx).toBeGreaterThan(-1);
+      expect(wrapperCall!.args[envFlagIdx + 1]).toBe('NET_DOJO_TTYD_CREDENTIAL');
+      expect(wrapperCall!.args.some((arg) => arg.includes(session.credential))).toBe(false);
+      expect(wrapperCall!.env?.NET_DOJO_TTYD_CREDENTIAL).toBe(session.credential);
+
+      // AC16: prove the /proc probe observed the running ttyd process, and no non-ttyd host process carries the credential.
       const observedList = [...observedProcs.entries()];
-      expect(observedList.some(([key]) => key.includes('ttyd-wrapper'))).toBe(true);
       expect(observedList.some(([, comm]) => comm === 'ttyd')).toBe(true);
 
       // AC16: ttyd 1.7.7 itself keeps -c in its own cmdline inside the container (excluded by comm === 'ttyd').
