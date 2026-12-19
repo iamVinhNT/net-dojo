@@ -1,0 +1,33 @@
+# Plan: Gia cố cuối giai đoạn C
+
+Doc: NETDOJO-PLN-008    Version: v1    Updated: 2026-12-19 13:45 +0700
+Status: approved    Type: plan    Owner: lead (Claude)    Approved by: người dùng, 2026-12-19 ("fix hết")
+
+Spec: `docs/specs/2026-12-19-stage-c-followups.md` (NETDOJO-SPC-005, approved).
+
+## Cách chạy
+
+- Worker `antigravity` / `gemini-helium` / `medium`, worktree `new-child` với `--base-branch phase4-stage-c`, tên `sh-<task>`; commit trên nhánh của mình, không push, không gộp, không sửa `docs/`, `AGENTS.md`, `CHANGELOG.md`, `change-log/`.
+- Test tích hợp và harness luôn qua `flock -w 3600 /var/tmp/net-dojo-int.lock`; worker không chạy `verify.sh full`.
+- Review bằng subagent Claude, tối đa hai vòng; gộp `--no-ff` vào `phase4-stage-c` theo thứ tự xong trước gộp trước, rebase khi cần.
+- Song song: D2 vòng 3 của giai đoạn D (`sd-platform`) chạy cùng lúc; không chung file.
+
+## Task List
+
+| Task | Worker | Covers | Write scope | Review |
+|---|---|---|---|---|
+| H1 | `sh-api` | AC1–AC5 | `apps/api/src/`, `apps/api/test/`, `packages/shared/src/` (chỉ khi cần trường `env` cho AC10) | correctness, sandbox-isolation |
+| H2 | `sh-int` | AC6–AC8 | `tests/int/` | correctness, sandbox-isolation |
+| H3 | `sh-web` | AC9–AC11 | `apps/web/`, `tests/e2e/` | correctness, UI |
+| H4 | `sh-content` | AC12–AC15 | `labs/`, `apps/api/test/lab-regex-budget.test.ts` | `lab-content-reviewer`, correctness cho check |
+| H5 | lead | AC16, AC17 | `context/`, `docs/`, `CHANGELOG.md`, `change-log/` | — |
+
+AC10 cần trường `env` trong response lab: H1 thêm vào `packages/shared` và API; H3 dùng nó. H3 start cùng lúc, đọc trường `env` khi có và báo lại nếu H1 chưa gộp.
+
+H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để tránh sửa test hai lần trên cùng hành vi.
+
+## Nhật ký chạy
+
+| Thời điểm | Việc | nproc | load1 | MemAvailable | Worker đang chạy |
+|---|---|---|---|---|---|
+| 2026-12-19 13:45 | Start H1, H3, H4 và D2 vòng 3; H2 chờ H1 | 22 | 5,95 | 13 GiB | 0 |
