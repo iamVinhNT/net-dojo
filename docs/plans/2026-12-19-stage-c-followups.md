@@ -26,6 +26,10 @@ AC10 cần trường `env` trong response lab: H1 thêm vào `packages/shared` v
 
 H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để tránh sửa test hai lần trên cùng hành vi.
 
+## Review
+
+- H1 vòng 1 (2026-12-19): correctness PASS, sandbox-isolation PASS. Người dùng yêu cầu sửa hết, nên lead gửi lại 8 follow-up cho `sh-api` (rollback theo tập node trước và sau, kiểm guard trước khi đóng terminal, giải phóng cổng sau khi xóa container, inspect lỗi không coi là drift, `timeoutSec` cho sandbox, bọc `/usr/bin/timeout`, `maxBuffer`, retry 408/429), 1 việc kiểm digest dind trên Docker thật cho `sh-int`, và `timeoutSec` cho các bước k8s có nhiều lệnh chờ cho `sh-content`.
+
 ## Nhật ký chạy
 
 | Thời điểm | Việc | nproc | load1 | MemAvailable | Worker đang chạy |
