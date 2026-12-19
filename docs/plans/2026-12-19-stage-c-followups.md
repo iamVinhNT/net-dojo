@@ -38,6 +38,9 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 - H1 vòng 4 (hẹp, `4a2c330`): correctness PASS, sandbox-isolation PASS. H1 ACCEPT; gộp `--no-ff` vào `phase4-stage-c` (`c6fd1d3`); `verify changed` PASSED (843 test, tree `63324218dcb5`). Follow-up để sau, không sửa thêm: hook `onSandboxRecreated` gần như thừa; khớp lỗi thiếu wrapper phụ thuộc dạng stderr của `timeout` (BusyBox, uutils không in đường dẫn); regex "No such" hẹp có thể làm tạo dind báo lỗi nếu Docker 29 báo "network X not found" (`sh-int` kiểm trên Docker thật); chưa có test cho các đường xóa cổng mới; ghi kubeconfig chưa qua file tạm.
 - H3 vòng 2: correctness PASS, UI PASS. Lượt nhỏ cuối: focus về tiêu đề card, lý do cho nút Delete bị khóa, nút Retry trong tầm ở 375 px, `--bypass-lock` cho preview e2e, `env` bắt buộc trong `LabSummary`.
 - H4 vòng 1: correctness BLOCK (check Corefile của `coredns-ndots-incident` đọc `kube-system`, Reset không khôi phục). Chờ người dùng chọn: Reset khôi phục Corefile, hoặc bỏ phần kiểm Corefile (sửa AC12).
+- H3 vòng 3 (hẹp, `deba6fb`): correctness PASS; UI BLOCK (tiêu đề card nhận focus nhưng không có vòng focus vì `outline-none` của Tailwind v4). Người dùng yêu cầu sửa hết, nên gửi lượt sửa nhỏ: bỏ class outline, ngữ nghĩa heading, ref cho nút Create ở trạng thái `absent`. Follow-up để sau: tooltip lý do bị đóng khi focus bằng phím làm trang cuộn (Radix), Retry trùng Create ở trạng thái `absent`, Retry bị khóa khi thi không nói lý do.
+- H4 vòng 1 nội dung: `lab-content-reviewer` BLOCK (B1 `dnsPolicy: Default` lọt check; B2 lesson `m01-subnet-debug` lộ lỗi; B3 lesson `nat-conntrack-incident` lộ lỗi) kèm F1–F6; đã gửi sửa, phần Corefile giữ nguyên chờ người dùng.
+- Ghi cho D3: khi gộp giai đoạn C vào `phase4-stage-d`, thêm `env: 'sandbox'` vào `SAMPLE_LABS` của `tests/e2e/theory.e2e.test.ts` (`env` bắt buộc sau H3).
 
 ## Nhật ký chạy
 
