@@ -1,6 +1,6 @@
 # Spec: Gia cố cuối giai đoạn C (sửa mọi follow-up còn mở)
 
-Doc: NETDOJO-SPC-005    Version: v1    Updated: 2026-12-19 13:40 +0700
+Doc: NETDOJO-SPC-005    Version: v2    Updated: 2026-12-19 16:25 +0700
 Status: approved    Type: spec    Owner: lead (Claude)    Approved by: người dùng, 2026-12-19 ("fix hết": sửa mọi follow-up còn mở của giai đoạn C trước khi gộp vào `main`)
 
 Căn cứ: follow-up trong mục Status của T2–T17 (`docs/plans/2026-12-17-phase4-stage-c.md`), báo cáo review T17 vòng 1–2 và `livrables/reviews/2026-12-19-labs-m11-m12-ac21.md`. Spec giai đoạn C (`docs/specs/2026-12-17-phase4-stage-c.md`) vẫn có hiệu lực; spec này chỉ thêm việc.
@@ -39,6 +39,7 @@ Nội dung lab (worker `sh-content`):
 - AC13: Không lộ đáp án: hint cấp 1 chỉ gợi hướng (`docker-bridge-ports`, `user-defined-dns`); hint 2 không dài và lộ hơn hint 3 (`gateway-netpol`); lesson và title bài sự cố nói theo triệu chứng, không nêu loại lỗi (`docker-nat-incident`, `coredns-ndots-incident`, `nat-conntrack-incident`, `m01-subnet-debug`). — verify: `lab-content-reviewer` PASS.
 - AC14: Lesson đúng và đủ: `service-kube-proxy` lấy dòng ruleset in thật làm ví dụ chính; FQDN có dấu chấm cuối hoặc gọi "tên đầy đủ" ở `coredns-ndots-incident` (lesson và `lab.yaml`); giải thích `dnsPolicy: None`; nguồn cho `URLRewrite`, `parametersRef`, câu `nameserver 8.8.8.8`; giải thích các cờ iptables `-S`, `-nvL`, `--line-numbers`, `-D` khi m11 dùng lần đầu. — verify: `lab-content-reviewer` PASS.
 - AC15: `lab-regex-budget.test.ts` bỏ assert `^(?=`. — verify: `npm test`.
+- AC18: Reset của `coredns-ndots-incident` trả ConfigMap `kube-system/coredns` về Corefile mặc định của image node kind đã ghim (chỉ ConfigMap này, chỉ để khôi phục; CoreDNS chạy lại với Corefile đó trước khi setup báo xong). Corefile mặc định ghi trong repo, không đọc từ cluster đang chạy. — verify: harness m12: sửa Corefile (thêm `rewrite`), Reset, `no-shortcuts` qua lại và bài vẫn chứng minh lỗi lúc đầu; test so Corefile ghi trong repo với Corefile của cluster test mới tạo.
 
 Lead:
 - AC16: Ghi vào `context/` và ARCHITECTURE: `docker save` không `--platform` phụ thuộc Docker 29; kind tải module `nf_tables`/`nft_*` lần đầu (D8); image `envoyproxy/ratelimit` chưa ghim vì không bật rate limit. — verify: `check-context.sh`.
@@ -47,3 +48,7 @@ Lead:
 ## Open questions
 
 None. Mặc định đã chọn: giữ id lab và competency id (Non-goals).
+
+## Decisions
+
+- 2026-12-19 16:25 — Người dùng chọn cách 1 cho lỗi review H4 vòng 1 (check `no-shortcuts` đọc Corefile ở `kube-system` nhưng Reset không khôi phục): Reset của `coredns-ndots-incident` khôi phục Corefile mặc định (AC18). Ngoại lệ hẹp của C-D2, ghi vào `docs/ARCHITECTURE.md`. Loại: bỏ phần kiểm Corefile (để lọt lối tắt sửa Corefile).
