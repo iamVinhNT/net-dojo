@@ -542,7 +542,7 @@ Status: in review (2026-12-19, vòng sửa 1 F1–F7 xong; chờ lead review vò
 | AC17, AC18 | T6 | `test:e2e` 47/47 pass; UI thật: Environment 3 env, Topology hiện "This lab has no network topology." |
 | AC19 | T13, T15, T16, T17 | `npm run curriculum:coverage` exit 0: 13/13 module `[OK]`, 38 lab (m11: 3, m12: 4) |
 | AC20 | T13, T15, T16 | `labs.int.test.ts` (m11 + m12, kèm kiểm không có event `Pulling image` ở m12 sau F3) PASS |
-| AC21 | T13, T15, T16 | pending lead lab-content review (2026-12-19) |
+| AC21 | T13, T15, T16 | vòng sửa nội dung 1 xong (B1, B2, F1, F2, F3, F11); chờ lead re-review `lab-content-reviewer` |
 | AC22 | T14 | `host-diff`, `docker-decoy` PASS trong `verify full` |
 | AC23 | T17 | Output thô trước/trong/sau tại `livrables/reports/2026-12-19-ac23-kube-dojo-coexistence.md`: `kube-dojo-1-37-*`, `kind get clusters` (`kube-dojo-1-37`), network `kind` giống hệt trước/sau; cổng 4100/5273 không trùng 4000/5173 |
 | AC24 | T6 | `apps/web` unit tests PASS trong 815/815 |
@@ -595,3 +595,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-19 10:33 | Bắt đầu T17 (lead đo) | 22 | 1,46 | 15 GiB | 4 | 0 |
 | 2026-12-19 11:40 | T17 bước 1–3, 5–7 xong (`in review`); `verify full` tree `19fd7c1ea4ff` fail duy nhất `ttyd-credential.int.test.ts:163` (chạy riêng PASS 312 ms) | 22 | - | - | - | 0 |
 | 2026-12-19 12:01 | T17 vòng sửa 1 (F1–F7): dialog theo env, `ttyd-credential` 5/5 pass, m12 `imagePullPolicy: Never` + harness m12 6/6 pass, báo cáo AC23 thô, decoy `--rm` + `sleep 14400`, chặn rollback cluster có sẵn | 22 | - | - | - | 0 |
+| 2026-12-19 13:23 | AC21 vòng sửa nội dung 1 (B1, B2, F1, F2, F3, F11): `labs:validate` OK, tái hiện B2 trước/sau trong dind, harness m11 5/5 & m12 6/6 pass | 22 | - | - | - | 0 |
