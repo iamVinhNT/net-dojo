@@ -17,6 +17,50 @@ objectives:
 setup:
   steps:
     - node: workstation
+      # AC18 (C-D2a): restore kube-system/coredns only when drifted; allow rollout restart + status wait.
+      timeoutSec: 90
+      argv:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          K="/usr/local/bin/kubectl --kubeconfig /etc/net-dojo/kubeconfig"
+          default_corefile=$(cat <<'COREFILE'
+          .:53 {
+              errors
+              health {
+                 lameduck 5s
+              }
+              ready
+              kubernetes cluster.local in-addr.arpa ip6.arpa {
+                 pods insecure
+                 fallthrough in-addr.arpa ip6.arpa
+                 ttl 30
+              }
+              prometheus :9153
+              forward . /etc/resolv.conf {
+                 max_concurrent 1000
+              }
+              cache 30 {
+                 disable success cluster.local
+                 disable denial cluster.local
+              }
+              loop
+              reload
+              loadbalance
+          }
+          COREFILE
+          )
+          current_corefile=$($K -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+          if [ "$current_corefile" != "$default_corefile" ]; then
+            {
+              printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n'
+              printf '%s\n' "$default_corefile" | sed 's/^/    /'
+            } | $K -n kube-system apply -f -
+            $K -n kube-system rollout restart deployment/coredns
+            $K -n kube-system rollout status deployment/coredns --timeout=60s
+          fi
+    - node: workstation
       timeoutSec: 210
       argv:
         - /bin/sh
