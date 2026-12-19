@@ -7,7 +7,7 @@ FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d
 # pin through snapshot.debian.org if a lab ever depends on an exact package version.
 RUN apt-get -o Acquire::ForceIPv4=true update && \
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends \
-      bash ca-certificates less procps nano vim-tiny \
+      bash ca-certificates less procps nano vim \
       iproute2 nftables iptables tcpdump iputils-ping iputils-tracepath traceroute mtr-tiny \
       conntrack ethtool bind9-dnsutils dnsmasq-base curl openssl nginx-light haproxy socat \
       netcat-openbsd wireguard-tools openssh-client openssh-server libcap2-bin util-linux && \
