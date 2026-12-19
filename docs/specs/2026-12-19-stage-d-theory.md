@@ -1,6 +1,6 @@
 # Spec: Giai đoạn D (lý thuyết networking: tab Theory trong lab và trang lý thuyết module)
 
-Doc: NETDOJO-SPC-004    Version: v3    Updated: 2026-12-19 12:40 +0700
+Doc: NETDOJO-SPC-004    Version: v4    Updated: 2026-12-19 16:35 +0700
 Status: approved    Type: spec    Owner: lead (Claude)    Approved by: người dùng, 2026-12-19 (duyệt v2, nhận mặc định OQ1–OQ4)
 
 Căn cứ:
@@ -163,3 +163,6 @@ Không đổi và quy trình:
 - 2026-12-19 — Bỏ giới hạn trên của độ dài; chỉ giữ độ dài tối thiểu, mỗi bài dài theo nhu cầu của chủ đề — người dùng yêu cầu (v2). Lead thêm mục lục cho trang module vì trang có thể dài.
 - 2026-12-19 — Người dùng duyệt spec v2 với mặc định OQ1–OQ4: khóa lý thuyết khi thi, nâng PRD v6 khi đóng giai đoạn, độ dài tối thiểu như bảng (chốt sau pilot), worker `antigravity`/`gemini-helium`/`medium`.
 - 2026-12-19 — Pilot do worker `gemini-helium` làm thay lead, review bằng subagent Claude — người dùng yêu cầu spawn worker (v3). Code của giai đoạn D tách nhánh `phase4-stage-d` từ `phase4-stage-c` khi giai đoạn C chưa gộp; khi `phase4-stage-c` vào `main`, lead gộp `main` vào `phase4-stage-d`.
+- 2026-12-19 16:30 — Người dùng duyệt pilot m01 (AC17) với trang module rộng `max-w-6xl` và chỉ mục dính bên trái (hai yêu cầu của người dùng khi đọc pilot). OQ3 đóng: giữ độ dài tối thiểu như bảng "Bố cục file", AC11 không đổi. Không áp hai đề xuất tùy chọn của lead (giới hạn cột chữ khoảng 72 ký tự, bỏ tiêu đề `#` lặp) vì người dùng không chọn.
+- 2026-12-19 16:30 — Luật viết rút từ review pilot m01 (`livrables/reviews/2026-12-19-theory-m01-r1.md`), bắt buộc cho mọi module sau, reviewer kiểm trong AC13: R1 định nghĩa thuật ngữ trước lần dùng đầu tiên trong cùng file; R2 chỉ viết "Theo X" khi chính trang X nói điều đó; R3 con số và giá trị mặc định của kernel dẫn ip-sysctl hoặc man page; R4 câu tự kiểm tra không lặp ví dụ đã giải; R5 Theory của bài sự cố không mở đầu bằng triệu chứng của lab; R6 số lượng khớp nguyên văn nguồn; R7 đọc lại từng câu so với topology thật trong `lab.yaml`.
+- 2026-12-19 16:30 — Thứ tự các module còn lại: đợt 1 m00, m02, m04, m05; đợt 2 m06, m07, m08, m09; đợt 3 m10, m03, m11, m12. m03, m11, m12 chờ phần gia cố giai đoạn C (NETDOJO-SPC-005, sửa lesson của các module này) gộp vào `phase4-stage-d`, để không viết lý thuyết trên lesson sắp đổi.
