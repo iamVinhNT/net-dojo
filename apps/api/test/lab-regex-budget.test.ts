@@ -363,6 +363,39 @@ esac
       }).ok,
     ).toBe(false);
 
+    // dnsPolicy: Default + direct /etc/resolv.conf edit fails (no default branch pass).
+    expect(
+      runScenario({
+        dnsPolicy: 'Default',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+
+    // ClusterFirst with edited searches fails.
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '',
+        resolv: 'search wrong-ns.svc.cluster.local cluster.local\\nnameserver 10.96.0.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+
+    // Edited nameserver fails under both None and ClusterFirst.
+    expect(
+      runScenario({
+        resolv: 'search wrong-ns.svc.cluster.local cluster.local\\nnameserver 10.96.42.10\\noptions ndots:1',
+      }).ok,
+    ).toBe(false);
+    expect(
+      runScenario({
+        dnsPolicy: 'ClusterFirst',
+        specSearches: '',
+        specNs: '',
+        resolv: 'search lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local\\nnameserver 10.96.42.10\\noptions ndots:5',
+      }).ok,
+    ).toBe(false);
+
     // CoreDNS Corefile edits using rewrite or hosts plugins.
     expect(
       runScenario({
