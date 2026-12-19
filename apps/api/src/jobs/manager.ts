@@ -13,6 +13,7 @@ import type {
 
 export const RING_BUFFER_CAPACITY = 2000;
 export const RING_BUFFER_MAX_BYTES = 1024 * 1024;
+export const MAX_JOB_ERROR_BYTES = 4096;
 export const MAX_FINISHED_JOBS_PER_KIND = 20;
 
 const NON_ABORTABLE_KINDS = new Set(['cluster:delete', 'k8s:delete', 'env:delete']);
@@ -28,7 +29,11 @@ const jobs = new Map<string, InternalJob>();
 function truncateUtf8(text: string, maxBytes: number): string {
   const buf = Buffer.from(text, 'utf8');
   if (buf.byteLength <= maxBytes) return text;
-  return buf.subarray(0, maxBytes).toString('utf8');
+  let end = maxBytes;
+  while (end > 0 && (buf[end]! & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return buf.subarray(0, end).toString('utf8');
 }
 
 export function getJob(id: string): Job | undefined {
@@ -163,6 +168,9 @@ export function startJob(
     jobId: id,
     signal: abortController.signal,
     emit: (eventKind, text) => {
+      if (eventKind === 'done' || eventKind === 'error') {
+        throw new Error(`Job runner cannot emit terminal event kind "${eventKind}"`);
+      }
       addEvent(eventKind, text);
     },
     emitLine: (line) => {
@@ -182,7 +190,8 @@ export function startJob(
     } catch (err: unknown) {
       internalJob.state = 'failed';
       internalJob.completedAt = new Date().toISOString();
-      const message = err instanceof Error ? err.message : String(err);
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const message = truncateUtf8(rawMessage, MAX_JOB_ERROR_BYTES);
       internalJob.error = message;
       addEvent('error', message);
       addEvent('done', `Job finished with error: ${message}`);

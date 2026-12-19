@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -558,5 +558,123 @@ describe('tools/installer (fake fetch, no network)', () => {
     ).rejects.toThrow(/insecure redirect/i);
 
     expect(calls).toHaveLength(1);
+  });
+
+  it('does not retry HTTP 4xx responses (calls fetch only once)', async () => {
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: 'a'.repeat(64),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const { fetch: notFoundFetch, calls } = makeFakeFetch({
+      'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64': () =>
+        new Response('Not Found', { status: 404, statusText: 'Not Found' }),
+    });
+
+    await expect(
+      installTool({
+        tool: 'kind',
+        version: 'v0.33.0',
+        platform: 'linux-amd64',
+        lock,
+        fetch: notFoundFetch,
+      })
+    ).rejects.toThrow(/HTTP 404/);
+
+    expect(calls).toHaveLength(1);
+  });
+
+  it('shares one overallTimeoutMs deadline across retry attempts', async () => {
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: 'a'.repeat(64),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    let fetchCount = 0;
+    const failing500Fetch: typeof fetch = async () => {
+      fetchCount += 1;
+      await new Promise((r) => setTimeout(r, 80));
+      return new Response('Server Error', { status: 500, statusText: 'Internal Server Error' });
+    };
+
+    await expect(
+      installTool({
+        tool: 'kind',
+        version: 'v0.33.0',
+        platform: 'linux-amd64',
+        lock,
+        overallTimeoutMs: 60,
+        fetch: failing500Fetch,
+      })
+    ).rejects.toThrow(/overall timeout deadline/i);
+
+    expect(fetchCount).toBe(1);
+  });
+
+  it('cleans up temp file when write fails mid-stream (not only at open)', async () => {
+    const payload = Buffer.from('kind-binary-bytes-mid-stream');
+    const lock: ToolsLock = {
+      tools: {
+        kind: {
+          'v0.33.0': {
+            platforms: {
+              'linux-amd64': {
+                url: 'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64',
+                sha256: sha256Of(payload),
+                kind: 'binary',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const writeSpy = vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (filePath) => {
+      // Simulate partial write before ENOSPC error
+      fs.writeFileSync(filePath as fs.PathLike, Buffer.from('partial'));
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    });
+
+    const { fetch: okFetch } = makeFakeFetch({
+      'https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64': () =>
+        new Response(new Uint8Array(payload), { status: 200 }),
+    });
+
+    try {
+      await expect(
+        installTool({
+          tool: 'kind',
+          version: 'v0.33.0',
+          platform: 'linux-amd64',
+          lock,
+          fetch: okFetch,
+        })
+      ).rejects.toThrow(/ENOSPC/);
+      expect(fs.readdirSync(tmpBinDir)).toEqual([]);
+    } finally {
+      writeSpy.mockRestore();
+    }
   });
 });

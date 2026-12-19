@@ -133,7 +133,8 @@ async function downloadAndVerify(
   options: InstallToolOptions,
   entry: PlatformEntry,
   targetPath: string,
-  markerPath: string
+  markerPath: string,
+  overallDeadlineMs: number
 ): Promise<InstallToolResult> {
   const fetchFn = options.fetch ?? globalThis.fetch;
   const targetBinDir = effectiveBinDir();
@@ -148,9 +149,14 @@ async function downloadAndVerify(
   );
 
   const stallTimeoutMs = options.stallTimeoutMs ?? 60_000;
-  const overallTimeoutMs = options.overallTimeoutMs ?? DEFAULT_OVERALL_TIMEOUT_MS;
+  const remainingOverallMs = overallDeadlineMs - Date.now();
+  if (remainingOverallMs <= 0) {
+    throw new NonRetryableDownloadError(
+      `Download of ${options.tool} exceeded overall timeout deadline`
+    );
+  }
   const stallController = new AbortController();
-  const overallSignal = AbortSignal.timeout(overallTimeoutMs);
+  const overallSignal = AbortSignal.timeout(remainingOverallMs);
   const combinedSignal = AbortSignal.any([stallController.signal, overallSignal]);
   let stallTimer: NodeJS.Timeout | undefined;
 
@@ -211,9 +217,11 @@ async function downloadAndVerify(
       }
 
       if (!response.ok) {
-        throw new Error(
-          `Failed to download ${options.tool} from ${currentUrl}: HTTP ${response.status} ${response.statusText}`
-        );
+        const msg = `Failed to download ${options.tool} from ${currentUrl}: HTTP ${response.status} ${response.statusText}`;
+        if (response.status >= 400 && response.status < 500) {
+          throw new NonRetryableDownloadError(msg);
+        }
+        throw new Error(msg);
       }
       if (!response.body) {
         throw new Error(`Empty response body from ${currentUrl}`);
@@ -339,17 +347,31 @@ export async function installTool(options: InstallToolOptions): Promise<InstallT
     }
   }
 
+  const overallDeadlineMs = Date.now() + (options.overallTimeoutMs ?? DEFAULT_OVERALL_TIMEOUT_MS);
   let lastError: unknown;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      return await downloadAndVerify(options, entry, targetPath, markerPath);
+      return await downloadAndVerify(options, entry, targetPath, markerPath, overallDeadlineMs);
     } catch (err) {
       lastError = err;
       if (err instanceof ToolChecksumMismatchError || err instanceof NonRetryableDownloadError) {
         throw err;
       }
+      if (Date.now() >= overallDeadlineMs) {
+        throw new Error(
+          `Download of ${options.tool} exceeded overall timeout deadline`,
+          { cause: err }
+        );
+      }
       if (attempt < 3) {
-        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+        const remainingMs = overallDeadlineMs - Date.now();
+        if (remainingMs <= 0) {
+          throw new Error(
+            `Download of ${options.tool} exceeded overall timeout deadline`,
+            { cause: err }
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * attempt, remainingMs)));
       }
     }
   }
