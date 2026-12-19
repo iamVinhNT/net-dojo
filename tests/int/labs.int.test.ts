@@ -77,14 +77,18 @@ function resolveWaitMs(): number {
 }
 
 function assertStartChecks(lab: LoadedLab, result: LabCheckResponse): void {
-  expect(result.checks.some((c) => c.error)).toBe(false);
+  const errored = result.checks.filter((c) => c.error);
+  expect(
+    errored,
+    `Check error(s) in ${lab.id}: ${errored.map((c) => `${c.id}: error=${c.error} message=${c.message}`).join('; ')}`,
+  ).toEqual([]);
   for (const check of lab.checks) {
     const got = result.checks.find((c) => c.id === check.id);
     expect(got, `Missing result for check "${check.id}" in ${lab.id}`).toBeDefined();
     const expectedPass = check.atStart === 'pass';
     expect(
       got!.passed,
-      `Check "${check.id}" in ${lab.id}: expected passed=${String(expectedPass)} at Start (atStart=${String(check.atStart)})`,
+      `Check "${check.id}" in ${lab.id}: expected passed=${String(expectedPass)} at Start (atStart=${String(check.atStart)}), message=${got!.message}`,
     ).toBe(expectedPass);
   }
 }

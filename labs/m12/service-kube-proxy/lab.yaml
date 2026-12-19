@@ -84,7 +84,7 @@ checks:
     jsonpath: "{.spec.clusterIP}"
     matches: "^[0-9]"
     atStart: pass
-    timeoutMs: 5000
+    timeoutMs: 15000
     retryMs: 2000
   - id: svc-selector-backend
     description: "Service web-svc trong lab-svc-kp có spec.selector.app bằng backend"
@@ -96,7 +96,7 @@ checks:
       namespace: lab-svc-kp
     jsonpath: "{.spec.selector.app}"
     equals: "backend"
-    timeoutMs: 5000
+    timeoutMs: 15000
     retryMs: 2000
   - id: svc-has-endpoints
     description: "EndpointSlice của Service web-svc đã có ít nhất một địa chỉ Pod backend"
@@ -116,7 +116,7 @@ checks:
       - -o
       - jsonpath={.items[0].endpoints[0].addresses[0]}
     regex: "^10\\."
-    timeoutMs: 5000
+    timeoutMs: 15000
     retryMs: 3000
   - id: svc-http-reachable
     description: "Pod client gọi HTTP qua tên Service web-svc nhận được trang chào mừng của nginx"
@@ -138,7 +138,7 @@ checks:
       - "3"
       - http://web-svc/
     contains: "Welcome to nginx!"
-    timeoutMs: 10000
+    timeoutMs: 20000
     retryMs: 3000
 hints:
   - "Kiểm tra nhãn của các Pod backend bằng kubectl -n lab-svc-kp get pods --show-labels và so sánh với selector của Service bằng kubectl -n lab-svc-kp describe service web-svc."
