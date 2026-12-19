@@ -35,6 +35,9 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 - H1 vòng 2: correctness PASS, sandbox-isolation PASS; lead gửi 6 follow-up (`91b8822`). Vòng 3 (hẹp): cả hai PASS; lượt nhỏ cuối sửa lỗi do chính follow-up vòng 2 sinh ra (chạy lại khi exit 127 có thể chạy bước hai lần), code chết, thông báo 137, giải phóng cổng chỉ khi container được tạo lại. Các follow-up còn lại ghi nhận, không sửa thêm.
 - H3 vòng 2 (hẹp, `de78174`): đang review correctness và UI.
 - H4 (`c4f0c79`, `6f6aa20`): đang review `lab-content-reviewer` và correctness của check.
+- H1 vòng 4 (hẹp, `4a2c330`): correctness PASS, sandbox-isolation PASS. H1 ACCEPT; gộp `--no-ff` vào `phase4-stage-c` (`c6fd1d3`); `verify changed` PASSED (843 test, tree `63324218dcb5`). Follow-up để sau, không sửa thêm: hook `onSandboxRecreated` gần như thừa; khớp lỗi thiếu wrapper phụ thuộc dạng stderr của `timeout` (BusyBox, uutils không in đường dẫn); regex "No such" hẹp có thể làm tạo dind báo lỗi nếu Docker 29 báo "network X not found" (`sh-int` kiểm trên Docker thật); chưa có test cho các đường xóa cổng mới; ghi kubeconfig chưa qua file tạm.
+- H3 vòng 2: correctness PASS, UI PASS. Lượt nhỏ cuối: focus về tiêu đề card, lý do cho nút Delete bị khóa, nút Retry trong tầm ở 375 px, `--bypass-lock` cho preview e2e, `env` bắt buộc trong `LabSummary`.
+- H4 vòng 1: correctness BLOCK (check Corefile của `coredns-ndots-incident` đọc `kube-system`, Reset không khôi phục). Chờ người dùng chọn: Reset khôi phục Corefile, hoặc bỏ phần kiểm Corefile (sửa AC12).
 
 ## Nhật ký chạy
 
