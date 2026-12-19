@@ -41,6 +41,8 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 - H3 vòng 3 (hẹp, `deba6fb`): correctness PASS; UI BLOCK (tiêu đề card nhận focus nhưng không có vòng focus vì `outline-none` của Tailwind v4). Người dùng yêu cầu sửa hết, nên gửi lượt sửa nhỏ: bỏ class outline, ngữ nghĩa heading, ref cho nút Create ở trạng thái `absent`. Follow-up để sau: tooltip lý do bị đóng khi focus bằng phím làm trang cuộn (Radix), Retry trùng Create ở trạng thái `absent`, Retry bị khóa khi thi không nói lý do.
 - H4 vòng 1 nội dung: `lab-content-reviewer` BLOCK (B1 `dnsPolicy: Default` lọt check; B2 lesson `m01-subnet-debug` lộ lỗi; B3 lesson `nat-conntrack-incident` lộ lỗi) kèm F1–F6; đã gửi sửa, phần Corefile giữ nguyên chờ người dùng.
 - Ghi cho D3: khi gộp giai đoạn C vào `phase4-stage-d`, thêm `env: 'sandbox'` vào `SAMPLE_LABS` của `tests/e2e/theory.e2e.test.ts` (`env` bắt buộc sau H3).
+- H3 sửa vòng focus (`eca3cef`): UI kiểm lại PASS. H3 ACCEPT; gộp `--no-ff` vào `phase4-stage-c` (`1e2776c`); `verify changed` PASSED (858 test, tree `ac16c3eb7a42`).
+- H2 (`sh-int`) nộp lần đầu trên `sh-api` cũ (`f160667`): int lô 1 và lô 2 qua, harness m11 5/5, m12 6/6, digest trong dind khớp bản ghim. Lead yêu cầu rebase lên `phase4-stage-c` và chạy lại trên `sh-api` cuối trước khi review.
 
 ## Nhật ký chạy
 
