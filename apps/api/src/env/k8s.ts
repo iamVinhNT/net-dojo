@@ -452,6 +452,11 @@ export async function createCluster(
     throw new Error(`kind cluster "${clusterName}" already exists; refusing to overwrite or delete it`);
   }
 
+  const nodesBefore = new Set(await getKindNodes(kindBin, clusterName, dockerHost, ctx.signal));
+  if (nodesBefore.size > 0) {
+    throw new Error(`kind cluster "${clusterName}" already has nodes; refusing to overwrite or delete it`);
+  }
+
   const nodeImage = opts.nodeImage ?? (() => {
     const lock = loadImagesLock();
     const entry = lock['kind-node'];
@@ -472,6 +477,14 @@ export async function createCluster(
 
   try {
     ctx.emitStatus(`Creating kind cluster ${clusterName}`);
+    const ALREADY_EXISTS_RE = /node\(s\) already exist|cluster\s+\S+\s+already exists/i;
+    let createSawAlreadyExists = false;
+    const handleCreateOutput = (line: string) => {
+      if (ALREADY_EXISTS_RE.test(line)) {
+        createSawAlreadyExists = true;
+      }
+      ctx.emitLine(line);
+    };
     const handle = runner.runStream(
       kindBin,
       [
@@ -495,12 +508,14 @@ export async function createCluster(
         },
         signal: ctx.signal,
         timeoutMs: 300_000,
-        onStdout: (line) => ctx.emitLine(line),
-        onStderr: (line) => ctx.emitLine(line),
+        onStdout: handleCreateOutput,
+        onStderr: handleCreateOutput,
       },
     );
+    let createdByThisJob = false;
     try {
       await handle.promise;
+      createdByThisJob = true;
 
       ctx.emitStatus('Writing internal kubeconfig');
       const kubeconfigRes = await runner.run(
@@ -517,19 +532,32 @@ export async function createCluster(
 
       await importImages(ctx, { ...opts, dataDir: baseDataDir });
     } catch (err) {
-      // Roll back the partial/failed cluster so a subsequent createCluster can retry cleanly.
-      // Not tied to ctx.signal so aborting the job still cleans up the cluster.
-      await runner
-        .run(
-          kindBin,
-          ['delete', 'cluster', '--name', clusterName, '--kubeconfig', kubeconfigPath],
-          {
-            env: { DOCKER_HOST: dockerHost },
-            timeoutMs: 120_000,
-          },
-        )
-        .catch(() => {});
-      fs.rmSync(kubeconfigPath, { force: true });
+      const errText =
+        err instanceof ProcessError
+          ? `${err.message}\n${err.stdout}\n${err.stderr}`
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      const failedBecauseAlreadyExists = createSawAlreadyExists || ALREADY_EXISTS_RE.test(errText);
+      if (!failedBecauseAlreadyExists && !createdByThisJob) {
+        const nodesAfter = await getKindNodes(kindBin, clusterName, dockerHost).catch(() => []);
+        createdByThisJob = nodesAfter.some((node) => !nodesBefore.has(node));
+      }
+      // Roll back only nodes created by this job so a concurrent cluster creation is never deleted.
+      // Not tied to ctx.signal so aborting the job still cleans up our partial cluster.
+      if (createdByThisJob) {
+        await runner
+          .run(
+            kindBin,
+            ['delete', 'cluster', '--name', clusterName, '--kubeconfig', kubeconfigPath],
+            {
+              env: { DOCKER_HOST: dockerHost },
+              timeoutMs: 120_000,
+            },
+          )
+          .catch(() => {});
+        fs.rmSync(kubeconfigPath, { force: true });
+      }
       throw err;
     }
   } finally {
