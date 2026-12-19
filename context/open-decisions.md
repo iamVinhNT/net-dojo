@@ -14,4 +14,5 @@ Khi một mục được chốt: cập nhật file này và tài liệu liên qu
 | kube-proxy `nftables` trên kind v0.33.0, node v1.37.0 | Đã xác minh 2026-12-15 (S3 đạt) | Bài module 12 | — | 2026-12-15 |
 | Nạp image offline cho kind (vì `kind load docker-image` lỗi trên Docker 29) | Đề xuất D5 (`ctr images import`), chưa kiểm | AC7 offline cho module 12 | Phase 2 | 2026-12-15 |
 | Antigravity có đọc `GEMINI.md` hay `AGENTS.md` của project không | Chưa xác minh | Nếu không đọc thì Antigravity làm việc mà không có quy tắc của repo | Kiểm khi giao việc đầu tiên cho Antigravity | 2026-12-15 |
+| Image `envoyproxy/ratelimit` của Envoy Gateway chưa ghim digest | Chấp nhận 2026-12-19 (`docs/ARCHITECTURE.md`, ghi nhận 2026-12-19): app không bật rate limit | Bật rate limit mà không ghim thì lab k8s kéo image từ Internet, phá AC offline | Lead, khi có lab cần rate limit | 2026-12-19 |
 | Đẩy repo lên remote (GitHub hay nơi khác) | Chưa quyết | Hành động ra ngoài | Người dùng | 2026-12-15 |

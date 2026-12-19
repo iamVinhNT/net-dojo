@@ -1,7 +1,9 @@
 # Architecture: Net Dojo
-Doc: NETDOJO-ARC-001    Version: v6.2    Updated: 2026-12-17 22:05 +0700
+Doc: NETDOJO-ARC-001    Version: v6.3    Updated: 2026-12-19 14:00 +0700
 Status: approved    Owner: Claude (Lead), người dùng duyệt    PRD: docs/PRD.md
 Approved by: người dùng, 2026-12-15 (v4)
+
+v6.3: ghi nhận vận hành sau giai đoạn C (spec NETDOJO-SPC-005 AC16): module kernel mà kind tải, `docker save` của Envoy Gateway, image ratelimit chưa ghim. Không đổi thiết kế.
 
 v6.2: lint quanh `child_process` (AC26) là hàng rào chống code lỡ tay, không phải biên bảo mật (người dùng quyết 2026-12-17). Không đổi thiết kế.
 
@@ -315,3 +317,4 @@ Trang nào cũng có trạng thái rỗng (chưa Start lab, chưa có cluster), 
 - 2026-12-17 — C-D5: Job nền và SSE chép từ Kube Dojo `apps/api/src/jobs/`; mỗi env tối đa một job đang chạy; `EnvState` có thêm `creating` và `error` kèm `jobId` và `error`.
 - 2026-12-17 — C-D6: Giai đoạn C chạy bằng Orca worker; thứ tự gộp: hợp đồng (`packages/shared`), runtime và API, rồi web và lab. Worker không sửa `packages/shared`.
 - 2026-12-17 — C-D7: Mọi lệnh kubectl của app chạy trong workstation, không chạy trên host: user `dojo` (uid:gid `1000:1000`, chép từ Kube Dojo `ce7085b`), kubeconfig mount read-only ở `/etc/net-dojo/kubeconfig`. Vì vậy `.data/kubeconfig` chứa kubeconfig nội bộ của cluster (`kind get kubeconfig --internal`, server `https://<cluster>-control-plane:6443`), ghi lại sau khi `kind create cluster --kubeconfig .data/kubeconfig`. Đích `workstation` của C-D1 chạy `docker exec --user 1000:1000 net-dojo-workstation <argv>` — loại: kubectl trên host (thêm một đường chạy binary trên host và cần kubeconfig thứ hai).
+- 2026-12-19 — Ghi nhận vận hành (NETDOJO-SPC-005 AC16), không đổi thiết kế: (1) lần đầu tạo cluster kind trên một host mới, kernel host tải module `nf_tables` và `nft_*` cho kube-proxy và kindnet; đây là hệ quả của D8 (node privileged dùng kernel của host), cùng loại với `wireguard` ở quyết định D-B1. (2) Bước nạp image Envoy Gateway dùng `docker save` không có `--platform`; cách này chỉ đúng với image store containerd của Docker 29 (giữ một platform), Docker đổi hành vi thì thêm `--platform linux/amd64` như D5. (3) Image `envoyproxy/ratelimit` không ghim trong `versions/images.lock.json` vì app không bật rate limit của Envoy Gateway; bật tính năng đó thì phải ghim và nạp offline trước.
