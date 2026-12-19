@@ -49,7 +49,13 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       const busyboxHostImage = `${images.busybox!.ref}@${images.busybox!.digest}`;
       const busyboxInnerImage = images.busybox!.ref;
 
-      await ensureDind(names);
+      const expectedDindRefs = Object.values(images)
+        .filter((e) => e.use.includes('dind'))
+        .map((e) => e.ref)
+        .sort();
+      const firstSaved: string[] = [];
+      await ensureDind(names, { onPreloadSave: (ref) => firstSaved.push(ref) });
+      expect([...firstSaved].sort()).toEqual(expectedDindRefs);
 
       const state = await dindState(names);
       expect(state.state).toBe('running');
@@ -82,7 +88,12 @@ describe.skipIf(skipDocker)('dind-env integration (AC1, AC2, AC3, AC4)', () => {
       const ttydVer = await run('docker', ['exec', names.container, '/usr/local/bin/ttyd', '--version']);
       expect(ttydVer.code, ttydVer.stderr).toBe(0);
 
-      // Idempotent second call is a no-op and skips docker save (cache hit)
+      // Remove the ready marker so dindState drops to `creating` and ensureDind walks the preload path
+      const rmMarker = await run('docker', ['exec', names.container, 'rm', '-f', '/etc/net-dojo-ready']);
+      expect(rmMarker.code, rmMarker.stderr).toBe(0);
+      expect((await dindState(names)).state).toBe('creating');
+
+      // Second call walks preload, skips docker save (cache hit), and restores `running`
       const secondSaved: string[] = [];
       await ensureDind(names, { onPreloadSave: (ref) => secondSaved.push(ref) });
       expect(secondSaved).toEqual([]);
