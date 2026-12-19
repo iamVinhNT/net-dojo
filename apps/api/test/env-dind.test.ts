@@ -178,12 +178,25 @@ describe('env/dind', () => {
         if (!created) {
           return { exitCode: 1, stderr: 'Error: No such container: net-dojo-dind' };
         }
+        if (sub[2] === '--format') {
+          return {
+            stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+          };
+        }
         return {
-          stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+          stdout: JSON.stringify([
+            {
+              Config: { Image: `${sampleImages.dind!.ref}@${sampleImages.dind!.digest}` },
+              HostConfig: { Privileged: true, NetworkMode: 'net-dojo-dind-net' },
+              Mounts: [{ Type: 'volume', Name: 'net-dojo-dind-cache', Destination: '/var/lib/docker' }],
+            },
+          ]),
         };
       }
       if (sub[0] === 'network' && sub[1] === 'inspect') {
-        return { exitCode: 1, stderr: 'Error: No such network: net-dojo-dind-net' };
+        return created
+          ? { stdout: 'net-dojo-dind-net\ttrue\n' }
+          : { exitCode: 1, stderr: 'Error: No such network: net-dojo-dind-net' };
       }
       if (sub[0] === 'volume' && sub[1] === 'inspect') {
         return { exitCode: 1, stderr: 'Error: No such volume: net-dojo-dind-cache' };
@@ -198,11 +211,13 @@ describe('env/dind', () => {
         sub[3] === 'image' &&
         sub[4] === 'inspect'
       ) {
-        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'Error: No such image' };
+        return imageLoaded
+          ? { stdout: `${sampleImages.busybox!.digest}\n` }
+          : { exitCode: 1, stderr: 'Error: No such image' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
         imageLoaded = true;
-        return { stdout: 'Loaded image ID: sha256:abc\n' };
+        return { stdout: `Loaded image ID: ${sampleImages.busybox!.digest}\n` };
       }
       return { stdout: '' };
     });
@@ -253,10 +268,11 @@ describe('env/dind', () => {
       '/net-dojo-preload.tar',
     ]);
 
-    // Second ensureDind is a no-op when running (only inspect + ready marker + image check)
+    // Second ensureDind is a no-op when running (state inspect + ready marker + image check + drift check)
     calls = [];
     await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
-    expect(calls).toHaveLength(3);
+    expect(calls.some((c) => c.args.slice(2)[0] === 'run')).toBe(false);
+    expect(calls.some((c) => c.args.slice(2)[0] === 'save')).toBe(false);
     expect(calls[0]!.args.slice(2, 4)).toEqual(['container', 'inspect']);
     expect(calls[1]!.args.slice(2)).toEqual(['exec', 'net-dojo-dind', 'test', '-f', '/etc/net-dojo-ready']);
     expect(calls[2]!.args.slice(2)).toEqual([
@@ -374,9 +390,22 @@ describe('env/dind', () => {
       const sub = args.slice(2);
       if (sub[0] === 'container' && sub[1] === 'inspect') {
         if (!created) return { exitCode: 1, stderr: 'No such container' };
-        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+        if (sub[2] === '--format') {
+          return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+        }
+        return {
+          stdout: JSON.stringify([
+            {
+              Config: { Image: `${sampleImages.dind!.ref}@${sampleImages.dind!.digest}` },
+              HostConfig: { Privileged: true, NetworkMode: 'net-dojo-dind-net' },
+              Mounts: [{ Type: 'volume', Name: 'net-dojo-dind-cache', Destination: '/var/lib/docker' }],
+            },
+          ]),
+        };
       }
-      if (sub[0] === 'network' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such network' };
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return created ? { stdout: 'net-dojo-dind-net\ttrue\n' } : { exitCode: 1, stderr: 'No such network' };
+      }
       if (sub[0] === 'volume' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such volume' };
       if (sub[0] === 'run') {
         created = true;
@@ -395,11 +424,11 @@ describe('env/dind', () => {
         return { stdout: 'Server Version: 29\n' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
-        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+        return imageLoaded ? { stdout: `${sampleImages.busybox!.digest}\n` } : { exitCode: 1, stderr: 'No such image' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
         imageLoaded = true;
-        return { stdout: 'Loaded image ID: sha256:abc\n' };
+        return { stdout: `Loaded image ID: ${sampleImages.busybox!.digest}\n` };
       }
       return { stdout: '' };
     });
@@ -435,11 +464,11 @@ describe('env/dind', () => {
         return { stdout: '' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
-        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+        return imageLoaded ? { stdout: `${sampleImages.busybox!.digest}\n` } : { exitCode: 1, stderr: 'No such image' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
         imageLoaded = true;
-        return { stdout: 'Loaded image ID: sha256:abc\n' };
+        return { stdout: `Loaded image ID: ${sampleImages.busybox!.digest}\n` };
       }
       return { stdout: '' };
     });
@@ -459,9 +488,22 @@ describe('env/dind', () => {
       const sub = args.slice(2);
       if (sub[0] === 'container' && sub[1] === 'inspect') {
         if (!created) return { exitCode: 1, stderr: 'No such container' };
-        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+        if (sub[2] === '--format') {
+          return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+        }
+        return {
+          stdout: JSON.stringify([
+            {
+              Config: { Image: `${sampleImages.dind!.ref}@${sampleImages.dind!.digest}` },
+              HostConfig: { Privileged: true, NetworkMode: 'net-dojo-dind-net' },
+              Mounts: [{ Type: 'volume', Name: 'net-dojo-dind-cache', Destination: '/var/lib/docker' }],
+            },
+          ]),
+        };
       }
-      if (sub[0] === 'network' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such network' };
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return created ? { stdout: 'net-dojo-dind-net\ttrue\n' } : { exitCode: 1, stderr: 'No such network' };
+      }
       if (sub[0] === 'volume' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such volume' };
       if (sub[0] === 'run') {
         created = true;
@@ -494,9 +536,22 @@ describe('env/dind', () => {
       const sub = args.slice(2);
       if (sub[0] === 'container' && sub[1] === 'inspect') {
         if (!created) return { exitCode: 1, stderr: 'No such container' };
-        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+        if (sub[2] === '--format') {
+          return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+        }
+        return {
+          stdout: JSON.stringify([
+            {
+              Config: { Image: `${sampleImages.dind!.ref}@${sampleImages.dind!.digest}` },
+              HostConfig: { Privileged: true, NetworkMode: 'net-dojo-dind-net' },
+              Mounts: [{ Type: 'volume', Name: 'net-dojo-dind-cache', Destination: '/var/lib/docker' }],
+            },
+          ]),
+        };
       }
-      if (sub[0] === 'network' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such network' };
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return created ? { stdout: 'net-dojo-dind-net\ttrue\n' } : { exitCode: 1, stderr: 'No such network' };
+      }
       if (sub[0] === 'volume' && sub[1] === 'inspect') return { exitCode: 1, stderr: 'No such volume' };
       if (sub[0] === 'run') {
         runCount++;
@@ -511,11 +566,11 @@ describe('env/dind', () => {
         return { stdout: '' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
-        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+        return imageLoaded ? { stdout: `${sampleImages.busybox!.digest}\n` } : { exitCode: 1, stderr: 'No such image' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
         imageLoaded = true;
-        return { stdout: 'Loaded image ID: sha256:abc\n' };
+        return { stdout: `Loaded image ID: ${sampleImages.busybox!.digest}\n` };
       }
       return { stdout: '' };
     });
@@ -536,14 +591,14 @@ describe('env/dind', () => {
         return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
       }
       if (sub[0] === 'image' && sub[1] === 'inspect') {
-        return { stdout: 'sha256:hostid\n' };
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
-        return imageLoaded ? { stdout: 'sha256:hostid\n' } : { exitCode: 1, stderr: 'No such image' };
+        return imageLoaded ? { stdout: `${sampleImages.busybox!.digest}\n` } : { exitCode: 1, stderr: 'No such image' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
         imageLoaded = true;
-        return { stdout: 'Loaded image ID: sha256:hostid\n' };
+        return { stdout: `Loaded image ID: ${sampleImages.busybox!.digest}\n` };
       }
       return { stdout: '' };
     });
@@ -650,14 +705,14 @@ describe('env/dind', () => {
         return { stdout: 'cid-new\n' };
       }
       if (sub[0] === 'image' && sub[1] === 'inspect') {
-        return { stdout: 'sha256:abc\n' };
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
-        return imageLoaded ? { stdout: 'sha256:abc\n' } : { exitCode: 1, stderr: 'No such image' };
+        return imageLoaded ? { stdout: `${sampleImages.busybox!.digest}\n` } : { exitCode: 1, stderr: 'No such image' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'load') {
         imageLoaded = true;
-        return { stdout: 'Loaded image ID: sha256:abc\n' };
+        return { stdout: `Loaded image ID: ${sampleImages.busybox!.digest}\n` };
       }
       return { stdout: '' };
     });
@@ -673,10 +728,19 @@ describe('env/dind', () => {
     installFakeDocker((args) => {
       const sub = args.slice(2);
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'ps') {
-        return { stdout: 'c1\nc2\n' };
+        return { stdout: 'aabbccddeeff\n--force\n112233445566\nnot-a-hex-id\n' };
       }
       if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'network' && sub[4] === 'ls') {
-        return { stdout: 'id0\tbridge\nid1\thost\nid2\tnone\nid3\tprune\nid4\tlab-net-2\n' };
+        return {
+          stdout: [
+            '000000000000\tbridge',
+            '111111111111\thost',
+            '222222222222\tnone',
+            'prune\tevil',
+            '333333333333\tprune',
+            '444444444444\tlab-net-2',
+          ].join('\n'),
+        };
       }
       return { stdout: '' };
     });
@@ -686,17 +750,120 @@ describe('env/dind', () => {
     const subArgvs = calls.map((c) => c.args.slice(2));
     for (const argv of subArgvs) {
       expect(argv).not.toContain('prune');
+      expect(argv).not.toContain('--force');
+      expect(argv).not.toContain('not-a-hex-id');
     }
-    expect(subArgvs).toContainEqual(['exec', 'net-dojo-dind', 'docker', 'rm', '-f', 'c1', 'c2']);
+    expect(subArgvs).toContainEqual([
+      'exec',
+      'net-dojo-dind',
+      'docker',
+      'rm',
+      '-f',
+      'aabbccddeeff',
+      '112233445566',
+    ]);
     expect(subArgvs).toContainEqual([
       'exec',
       'net-dojo-dind',
       'docker',
       'network',
       'rm',
-      'id3',
-      'id4',
+      '333333333333',
+      '444444444444',
     ]);
+  });
+
+  it('hasAllDindImages reports creating when dind image Id differs from pinned digest', async () => {
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: 'sha256:0000000000000000000000000000000000000000000000000000000000000000\n' };
+      }
+      return { stdout: '' };
+    });
+
+    const state = await dindState(DEFAULT_DIND_NAMES, { images: sampleImages });
+    expect(state.state).toBe('creating');
+  });
+
+  it('skips docker save when dind cache already holds the pinned digest even offline', async () => {
+    let saveCalled = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n` };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'test' && sub[3] === '-f') {
+        return { exitCode: 1, stderr: '' };
+      }
+      if (sub[0] === 'image' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'No such image on host (offline)' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
+      }
+      if (sub[0] === 'save') {
+        saveCalled = true;
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, {
+      images: sampleImages,
+      ttydContext,
+      onPreloadSave: () => {
+        saveCalled = true;
+      },
+    });
+    expect(saveCalled).toBe(false);
+  });
+
+  it('recreates a running container when its config has drifted', async () => {
+    let recreated = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (sub.includes('{{.Name}} {{.State.Running}}')) {
+          return { stdout: '/net-dojo-dind true\n' };
+        }
+        if (sub[2] === '--format') {
+          return {
+            stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+          };
+        }
+        return {
+          stdout: JSON.stringify([
+            {
+              Config: { Image: `${sampleImages.dind!.ref}@${sampleImages.dind!.digest}` },
+              HostConfig: { Privileged: recreated, NetworkMode: 'net-dojo-dind-net' },
+              Mounts: [{ Type: 'volume', Name: 'net-dojo-dind-cache', Destination: '/var/lib/docker' }],
+            },
+          ]),
+        };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-net\ttrue\n' };
+      }
+      if (sub[0] === 'volume' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-cache\n' };
+      }
+      if (sub[0] === 'run') {
+        recreated = true;
+        return { stdout: 'cid-recreated\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const subArgvs = calls.map((c) => c.args.slice(2));
+    expect(subArgvs).toContainEqual(['container', 'rm', '--force', 'net-dojo-dind']);
+    expect(subArgvs.some((a) => a[0] === 'run')).toBe(true);
   });
 
   it('deleteDind removes container, network and volume by exact name without prune', async () => {

@@ -438,4 +438,23 @@ describe('evaluator: resource check assertions (selector)', () => {
     expect(nullStdoutRes.passed).toBe(false);
     expect(nullStdoutRes.error).toBe(true);
   });
+
+  it('matches NotFound strictly by quoted "<name>" not found (not substring match)', async () => {
+    const absentCheck = resourceCheck({ absent: true }, { kind: 'Pod', name: 'web', namespace: 'lab-app' });
+    const otherNameRes = await evaluateCheck(absentCheck, async () => ({
+      code: 1,
+      stdout: '',
+      stderr: 'Error from server (NotFound): pods "web-other" not found\n',
+    }));
+    expect(otherNameRes.passed).toBe(false);
+    expect(otherNameRes.error).toBe(true);
+
+    const exactNameRes = await evaluateCheck(absentCheck, async () => ({
+      code: 1,
+      stdout: '',
+      stderr: 'Error from server (NotFound): pods "web" not found\n',
+    }));
+    expect(exactNameRes.passed).toBe(true);
+    expect(exactNameRes.error).toBeUndefined();
+  });
 });
