@@ -57,8 +57,10 @@ export class DindError extends Error {
   }
 }
 
-const NO_SUCH = /\bNo such (container|object|network|volume)\b/i;
-const NO_SUCH_CONTAINER_OR_NET = /\bNo such (container|object|network)\b/i;
+const NO_SUCH =
+  /\bNo such (container|object|network|volume)\b|\b(container|network|volume) \S+ not found\b/i;
+const NO_SUCH_CONTAINER_OR_NET =
+  /\bNo such (container|object|network)\b|\b(container|network) \S+ not found\b/i;
 const DIND_READY_POLL_MS = 500;
 const DIND_DEFAULT_READY_TIMEOUT_MS = 60_000;
 const BUILTIN_DIND_NETWORKS = new Set(['bridge', 'host', 'none']);

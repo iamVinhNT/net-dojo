@@ -930,6 +930,83 @@ describe('env/dind', () => {
     expect(subArgvs.some((a) => a[0] === 'start')).toBe(false);
   });
 
+  it('handles Docker 29 missing network/volume error strings without treating image not found as drift', async () => {
+    let created = false;
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (!created) {
+          return { exitCode: 1, stderr: 'Error response from daemon: container net-dojo-dind not found' };
+        }
+        return {
+          stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+        };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'Error response from daemon: network net-dojo-dind-net not found' };
+      }
+      if (sub[0] === 'volume' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'Error response from daemon: get net-dojo-dind-cache: no such volume' };
+      }
+      if (sub[0] === 'run') {
+        created = true;
+        return { stdout: 'cid-29\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
+      }
+      return { stdout: '' };
+    });
+
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    const subArgvs = calls.map((c) => c.args.slice(2));
+    expect(subArgvs).toContainEqual(['network', 'create', '--internal', 'net-dojo-dind-net']);
+    expect(subArgvs).toContainEqual(['volume', 'create', 'net-dojo-dind-cache']);
+    expect(subArgvs.some((a) => a[0] === 'run')).toBe(true);
+
+    // removeVolume treats both Docker error formats as already absent
+    calls = [];
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'volume' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'Error: No such volume: net-dojo-dind-cache' };
+      }
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'Error response from daemon: No such container: net-dojo-dind' };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return { exitCode: 1, stderr: 'Error response from daemon: network net-dojo-dind-net not found' };
+      }
+      return { stdout: '' };
+    });
+    await deleteDind(DEFAULT_DIND_NAMES);
+    expect(calls.some((c) => c.args.includes('rm'))).toBe(false);
+
+    // "image not found" must NOT trigger recreation of a running dind container
+    calls = [];
+    installFakeDocker((args) => {
+      const sub = args.slice(2);
+      if (sub[0] === 'container' && sub[1] === 'inspect') {
+        if (sub[2] === '--format') {
+          return {
+            stdout: `/net-dojo-dind\ttrue\t${sampleImages.dind!.ref}@${sampleImages.dind!.digest}\t2026-12-17T00:00:00Z\n`,
+          };
+        }
+        return { exitCode: 1, stderr: 'Error response from daemon: image foo:bar not found' };
+      }
+      if (sub[0] === 'network' && sub[1] === 'inspect') {
+        return { stdout: 'net-dojo-dind-net\ttrue\n' };
+      }
+      if (sub[0] === 'exec' && sub[2] === 'docker' && sub[3] === 'image' && sub[4] === 'inspect') {
+        return { stdout: `${sampleImages.busybox!.digest}\n` };
+      }
+      return { stdout: '' };
+    });
+    await ensureDind(DEFAULT_DIND_NAMES, { images: sampleImages, ttydContext });
+    expect(calls.some((c) => c.args.slice(2)[0] === 'run')).toBe(false);
+    expect(calls.some((c) => c.args.slice(2)[1] === 'rm')).toBe(false);
+  });
+
   it('deleteDind removes container, network and volume by exact name without prune', async () => {
     installFakeDocker((args) => {
       const sub = args.slice(2);
