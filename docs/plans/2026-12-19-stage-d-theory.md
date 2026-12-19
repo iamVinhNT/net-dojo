@@ -22,7 +22,7 @@ Covers: AC11 (phần m01), AC12 (hàng 1 bảng T), AC13 (m01), AC14 (`m01-subne
 Description: Viết `labs/m01/theory.md`, `theory.md` cho `m01-ipv4-cidr`, `m01-arp-gateway` (guided) và `m01-subnet-debug` (incident); rút phần khái niệm của 3 `lesson.md`.
 Write scope: `labs/m01/**/theory.md`, `labs/m01/*/lesson.md`, `labs/m01/theory.md`.
 Review: `lab-content-reviewer`, báo cáo `livrables/reviews/2026-12-19-theory-m01-rN.md` (lead lưu).
-Status: todo
+Status: done (2026-12-19, nhánh `iamVinhNT/sd-m01`, `52e50a4`, `9c50d6c`). `lab-content-reviewer` vòng 1 PASS kèm 11 follow-up và 7 luật viết R1–R7; worker sửa cả 11; vòng 2 PASS. Chờ D3 gộp.
 
 ### D2 (`sd-platform`): API, loader, UI và test cấu trúc
 Type: code    Size: M
@@ -30,7 +30,7 @@ Covers: AC1–AC10, cơ chế kiểm AC11 (`tests/unit/theory-content.test.ts`),
 Description: Hai route lý thuyết, loader `theory.md`, tab `Lesson | Theory`, trang `/path/:moduleId` có mục lục, khối `answer` và `diagram`, khóa khi thi, fixture cho fake API e2e.
 Write scope: `packages/shared/src/`, `apps/api/src/`, `apps/web/src/`, `tests/unit/`, `tests/e2e/`.
 Review: `reviewer` correctness; `reviewer` UI; `reviewer` security cho hai route mới.
-Status: todo (start sau khi `verify full` của T17 giai đoạn C xong)
+Status: review xong (2026-12-19, nhánh `iamVinhNT/sd-platform`). Vòng 1: correctness BLOCK (so lệnh lộ đáp án theo đường dẫn tuyệt đối), security BLOCK (ReDoS regex tách heading), UI PASS kèm follow-up. Vòng 2: correctness PASS, security BLOCK (regex bậc hai trong `stripInlineMarkdown`), UI BLOCK (StrictMode làm id thêm `-2`, mục lục hỏng ở `npm run dev`). Người dùng yêu cầu sửa hết: vòng 3 (`8a171ec`, plugin rehype gán id sau sanitize, mục lục lấy từ heading đã render) UI PASS, security BLOCK (slugger bậc hai với heading trùng); vòng 4 (`3cf9926`, Map hậu tố, id khối đáp án `th-ans--<id>--`) security PASS. Còn nới ngưỡng thời gian của test 50k heading. Chờ D3 gộp.
 
 ### D3 (lead): Tích hợp pilot và cổng AC17
 Covers: AC17, AC18 cho phần pilot
