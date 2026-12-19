@@ -518,7 +518,9 @@ Depends on: T2–T16
 Write scope (sole owner): `docs/`, `CHANGELOG.md`, `change-log/`, `MAP.md`
 Off limits: none
 Shared interface/resource: toàn bộ Docker host (không còn worker nào chạy)
-Status: in review (2026-12-19, vòng sửa 1 F1–F7 xong; chờ lead review vòng 2 và `lab-content-reviewer` cho AC21). Bằng chứng: `change-log/2026-12-19-1140-phase4-stage-c-t17.md`, `livrables/reports/2026-12-19-ac23-kube-dojo-coexistence.md`.
+Status: review xong (2026-12-19), chờ `verify full` cuối trên tree tích hợp và người dùng gộp vào `main`. Review toàn giai đoạn (lead, subagent Claude): vòng 1 correctness BLOCK (bằng chứng AC9, AC21, AC23), UI BLOCK (B1 hộp xác nhận dind/k8s), sandbox-isolation PASS; worker sửa F1–F7; vòng 2 correctness, UI, sandbox-isolation đều PASS. AC21: `lab-content-reviewer` vòng 1 BLOCK (B1 rule nft kube-proxy, B2 `nslookup api` trượt khi có search domain), worker sửa (`388a7d7`, `6c8ca93`), vòng 2 PASS; báo cáo `livrables/reviews/2026-12-19-labs-m11-m12-ac21.md`. Lead sửa thêm: `5b04228` (check-context với `.data/` ở worktree mới), `97d1199` (AGENTS.md). Follow-up còn mở ghi trong báo cáo review và mục dưới. Bằng chứng: `change-log/2026-12-19-1140-phase4-stage-c-t17.md`, `livrables/reports/2026-12-19-ac23-kube-dojo-coexistence.md`.
+
+Follow-up để sau (không chặn): khe hở kiểm-rồi-tạo cluster khi hai tiến trình API cùng chạy (`k8s.ts:442-453`); argv check của test ttyd chỉ phủ lệnh `ttyd-wrapper`; decoy tự thoát sau 4 giờ; câu thông báo Start k8s không bao giờ hiện (`needsStartConfirm`); test web `labs.test.tsx` chập chờn khi tải cao; các follow-up nội dung F4–F10, F12–F14 của AC21.
 
 ## AC coverage
 
@@ -542,13 +544,13 @@ Status: in review (2026-12-19, vòng sửa 1 F1–F7 xong; chờ lead review vò
 | AC17, AC18 | T6 | `test:e2e` 47/47 pass; UI thật: Environment 3 env, Topology hiện "This lab has no network topology." |
 | AC19 | T13, T15, T16, T17 | `npm run curriculum:coverage` exit 0: 13/13 module `[OK]`, 38 lab (m11: 3, m12: 4) |
 | AC20 | T13, T15, T16 | `labs.int.test.ts` (m11 + m12, kèm kiểm không có event `Pulling image` ở m12 sau F3) PASS |
-| AC21 | T13, T15, T16 | vòng sửa nội dung 1 xong (B1, B2, F1, F2, F3, F11); chờ lead re-review `lab-content-reviewer` |
+| AC21 | T13, T15, T16 | PASS vòng 2: `livrables/reviews/2026-12-19-labs-m11-m12-ac21.md`; grep lỗi nguồn trên m11, m12 không kết quả |
 | AC22 | T14 | `host-diff`, `docker-decoy` PASS trong `verify full` |
 | AC23 | T17 | Output thô trước/trong/sau tại `livrables/reports/2026-12-19-ac23-kube-dojo-coexistence.md`: `kube-dojo-1-37-*`, `kind get clusters` (`kube-dojo-1-37`), network `kind` giống hệt trước/sau; cổng 4100/5273 không trùng 4000/5173 |
 | AC24 | T6 | `apps/web` unit tests PASS trong 815/815 |
 | AC25 | T7 | `lab-regex-budget.test.ts` PASS + harness m03 PASS |
 | AC26 | T8 | `eslint-process-call-args.test.ts` + `eslint-shell-ban.test.ts` PASS |
-| Review toàn giai đoạn (T17 step 4) | T17 | pending lead review |
+| Review toàn giai đoạn (T17 step 4) | T17 | vòng 2 PASS: correctness, UI, sandbox-isolation (2026-12-19) |
 
 Mọi AC có ít nhất một task, và mọi task có ít nhất một AC. Riêng T0 phục vụ AC9 cùng OQ1 và OQ2.
 

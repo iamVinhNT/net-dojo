@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-19 11:40 +0700. Lộ trình theo skill `new-project`.
+Cập nhật: 2026-12-19 13:26 +0700. Lộ trình theo skill `new-project`.
 
 | Phase | Trạng thái | Bằng chứng |
 |---|---|---|
@@ -10,7 +10,7 @@ Cập nhật: 2026-12-19 11:40 +0700. Lộ trình theo skill `new-project`.
 | 2. Architecture → `docs/ARCHITECTURE.md` | Xong, người dùng duyệt v4 2026-12-15 (review bảo mật vòng 3 PASS) | Spike S1–S3 và S1b `livrables/reports/2026-12-15-spikes-s1-s3.md`; người dùng chọn sandbox phương án 1, chấp nhận D8 và D11; review `livrables/reviews/2026-12-15-architecture-security-r3.md` |
 | UI context (impeccable init) | Xong 2026-12-15 | `PRODUCT.md`; DESIGN.md chờ phase 3 |
 | 3. Skeleton (chép từ Kube Dojo) | Xong 2026-12-16, commit `b3f2984` | Plan `docs/plans/2026-12-15-phase3-skeleton.md` (duyệt 2026-12-15); `verify.sh full` xem mục Verify phase 3 |
-| 4. Tính năng theo thứ tự MVP | Giai đoạn A và B xong (`origin/main` = `9f8d119`). Giai đoạn C (nhánh `phase4-stage-c`): T0–T16 đã xong và gộp; T17 đang `in review` (đã có coverage 0–12, chạy UI m11/m12, AC23, kiểm tài nguyên sót; chờ lead review toàn giai đoạn và xử lý `ttyd-credential.int.test.ts` chập chờn trong `verify full` tree `19fd7c1ea4ff`) | `docs/plans/2026-12-16-phase4-stage-b.md`, `docs/plans/2026-12-17-stage-b-hardening.md`, `docs/plans/2026-12-17-phase4-stage-c.md`, `change-log/2026-12-19-1140-phase4-stage-c-t17.md` |
+| 4. Tính năng theo thứ tự MVP | Giai đoạn A và B xong (`origin/main` = `9f8d119`). Giai đoạn C (nhánh `phase4-stage-c`): T0–T16 đã xong và gộp; T17 review xong (vòng 2 correctness, UI, sandbox-isolation PASS; AC21 nội dung m11/m12 PASS vòng 2), chờ `verify full` cuối và người dùng gộp vào `main`. Giai đoạn D (lý thuyết) đã có spec duyệt và đang làm pilot m01 trên nhánh `phase4-stage-d` | `docs/plans/2026-12-16-phase4-stage-b.md`, `docs/plans/2026-12-17-stage-b-hardening.md`, `docs/plans/2026-12-17-phase4-stage-c.md`, `change-log/2026-12-19-1140-phase4-stage-c-t17.md` |
 | 5. Phát hành | Không áp dụng như sản phẩm công khai: app chỉ chạy cục bộ | — |
 
 ## Verify khung context (2026-12-15)
@@ -27,9 +27,8 @@ Cập nhật: 2026-12-19 11:40 +0700. Lộ trình theo skill `new-project`.
 
 ## Chờ người dùng
 
-- Lead review toàn giai đoạn C (T17 step 4) và quyết định gộp `phase4-stage-c` vào `main`.
-- Xử lý race poll 5 ms ở `tests/int/ttyd-credential.int.test.ts:141,163` (khi chạy riêng PASS 312 ms; thất bại trong lượt `verify full` tree `19fd7c1ea4ff`), cùng các follow-up UI nhỏ ghi trong T17 (dialog Reset trên lab dind/k8s).
-- Hỏi người dùng trước khi xóa 8 container decoy cũ (`kube-dojo-decoy-*` và `unprefixed-decoy-*`, 47 giờ–2 ngày trước).
+- Gộp `phase4-stage-c` vào `main` và push, sau khi lead có receipt `verify full` PASSED trên tree cuối.
+- Duyệt pilot lý thuyết m01 của giai đoạn D (spec `docs/specs/2026-12-19-stage-d-theory.md` AC17).
 - Q1: cho biết repo gốc của giáo trình nguồn (giấy phép, tác giả). Chặn AC15 của PRD.
 - Xác nhận giả định: người dùng đã dùng terminal Linux cơ bản được; thước đo thành công là xong mọi module và thi thử đạt từ 70%.
 
@@ -64,4 +63,6 @@ Kết quả: người dùng đã gộp giai đoạn B vào `main` và push. Foll
 - Follow-up đã xong: đối chứng ipvlan l3, 3 regex m03 (AC25), `ExamGatedControl` / `title` Result (AC24), luật lint `spawn` (AC26).
 - Vẫn để sau: Q-BH1 (PID namespace và `/srv/lab` riêng cho từng sự cố).
 
-Tiếp theo: lead chạy review toàn giai đoạn C (T17 step 4), xử lý test chập chờn `ttyd-credential.int.test.ts` để có receipt `verify full` PASSED, rồi hỏi người dùng về gộp vào `main` và push.
+- T17 review (2026-12-19): vòng 1 correctness BLOCK (bằng chứng AC9, AC21, AC23), UI BLOCK (hộp xác nhận dind/k8s), sandbox-isolation PASS; worker sửa F1–F7 (test `ttyd-credential` hết chập chờn, decoy `--rm`, không ghi đè cluster đang có, m12 `imagePullPolicy: Never`); vòng 2 cả ba PASS. AC21 vòng 1 BLOCK (rule nft kube-proxy, `nslookup api` trượt khi có search domain), vòng 2 PASS. Người dùng đồng ý giữ thay đổi vim và xóa 8 decoy cũ (đã xóa).
+
+Tiếp theo: lead chạy `verify full` trên tree cuối, rồi người dùng gộp `phase4-stage-c` vào `main` và push.
