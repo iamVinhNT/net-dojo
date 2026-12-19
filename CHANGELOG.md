@@ -21,7 +21,7 @@
 - Kiến trúc v3 và PRD v3: node kind được chạy privileged (D8), node-shell dùng `nsenter` thay `ip netns exec` (D11) ([chi tiết](change-log/2026-12-15-2331-sandbox-n1-fix.md)).
 
 ### Added
-- Giai đoạn C tích hợp và bằng chứng T17: `net-dojo-dind`, cluster kind `net-dojo-k8s` kèm Envoy Gateway v1.10.0, workstation, job nền/SSE, bảng xem node kind, check `resource`, 7 lab module 11–12 (tổng 38 lab, 13/13 module đạt `curriculum:coverage`), trang Environment cho 3 env; AC23 và kiểm thử end-to-end UI qua Playwright ([chi tiết](change-log/2026-12-19-1140-phase4-stage-c-t17.md)).
+- Giai đoạn C tích hợp và bằng chứng T17: `net-dojo-dind`, cluster kind `net-dojo-k8s` kèm Envoy Gateway v1.10.0, workstation, job nền/SSE, bảng xem node kind, check `resource`, 7 lab module 11–12 (tổng 38 lab, 13/13 module đạt `curriculum:coverage`), trang Environment cho 3 env; AC23, UI end-to-end và vòng sửa review 1 (F1–F7) ([chi tiết](change-log/2026-12-19-1140-phase4-stage-c-t17.md)).
 - 21 lab module 4–10 (TCP/UDP, DNS, HTTP/TLS, firewall, proxy, VPN, cloud mô phỏng) và bộ đề thi thử `net-mock-1`: 8 sự cố module 3–10, 60 phút, đạt 70%, có test chạy cả bài ([chi tiết](change-log/2026-12-17-0700-labs-m04-m10-mock-v1.md)).
 - Trang Exam và Result: đồng hồ của server, 8 sự cố với Terminal và Topology, Submit, xem điểm từng check; sidebar đếm giờ; trang lab và Environment khóa thao tác khi đang thi; kết quả check mang câu mô tả ([chi tiết](change-log/2026-12-17-0130-exam-result-pages.md)).
 - Gate thi thử AC22 (hint, lời giải, Start/Reset lab, xóa sandbox trả 409 khi đang thi); phiên thi là chủ sandbox cho Terminal và Topology, khôi phục khi API khởi động lại ([chi tiết](change-log/2026-12-16-2230-exam-gate-owner.md)).

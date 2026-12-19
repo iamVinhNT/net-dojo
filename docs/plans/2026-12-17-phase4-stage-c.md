@@ -518,7 +518,7 @@ Depends on: T2–T16
 Write scope (sole owner): `docs/`, `CHANGELOG.md`, `change-log/`, `MAP.md`
 Off limits: none
 Shared interface/resource: toàn bộ Docker host (không còn worker nào chạy)
-Status: in review (2026-12-19, bước 1, 2, 3, 5, 6, 7 xong; bước 4 pending lead review). Bằng chứng: `change-log/2026-12-19-1140-phase4-stage-c-t17.md`; `verify full` tree `19fd7c1ea4ff` FAILED chỉ do 1 test chập chờn `tests/int/ttyd-credential.int.test.ts:163` (chạy riêng PASS 312 ms).
+Status: in review (2026-12-19, vòng sửa 1 F1–F7 xong; chờ lead review vòng 2 và `lab-content-reviewer` cho AC21). Bằng chứng: `change-log/2026-12-19-1140-phase4-stage-c-t17.md`, `livrables/reports/2026-12-19-ac23-kube-dojo-coexistence.md`.
 
 ## AC coverage
 
@@ -541,9 +541,10 @@ Status: in review (2026-12-19, bước 1, 2, 3, 5, 6, 7 xong; bước 4 pending 
 | AC16 | T1, T12 | UI node view `net-dojo-k8s-worker` `nft-ruleset` hiện bảng `ip kube-proxy` + `web-svc` |
 | AC17, AC18 | T6 | `test:e2e` 47/47 pass; UI thật: Environment 3 env, Topology hiện "This lab has no network topology." |
 | AC19 | T13, T15, T16, T17 | `npm run curriculum:coverage` exit 0: 13/13 module `[OK]`, 38 lab (m11: 3, m12: 4) |
-| AC20, AC21 | T13, T15, T16 | `labs.int.test.ts` (toàn khóa) PASS trong `verify full` (tree `19fd7c1ea4ff`) |
+| AC20 | T13, T15, T16 | `labs.int.test.ts` (m11 + m12, kèm kiểm không có event `Pulling image` ở m12 sau F3) PASS |
+| AC21 | T13, T15, T16 | pending lead lab-content review (2026-12-19) |
 | AC22 | T14 | `host-diff`, `docker-decoy` PASS trong `verify full` |
-| AC23 | T17 | Trước/sau tạo & xóa sandbox, dind, `net-dojo-k8s`: tên `kube-dojo-*` giống hệt, `kind get clusters` chỉ có `kube-dojo-1-37`, network `kind` không đổi, cổng 4100/5273 không trùng 4000/5173 |
+| AC23 | T17 | Output thô trước/trong/sau tại `livrables/reports/2026-12-19-ac23-kube-dojo-coexistence.md`: `kube-dojo-1-37-*`, `kind get clusters` (`kube-dojo-1-37`), network `kind` giống hệt trước/sau; cổng 4100/5273 không trùng 4000/5173 |
 | AC24 | T6 | `apps/web` unit tests PASS trong 815/815 |
 | AC25 | T7 | `lab-regex-budget.test.ts` PASS + harness m03 PASS |
 | AC26 | T8 | `eslint-process-call-args.test.ts` + `eslint-shell-ban.test.ts` PASS |
@@ -593,3 +594,4 @@ Ghi chú lead 2026-12-17 21:05:
 | 2026-12-18 09:45 | Gộp T16; mọi worker xong | 22 | - | - | 0 | 0 |
 | 2026-12-19 10:33 | Bắt đầu T17 (lead đo) | 22 | 1,46 | 15 GiB | 4 | 0 |
 | 2026-12-19 11:40 | T17 bước 1–3, 5–7 xong (`in review`); `verify full` tree `19fd7c1ea4ff` fail duy nhất `ttyd-credential.int.test.ts:163` (chạy riêng PASS 312 ms) | 22 | - | - | - | 0 |
+| 2026-12-19 12:01 | T17 vòng sửa 1 (F1–F7): dialog theo env, `ttyd-credential` 5/5 pass, m12 `imagePullPolicy: Never` + harness m12 6/6 pass, báo cáo AC23 thô, decoy `--rm` + `sleep 14400`, chặn rollback cluster có sẵn | 22 | - | - | - | 0 |
