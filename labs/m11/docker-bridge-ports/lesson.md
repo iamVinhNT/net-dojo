@@ -7,7 +7,7 @@ Khi bạn chạy một container mà không chỉ định `--network`, Docker En
 Hai điểm quan trọng về mạng `bridge` mặc định:
 
 - **Giao tiếp nội bộ**: các container cùng nằm trên `bridge` có thể kết nối trực tiếp tới nhau bằng **IP container** (ví dụ `172.17.0.2:80`), nhưng **không** tự phân giải tên container qua DNS.
-- **Truy cập từ bên ngoài (publish port)**: mặc định không ai từ bên ngoài host (hoặc từ mạng khác) truy cập được vào cổng bên trong container. Khi thêm cờ `-p <host_port>:<container_port>` (ví dụ `-p 8080:80`), Docker chèn rule **DNAT** vào bảng `nat` (chain `DOCKER`) của `iptables`/`nftables` để đổi đích gói tin từ cổng `8080` của host sang `<container_ip>:80` (đồng thời xử lý lưu lượng *hairpin* — khi container tự gọi ngược vào cổng publish của chính host rồi vòng lại container).
+- **Truy cập từ bên ngoài (publish port)**: mặc định không ai từ bên ngoài host (hoặc từ mạng khác) truy cập được vào cổng bên trong container. Khi thêm cờ `-p <host_port>:<container_port>` (ví dụ `-p 8080:80`), Docker chèn rule **DNAT** vào bảng `nat` (chain `DOCKER`) của `iptables`/`nftables` để đổi đích gói tin từ cổng `8080` của host sang `<container_ip>:80`. Rule DNAT mặc định có điều kiện `! -i docker0` nên lưu lượng xuất phát từ giao diện `docker0` không đi qua rule này.
 
 ## 2. Cách quan sát
 

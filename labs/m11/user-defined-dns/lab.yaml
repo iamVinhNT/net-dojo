@@ -40,8 +40,8 @@ checks:
     argv:
       - /bin/sh
       - -c
-      - '/usr/local/bin/docker exec client nslookup api 2>/dev/null || true'
-    regex: "^(?=[\\s\\S]*Server:\\s+127\\.0\\.0\\.11\\b)(?=[\\s\\S]*Name:\\s+api\\s+Address:\\s+[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)"
+      - '/usr/local/bin/docker exec client nslookup api. 2>/dev/null || true'
+    regex: "^(?=[\\s\\S]*Server:\\s+127\\.0\\.0\\.11\\b)(?=[\\s\\S]*Name:\\s+api\\.?\\s+Address:\\s+[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)"
     timeoutMs: 5000
     retryMs: 2000
   - id: http-by-name
@@ -59,4 +59,4 @@ checks:
 hints:
   - "Tạo mạng bridge tự định nghĩa tên app-net với dải địa chỉ riêng: docker network create --driver bridge --subnet 10.11.0.0/24 app-net."
   - "Chạy container api từ image nginx:1.30.9-alpine và gắn vào app-net: docker run -d --name api --network app-net nginx:1.30.9-alpine."
-  - "Chạy container client từ busybox:1.37 trên cùng mạng app-net (docker run -d --name client --network app-net busybox:1.37 sleep 3600), rồi kiểm tra bằng docker exec client nslookup api và wget."
+  - "Chạy container client từ busybox:1.37 trên cùng mạng app-net (docker run -d --name client --network app-net busybox:1.37 sleep 3600), rồi kiểm tra bằng docker exec client nslookup api. và wget."

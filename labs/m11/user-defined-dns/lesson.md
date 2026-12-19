@@ -23,13 +23,13 @@ docker exec client cat /etc/resolv.conf
 
 Kết quả sẽ có dòng `nameserver 127.0.0.11`.
 
-2. Thử phân giải tên `api` từ `client`:
+2. Thử phân giải tên `api.` từ `client`:
 
 ```sh
-docker exec client nslookup api
+docker exec client nslookup api.
 ```
 
-`nslookup` trả lời từ `127.0.0.11:53` với địa chỉ IP của `api` trong dải subnet của `app-net`.
+`nslookup` trả lời từ `127.0.0.11:53` với địa chỉ IP của `api` trong dải subnet của `app-net`. Dấu chấm cuối (`api.`) đảm bảo `nslookup` của BusyBox không tự ghép hậu tố từ dòng `search` trong `/etc/resolv.conf` (Docker sao chép từ host qua `dind`).
 
 3. Thử gọi dịch vụ HTTP của `api` bằng chính tên container:
 
@@ -44,13 +44,13 @@ Trong môi trường `dind`:
 1. Tạo một mạng bridge tự định nghĩa tên **`app-net`** (nên chỉ định `--subnet 10.11.0.0/24`).
 2. Khởi chạy container **`api`** từ image `nginx:1.30.9-alpine` gắn vào mạng `app-net`.
 3. Khởi chạy container **`client`** từ image `busybox:1.37` gắn vào mạng `app-net` (ví dụ giữ chạy nền bằng `sleep 3600`).
-4. Kiểm chứng từ `client` rằng `nslookup api` đi qua `127.0.0.11` và `wget -qO- -T 3 http://api/` trả về trang chào mừng của Nginx.
+4. Kiểm chứng từ `client` rằng `nslookup api.` đi qua `127.0.0.11` và `wget -qO- -T 3 http://api/` trả về trang chào mừng của Nginx.
 
 ## 4. Cách tự kiểm tra
 
 ```sh
 docker network ls
-docker exec client nslookup api
+docker exec client nslookup api.
 docker exec client wget -qO- -T 3 http://api/
 ```
 
