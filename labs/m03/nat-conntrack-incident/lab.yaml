@@ -9,7 +9,7 @@ minutes: 20
 order: 3
 env: sandbox
 objectives:
-  - "Dùng nft list ruleset, conntrack -L và tcpdump để khoanh vùng lỗi NAT"
+  - "Dùng nft list ruleset, conntrack -L và tcpdump để khoanh vùng vì sao gói trả lời không về"
   - "Khoanh vùng nguyên nhân khiến lưu lượng đi ra từ client không nhận được phản hồi trên router"
   - "Khôi phục kết nối cho client mà không làm mất chính sách forward hiện có"
 topology:

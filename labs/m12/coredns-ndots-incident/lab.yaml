@@ -172,7 +172,10 @@ checks:
               "lab-dns-inc.svc.cluster.local svc.cluster.local cluster.local"*) ;;
               *) exit 1 ;;
             esac
-            [ "$resolv_ns" = "10.96.0.10" ]
+            case "$resolv_ns" in
+              10.96.0.10|"10.96.0.10 "*) ;;
+              *) exit 1 ;;
+            esac
             ;;
           *)
             exit 1

@@ -4,10 +4,13 @@ Máy `app` (`10.30.1.10`) cần kết nối tới `db` (`10.30.2.20/24`) nằm s
 
 ## Vì sao máy gửi bỏ qua gateway?
 
-Subnet mask quyết định phạm vi địa chỉ nào được coi là **on-link** (nối trực tiếp trên cùng mạng lớp 2) và phạm vi nào phải gửi qua **gateway**:
+Theo quy tắc **longest prefix match** (khớp tiền tố dài nhất), nếu có bất kỳ tuyến **on-link** (nối trực tiếp trên cùng mạng lớp 2) nào bao trùm địa chỉ đích, tuyến đó ưu tiên hơn `default` (`0.0.0.0/0`). Máy gửi sẽ **bỏ qua gateway** và phát `ARP Request` hỏi trực tiếp MAC của đích — dẫn tới trạng thái `FAILED` / `INCOMPLETE` nếu đích nằm khác miền broadcast.
 
-- **Mask quá rộng**: khiến kernel tạo tuyến on-link bao trùm cả các địa chỉ thực ra nằm bên kia router. Theo quy tắc **longest prefix match** (khớp tiền tố dài nhất), tuyến on-link này ưu tiên hơn `default` (`0.0.0.0/0`), nên máy gửi **bỏ qua gateway** và phát `ARP Request` hỏi trực tiếp MAC của đích — dẫn tới trạng thái `FAILED` / `INCOMPLETE` vì đích nằm khác miền broadcast.
-- **Mask quá hẹp**: khiến một máy thực ra cùng mạng bị coi là nằm ngoài subnet, đẩy lưu lượng vòng qua gateway một cách không cần thiết (hoặc mất kết nối nếu không có router).
+Triệu chứng này có thể xuất phát từ nhiều nguyên nhân khác nhau:
+
+- Cấu hình địa chỉ trên giao diện máy gửi có phạm vi mạng quá rộng, khiến kernel tự sinh tuyến on-link trùm sang mạng khác.
+- Tồn tại một tuyến on-link tĩnh dư thừa (ví dụ `10.30.0.0/16 dev eth0`) trỏ thẳng ra giao diện mà không qua gateway.
+- Tồn tại một host route (`/32`) hoặc tuyến tĩnh bị cấu hình sai hướng.
 
 ## Chẩn đoán sự cố
 
@@ -25,33 +28,28 @@ Nếu gói tin đi đúng qua `router`, đầu ra sẽ có `via 10.30.1.1 dev et
 ip neigh show dev eth0
 ```
 
-3. Kiểm tra địa chỉ và prefix length trên từng máy (`app`, `router`, `db`) để tìm sự không khớp:
+3. So sánh địa chỉ và bảng định tuyến giữa các máy (`app`, `router`, `db`) để tìm điểm không khớp:
 
 ```sh
 ip -4 addr show
+ip route show
 ```
 
 ## Nhiệm vụ
 
 Chẩn đoán bằng các lệnh trên để tìm cấu hình khiến `app` gửi thẳng tới `db` thay vì qua `router` và sửa tận gốc.
 
-> Lưu ý: không dùng cách vá tạm như thêm host route `/32`. Nếu thao tác xóa địa chỉ cũ làm rớt `default route`, nhớ khôi phục `default via 10.30.1.1 dev eth0` (hoặc thêm địa chỉ mới trước khi xóa địa chỉ cũ).
+> Lưu ý: không dùng cách vá tạm như thêm host route `/32`. Nếu thao tác làm rớt `default route`, nhớ khôi phục `default via 10.30.1.1 dev eth0`.
 
 ## Kiểm tra kết quả
 
-1. Xác nhận giao diện có đúng địa chỉ và prefix length:
-
-```sh
-ip -4 -o addr show dev eth0
-```
-
-2. Xác nhận đường đi tới `db` đã đi qua `router`:
+1. Xác nhận `ip route get 10.30.2.20` trên `app` đi qua `router` (`via 10.30.1.1`):
 
 ```sh
 ip route get 10.30.2.20
 ```
 
-3. Ping tới `db`:
+2. Ping tới `db`:
 
 ```sh
 ping -c 2 10.30.2.20

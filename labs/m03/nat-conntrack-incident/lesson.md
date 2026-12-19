@@ -7,7 +7,7 @@
 Khi gỡ lỗi sự cố NAT, cần phối hợp ba công cụ:
 
 - **`nft list ruleset`**: kiểm tra thứ tự hook, bảng (`table ip nat`, `table inet filter`) và điều kiện khớp (`iifname`, `oifname`, `ip saddr`). Trên `router` đã có sẵn chuỗi `forward` trong `table inet filter` với `policy drop` (mặc định chặn mọi gói đi qua nếu không khớp rule `accept`): `ct state invalid drop` loại bỏ gói tin lỗi, `ct state established,related accept` cho phép gói trả về của các kết nối đã thiết lập, và `iifname "eth0" oifname "eth1" accept` cho phép lưu lượng mới từ LAN đi ra ngoài.
-- **`conntrack -L` / `conntrack -E`**: xem kernel có theo dõi được luồng hay không, và cặp địa chỉ **trả lời** (`src=... dst=...`) đã được dịch chưa. Nếu thấy `[UNREPLIED]` (chưa có gói phản hồi nào quay về) và cặp trả lời vẫn giữ IP riêng `10.30.3.10`, tức là gói đi ra chưa được SNAT/MASQUERADE.
+- **`conntrack -L` / `conntrack -E`**: xem kernel có theo dõi được luồng hay không, trạng thái kết nối, và cặp địa chỉ **trả lời** (`src=... dst=...`) đang trỏ về địa chỉ nào.
 - **`tcpdump -ni <iface>`**: công cụ bắt và in trực tiếp các gói tin đi qua giao diện mạng để xác nhận gói ra khỏi giao diện nào và mang IP nguồn nào.
 
 Lưu ý: vì chỉ gói tin đầu tiên (`NEW`) của một luồng đi qua chain `nat`, nếu bạn sửa rule NAT khi một phiên cũ (hoặc luồng UDP) đang kẹt trong conntrack với trạng thái cũ, đôi khi cần xoá mục cũ bằng `conntrack -D` hoặc mở kết nối mới.
@@ -28,11 +28,7 @@ Lệnh bị timeout.
 conntrack -L -p tcp --dport 80
 ```
 
-Bạn sẽ thấy mục `[UNREPLIED]` ở trạng thái `SYN_SENT` (TCP đang chờ phản hồi cho gói `SYN` vừa gửi) với cặp trả lời vẫn hướng về `dst=10.30.3.10` thay vì `203.0.113.1`:
-
-```text
-tcp      6 118 SYN_SENT src=10.30.3.10 dst=203.0.113.50 sport=45210 dport=80 [UNREPLIED] src=203.0.113.50 dst=10.30.3.10 sport=80 dport=45210 mark=0 use=1
-```
+Quan sát trạng thái kết nối (có `[UNREPLIED]` hay không) và kiểm tra cặp địa chỉ trả lời (`dst=...`) đang trỏ về địa chỉ nào.
 
 3. Trên `router`, kiểm tra giao diện mạng và ruleset `nftables`:
 

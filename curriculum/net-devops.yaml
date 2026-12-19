@@ -26,7 +26,7 @@ modules:
       - id: net.2.bridge-forward
         title: "Cấu hình bridge Linux và bật ip_forward"
       - id: net.2.linux-net-debug
-        title: "Chẩn đoán sự cố định tuyến hoặc trạng thái link giữa namespace"
+        title: "Chẩn đoán sự cố mất kết nối giữa hai namespace"
 
   - id: 3
     title: "NAT và forwarding"
@@ -96,7 +96,7 @@ modules:
       - id: net.9.ssh-tunnel
         title: "Chuyển tiếp cổng an toàn qua SSH tunnel"
       - id: net.9.mtu-pmtud
-        title: "Chẩn đoán phân mảnh gói tin và điều chỉnh MTU"
+        title: "Chẩn đoán sự cố gói tin lớn bị rơi hoặc kẹt qua đường hầm"
 
   - id: 10
     title: "Mạng cloud (mô phỏng)"
@@ -116,7 +116,7 @@ modules:
       - id: net.11.user-defined-dns
         title: "Dùng network tự định nghĩa và DNS nội bộ trong Docker"
       - id: net.11.docker-nat-rules
-        title: "Kiểm tra các rule NAT và lọc gói do Docker tạo"
+        title: "Chẩn đoán sự cố mất kết nối tới cổng đã publish trên Docker"
 
   - id: 12
     title: "Kubernetes networking"
