@@ -309,4 +309,33 @@ describe('NodeTerminalPanel', () => {
     await waitFor(() => expect(MockWebSocket.instances.length).toBe(2));
     expect(MockWebSocket.instances[1]!.url).toContain('000000000002');
   });
+
+  it('shows warning message when getKindNodes fails for k8s labs (AC10)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url.endsWith('/api/terminal/sessions') && method === 'GET') return jsonResponse(200, []);
+        if (url.endsWith('/api/env/k8s/nodes')) {
+          return jsonResponse(500, { error: { code: 'INTERNAL_ERROR', message: 'kind failed' } });
+        }
+        if (url.endsWith('/api/terminal/sessions') && method === 'POST') {
+          return jsonResponse(201, {
+            id: '000000000099',
+            env: 'k8s',
+            node: 'workstation',
+            token: TOKEN,
+            createdAt: '2026-12-16T09:00:00.000Z',
+          });
+        }
+        throw new Error(`Unexpected ${method} ${url}`);
+      })
+    );
+
+    render(<NodeTerminalPanel nodes={['workstation']} env="k8s" started={true} />);
+    expect(await screen.findByTestId('kind-nodes-error')).toHaveTextContent(
+      'Could not load kind nodes for read-only views.'
+    );
+  });
 });

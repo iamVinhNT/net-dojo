@@ -172,16 +172,18 @@ describe('LabDetailPage', () => {
     const startDialog = await screen.findByTestId('lab-start-dialog');
     expect(startDialog).toHaveTextContent('net-dojo-sandbox');
     expect(startDialog).toHaveTextContent('Open terminal sessions close');
+    expect(startDialog).toHaveTextContent('Your passed status, hints, and attempt history');
     fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
 
     fireEvent.click(await screen.findByTestId('lab-reset-button'));
     const resetDialog = await screen.findByTestId('lab-reset-dialog');
     expect(resetDialog).toHaveTextContent('net-dojo-sandbox');
     expect(resetDialog).toHaveTextContent('Open terminal sessions close');
+    expect(resetDialog).toHaveTextContent('Your passed status, hints, and attempt history');
     expect(resetDialog).toHaveTextContent('client, server');
   });
 
-  it('shows dind-specific Restart and Reset dialogs for module 11 labs', async () => {
+  it('shows dind-specific Restart and Reset dialogs for module 11 labs and hides Topology tab', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -205,9 +207,12 @@ describe('LabDetailPage', () => {
     renderLabDetail('docker-bridge-ports');
 
     fireEvent.click(await screen.findByTestId('lab-start-button'));
+    expect(screen.queryByTestId('tab-topology')).not.toBeInTheDocument();
     const startDialog = await screen.findByTestId('lab-start-dialog');
     expect(startDialog).toHaveTextContent('net-dojo-dind');
+    expect(startDialog).toHaveTextContent('Open terminal sessions close');
     expect(startDialog).toHaveTextContent('net-dojo-dind-cache');
+    expect(startDialog).toHaveTextContent('Your passed status, hints, and attempt history');
     expect(startDialog).not.toHaveTextContent('net-dojo-sandbox');
     fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
 
@@ -216,11 +221,12 @@ describe('LabDetailPage', () => {
     expect(resetDialog).toHaveTextContent('net-dojo-dind');
     expect(resetDialog).toHaveTextContent('net-dojo-dind-cache');
     expect(resetDialog).toHaveTextContent('Open terminal sessions stay open');
+    expect(resetDialog).toHaveTextContent('Your passed status, hints, and attempt history');
     expect(resetDialog).not.toHaveTextContent('net-dojo-sandbox');
     expect(resetDialog).not.toHaveTextContent('Open terminal sessions close');
   });
 
-  it('shows k8s-specific Restart and Reset dialogs for module 12 labs', async () => {
+  it('shows k8s-specific Restart and Reset dialogs for module 12 labs and hides Topology tab', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -244,9 +250,12 @@ describe('LabDetailPage', () => {
     renderLabDetail('service-kube-proxy');
 
     fireEvent.click(await screen.findByTestId('lab-start-button'));
+    expect(screen.queryByTestId('tab-topology')).not.toBeInTheDocument();
     const startDialog = await screen.findByTestId('lab-start-dialog');
     expect(startDialog).toHaveTextContent('lab-*');
+    expect(startDialog).toHaveTextContent('Open terminal sessions close');
     expect(startDialog).toHaveTextContent('net-dojo-k8s');
+    expect(startDialog).toHaveTextContent('Your passed status, hints, and attempt history');
     expect(startDialog).not.toHaveTextContent('net-dojo-sandbox');
     fireEvent.click(screen.getByTestId('confirm-dialog-cancel'));
 
@@ -255,7 +264,98 @@ describe('LabDetailPage', () => {
     expect(resetDialog).toHaveTextContent('lab-*');
     expect(resetDialog).toHaveTextContent('net-dojo-k8s');
     expect(resetDialog).toHaveTextContent('Open terminal sessions stay open');
+    expect(resetDialog).toHaveTextContent('Your passed status, hints, and attempt history');
     expect(resetDialog).not.toHaveTextContent('net-dojo-sandbox');
     expect(resetDialog).not.toHaveTextContent('Open terminal sessions close');
+  });
+
+  it('shows Start confirm dialog for a not-started k8s lab when cluster is running (AC10)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'running', imageTag: 'kindest/node:v1.37.0', startedAt: null },
+          });
+        }
+        return jsonResponse(200, {
+          ...sampleDetail,
+          id: 'service-kube-proxy',
+          module: 12,
+          nodes: ['workstation'],
+          attempt: { ...sampleDetail.attempt, started: false },
+        });
+      })
+    );
+    renderLabDetail('service-kube-proxy');
+
+    fireEvent.click(await screen.findByTestId('lab-start-button'));
+    const startDialog = await screen.findByTestId('lab-start-dialog');
+    expect(startDialog).toHaveTextContent('Open terminal sessions close');
+    expect(startDialog).toHaveTextContent('net-dojo-k8s');
+  });
+
+  it.each([
+    ['creating', 'Kubernetes cluster is being created. Check progress on Environment.'],
+    ['error', 'Kubernetes cluster is in an error state. Check Environment first.'],
+    ['absent', 'Kubernetes cluster is not running. Create it on Environment first.'],
+  ] as const)('live status for k8s follows k8s.state=%s (AC10)', async (state, expectedText) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state, imageTag: null, startedAt: null },
+          });
+        }
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        return jsonResponse(200, {
+          ...sampleDetail,
+          id: 'service-kube-proxy',
+          module: 12,
+          nodes: ['workstation'],
+          attempt: { ...sampleDetail.attempt, started: false },
+        });
+      })
+    );
+    renderLabDetail('service-kube-proxy');
+
+    expect(await screen.findByTestId('lab-check-live-status')).toHaveTextContent(expectedText);
+  });
+
+  it('uses lab.env from API instead of inferring from module number (AC10)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/env')) {
+          return jsonResponse(200, {
+            sandbox: { state: 'absent', imageTag: null, startedAt: null },
+            dind: { state: 'absent', imageTag: null, startedAt: null },
+            k8s: { state: 'absent', imageTag: null, startedAt: null },
+          });
+        }
+        if (url.endsWith('/api/exam/session')) return jsonResponse(200, { session: null, starting: null });
+        return jsonResponse(200, {
+          ...sampleDetail,
+          module: 3,
+          env: 'k8s',
+          nodes: ['workstation'],
+          attempt: { ...sampleDetail.attempt, started: false },
+        });
+      })
+    );
+    renderLabDetail();
+
+    expect(await screen.findByTestId('lab-check-live-status')).toHaveTextContent(
+      'Kubernetes cluster is not running. Create it on Environment first.'
+    );
+    expect(screen.queryByTestId('tab-topology')).not.toBeInTheDocument();
   });
 });

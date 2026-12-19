@@ -118,19 +118,28 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
   }, [env]);
 
   const [kindNodes, setKindNodes] = useState<string[]>([]);
+  const [kindNodesError, setKindNodesError] = useState<string | null>(null);
 
   useEffect(() => {
     if (env !== 'k8s' || !started || examRunning) {
       setKindNodes([]);
+      setKindNodesError(null);
       return;
     }
     let cancelled = false;
+    setKindNodesError(null);
     void getKindNodes()
       .then((res) => {
-        if (!cancelled) setKindNodes(res.nodes);
+        if (!cancelled) {
+          setKindNodes(res.nodes);
+          setKindNodesError(null);
+        }
       })
       .catch(() => {
-        if (!cancelled) setKindNodes([]);
+        if (!cancelled) {
+          setKindNodes([]);
+          setKindNodesError('Could not load kind nodes for read-only views.');
+        }
       });
     return () => {
       cancelled = true;
@@ -345,6 +354,11 @@ export const NodeTerminalPanel: React.FC<NodeTerminalPanelProps> = ({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        {kindNodesError && (
+          <p role="status" data-testid="kind-nodes-error" className={cn('text-xs', tone('statusWarningText'))}>
+            {kindNodesError}
+          </p>
+        )}
         {evictedNotice && (
           <p data-testid="terminal-evicted-notice" className="text-xs text-muted-foreground">
             {evictedNotice}
