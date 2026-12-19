@@ -76,6 +76,9 @@ describe.skipIf(skipDocker)('Docker helpers leave foreign containers alone (deco
 
 interface DockerInspectContainer {
   Name: string;
+  Config?: {
+    Labels?: Record<string, string> | null;
+  };
   HostConfig: {
     Privileged: boolean;
     NetworkMode: string;
@@ -227,8 +230,18 @@ describe.skipIf(skipDocker)('docker inspect isolation across sandbox, dind, work
     for (const c of inspected) {
       const name = c.Name.replace(/^\//, '');
       expect(c.HostConfig.Privileged, name).toBe(isAllowedPrivilegedNetDojoContainer(name));
+      if (c.HostConfig.Privileged && (name.startsWith('net-dojo-k8s-') || name.startsWith('net-dojo-test-k8s-'))) {
+        const label = c.Config?.Labels?.['io.x-k8s.kind.cluster'];
+        if (name.startsWith(`${clusterName}-`)) {
+          expect(label, `${name} kind cluster label`).toBe(clusterName);
+        } else {
+          expect(label, `${name} kind cluster label`).toBeTruthy();
+        }
+      }
       expect(c.HostConfig.NetworkMode, name).not.toBe('host');
-      expect(Object.keys(c.NetworkSettings?.Networks ?? {}), name).not.toContain('host');
+      const networks = Object.keys(c.NetworkSettings?.Networks ?? {});
+      expect(networks, name).not.toContain('host');
+      expect(networks, `${name} must not attach to shared kind network`).not.toContain('kind');
       for (const mount of c.Mounts ?? []) {
         expect(mount.Source ?? '', `${name} mount source`).not.toContain('docker.sock');
         expect(mount.Destination ?? '', `${name} mount destination`).not.toContain('docker.sock');

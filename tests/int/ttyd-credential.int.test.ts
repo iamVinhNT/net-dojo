@@ -3,6 +3,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setDockerRunner, resetDockerRunner } from '../../apps/api/src/docker/index.js';
+import {
+  deleteDind,
+  dindState,
+  ensureDind,
+  resetDindWorkload,
+  type DindNames,
+} from '../../apps/api/src/env/dind.js';
+import {
+  buildWorkstationImage,
+  deleteWorkstation,
+  ensureWorkstation,
+  workstationState,
+} from '../../apps/api/src/env/workstation.js';
 import type { LoadedLab } from '../../apps/api/src/labs/loader/index.js';
 import { LabRuntime, clearSandboxLock } from '../../apps/api/src/labs/runtime/index.js';
 import { ProgressStore } from '../../apps/api/src/progress/index.js';
@@ -57,6 +70,69 @@ function makeFixtureLab(): LoadedLab {
     lesson: '# Lesson',
     solution: { explanation: 'Done', steps: [] },
   };
+}
+
+function makeFixtureDindLab(): LoadedLab {
+  return {
+    ...makeFixtureLab(),
+    id: 'fixture-dind-cred',
+    title: 'Fixture Dind Credential',
+    module: 11,
+    env: 'dind',
+    topology: { nodes: ['dind'], links: [], addresses: {}, routes: {} },
+    checks: [
+      {
+        id: 'c1',
+        description: 'check',
+        type: 'exec-output',
+        node: 'dind',
+        argv: ['/bin/true'],
+        weight: 1,
+        timeoutMs: 5000,
+        retryMs: 250,
+        equals: '',
+      },
+    ],
+  };
+}
+
+function makeFixtureK8sLab(): LoadedLab {
+  return {
+    ...makeFixtureLab(),
+    id: 'fixture-k8s-cred',
+    title: 'Fixture K8s Credential',
+    module: 12,
+    env: 'k8s',
+    topology: { nodes: ['workstation'], links: [], addresses: {}, routes: {} },
+    checks: [
+      {
+        id: 'c1',
+        description: 'check',
+        type: 'exec-output',
+        node: 'workstation',
+        argv: ['/bin/true'],
+        weight: 1,
+        timeoutMs: 5000,
+        retryMs: 250,
+        equals: '',
+      },
+    ],
+  };
+}
+
+type RecordedDockerCall = { args: string[]; env?: Record<string, string | undefined> };
+
+function assertNoCredentialInRecordedArgs(recorded: RecordedDockerCall[], credential: string): void {
+  expect(credential).toMatch(/^netdojo:[0-9a-f]{32}$/);
+  const hexPart = credential.slice('netdojo:'.length);
+  expect(hexPart).toMatch(/^[0-9a-f]{32}$/);
+  expect(recorded.length).toBeGreaterThan(0);
+  for (const call of recorded) {
+    for (const arg of call.args) {
+      expect(arg, `full credential leaked in docker argv: ${call.args.join(' ')}`).not.toContain(credential);
+      expect(arg, `hex credential leaked in docker argv: ${call.args.join(' ')}`).not.toContain(hexPart);
+    }
+  }
 }
 
 /** Reads /proc/<pid>/cmdline and /proc/<pid>/comm on the host. */
@@ -135,7 +211,7 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
     });
     await runtime.startLab(lab.id);
 
-    const recorded: Array<{ args: string[]; env?: Record<string, string | undefined> }> = [];
+    const recorded: RecordedDockerCall[] = [];
     setDockerRunner((cmd, args, opts) => {
       recorded.push({ args: [...args], env: opts?.env ? { ...opts.env } : undefined });
       return execRun(cmd, args, opts);
@@ -169,6 +245,9 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
     try {
       expect(session.credential).toMatch(/^netdojo:[0-9a-f]{32}$/);
 
+      // AC6: deterministically verify NO recorded docker call carries the full credential or its hex part.
+      assertNoCredentialInRecordedArgs(recorded, session.credential);
+
       // AC16: deterministically verify the recorded docker exec -d call passed the credential via env only.
       const wrapperCall = recorded.find(
         (call) =>
@@ -180,7 +259,6 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
       const envFlagIdx = wrapperCall!.args.indexOf('-e');
       expect(envFlagIdx).toBeGreaterThan(-1);
       expect(wrapperCall!.args[envFlagIdx + 1]).toBe('NET_DOJO_TTYD_CREDENTIAL');
-      expect(wrapperCall!.args.some((arg) => arg.includes(session.credential))).toBe(false);
       expect(wrapperCall!.env?.NET_DOJO_TTYD_CREDENTIAL).toBe(session.credential);
 
       // AC16: prove the /proc probe observed the running ttyd process, and no non-ttyd host process carries the credential.
@@ -189,12 +267,157 @@ describe.skipIf(skipDocker)('AC16: ttyd credential never appears in host docker 
 
       // AC16: ttyd 1.7.7 itself keeps -c in its own cmdline inside the container (excluded by comm === 'ttyd').
       // Every other host process (including docker exec and ttyd-wrapper) must never carry the credential.
+      const hexPart = session.credential.slice('netdojo:'.length);
       const nonTtydWithCred = observedList
-        .filter(([key, comm]) => comm !== 'ttyd' && key.includes(session.credential))
+        .filter(([key, comm]) => comm !== 'ttyd' && (key.includes(session.credential) || key.includes(hexPart)))
         .map(([key]) => key);
       expect(nonTtydWithCred).toEqual([]);
     } finally {
       await stopSession(session.id);
     }
   }, 30_000);
+});
+
+describe.skipIf(skipDocker)('AC6: ttyd credential never appears in host docker argv for dind and workstation', () => {
+  const dindNames: DindNames = {
+    container: testName('dind-ttyd'),
+    network: testName('dind-ttyd-n'),
+    volume: testName('dind-ttyd-v'),
+  };
+  const wsContainer = testName('ttyd-ws');
+  const wsNetwork = testName('ttyd-ws-net');
+  let tmpDir: string;
+  let kubeconfigPath: string;
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-dojo-ttyd-env-cred-'));
+    kubeconfigPath = path.join(tmpDir, 'kubeconfig');
+    fs.writeFileSync(
+      kubeconfigPath,
+      'apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n',
+      { mode: 0o600 },
+    );
+
+    await ensureDind(dindNames);
+
+    const netRes = await run('docker', ['--context', 'default', 'network', 'create', wsNetwork]);
+    expect(netRes.code, netRes.stderr).toBe(0);
+    const buildResult = await buildWorkstationImage({ dataDir: tmpDir });
+    await ensureWorkstation({
+      container: wsContainer,
+      network: wsNetwork,
+      kubeconfigPath,
+      imageTag: buildResult.tag,
+      baseDataDir: tmpDir,
+    });
+  }, 15 * 60_000);
+
+  afterAll(async () => {
+    resetDockerRunner();
+    _resetSessionManagerForTesting();
+    clearSandboxLock();
+    await deleteWorkstation(wsContainer).catch(() => {});
+    await run('docker', ['--context', 'default', 'network', 'rm', wsNetwork]).catch(() => {});
+    await deleteDind(dindNames).catch(() => {});
+    if (tmpDir) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('records all docker calls for a dind session and finds neither full credential nor hex part in argv', async () => {
+    clearSandboxLock();
+    _resetSessionManagerForTesting();
+
+    const lab = makeFixtureDindLab();
+    const runtime = new LabRuntime({
+      getLabs: () => [lab],
+      progress: new ProgressStore(path.join(tmpDir, 'dind-progress.json')),
+      dind: {
+        names: dindNames,
+        ensureDind,
+        resetDindWorkload,
+        dindState,
+      },
+    });
+    await runtime.startLab(lab.id);
+
+    const recorded: RecordedDockerCall[] = [];
+    setDockerRunner((cmd, args, opts) => {
+      recorded.push({ args: [...args], env: opts?.env ? { ...opts.env } : undefined });
+      return execRun(cmd, args, opts);
+    });
+
+    const session = await startSession('dind', 'dind', {
+      runtime,
+      networkName: dindNames.network,
+    }).finally(() => {
+      resetDockerRunner();
+    });
+
+    try {
+      assertNoCredentialInRecordedArgs(recorded, session.credential);
+      const execCall = recorded.find(
+        (call) =>
+          call.args.includes('exec') &&
+          call.args.includes('-d') &&
+          call.args.some((a) => a.includes('NET_DOJO_TTYD_CREDENTIAL')),
+      );
+      expect(execCall, 'expected recorded docker exec -d call for dind ttyd').toBeDefined();
+      const envFlagIdx = execCall!.args.indexOf('-e');
+      expect(envFlagIdx).toBeGreaterThan(-1);
+      expect(execCall!.args[envFlagIdx + 1]).toBe('NET_DOJO_TTYD_CREDENTIAL');
+      expect(execCall!.env?.NET_DOJO_TTYD_CREDENTIAL).toBe(session.credential);
+    } finally {
+      await stopSession(session.id);
+    }
+  }, 60_000);
+
+  it('records all docker calls for a workstation session and finds neither full credential nor hex part in argv', async () => {
+    clearSandboxLock();
+    _resetSessionManagerForTesting();
+
+    const lab = makeFixtureK8sLab();
+    const runtime = new LabRuntime({
+      getLabs: () => [lab],
+      progress: new ProgressStore(path.join(tmpDir, 'ws-progress.json')),
+      k8s: {
+        clusterName: testName('k8s-unused'),
+        networkName: wsNetwork,
+        workstationContainer: wsContainer,
+        clusterState: async () => ({ state: 'running', imageTag: null, startedAt: null }),
+        workstationState: () => workstationState(wsContainer),
+      },
+    });
+    await runtime.startLab(lab.id);
+
+    const recorded: RecordedDockerCall[] = [];
+    setDockerRunner((cmd, args, opts) => {
+      recorded.push({ args: [...args], env: opts?.env ? { ...opts.env } : undefined });
+      return execRun(cmd, args, opts);
+    });
+
+    const session = await startSession('k8s', 'workstation', {
+      runtime,
+      networkName: wsNetwork,
+    }).finally(() => {
+      resetDockerRunner();
+    });
+
+    try {
+      assertNoCredentialInRecordedArgs(recorded, session.credential);
+      const execCall = recorded.find(
+        (call) =>
+          call.args.includes('exec') &&
+          call.args.includes('-d') &&
+          call.args.some((a) => a.includes('NET_DOJO_TTYD_CREDENTIAL')),
+      );
+      expect(execCall, 'expected recorded docker exec -d call for workstation ttyd').toBeDefined();
+      const envFlagIdx = execCall!.args.indexOf('-e');
+      expect(envFlagIdx).toBeGreaterThan(-1);
+      expect(execCall!.args[envFlagIdx + 1]).toBe('NET_DOJO_TTYD_CREDENTIAL');
+      expect(execCall!.env?.NET_DOJO_TTYD_CREDENTIAL).toBe(session.credential);
+    } finally {
+      await stopSession(session.id);
+    }
+  }, 60_000);
 });

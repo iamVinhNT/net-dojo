@@ -323,6 +323,30 @@ describe.skipIf(skipDocker)('k8s-runtime integration (AC6, AC10, AC13, AC15, AC1
       expect(nftRes.status).toBe(200);
       expect(nftRes.json.output).toContain('kube-proxy');
 
+      // AC7: exercise the remaining node views on the control-plane node
+      const cpEncoded = encodeURIComponent(`${clusterName}-control-plane`);
+      const iptablesRes = await api('GET', `/api/env/k8s/nodes/${cpEncoded}/views/iptables-save`);
+      expect(iptablesRes.status).toBe(200);
+      expect(typeof iptablesRes.json.output).toBe('string');
+      expect(iptablesRes.json.output.trim().length).toBeGreaterThan(0);
+
+      const ipRouteRes = await api('GET', `/api/env/k8s/nodes/${cpEncoded}/views/ip-route`);
+      expect(ipRouteRes.status).toBe(200);
+      expect(typeof ipRouteRes.json.output).toBe('string');
+      const routes = JSON.parse(ipRouteRes.json.output) as Array<{ dst?: unknown; dev?: unknown }>;
+      expect(Array.isArray(routes)).toBe(true);
+      expect(routes.length).toBeGreaterThan(0);
+      expect(routes.some((r) => typeof r.dst === 'string' && typeof r.dev === 'string')).toBe(true);
+
+      const conntrackRes = await api('GET', `/api/env/k8s/nodes/${cpEncoded}/views/conntrack`);
+      expect(conntrackRes.status).toBe(200);
+      expect(typeof conntrackRes.json.output).toBe('string');
+      const ctOut = conntrackRes.json.output.trim();
+      expect(
+        ctOut === '' || /\b(tcp|udp|icmp|flow entries)\b/i.test(ctOut),
+        `unexpected conntrack output: ${ctOut.slice(0, 200)}`,
+      ).toBe(true);
+
       // 7. Workstation terminal WebSocket runs kubectl get ns as uid 1000
       const termRes = await api('POST', '/api/terminal/sessions', {
         env: 'k8s',
@@ -367,6 +391,21 @@ describe.skipIf(skipDocker)('k8s-runtime integration (AC6, AC10, AC13, AC15, AC1
       expect(await workstationState(workstationContainer)).toBe('absent');
       const netInspect = await run('docker', ['network', 'inspect', networkName]);
       expect(netInspect.code).not.toBe(0);
+
+      // AC7: DELETE+DELETE on an already-deleted cluster is safe and succeeds cleanly
+      const deleteJob2 = startJob(
+        K8S_JOB_DELETE,
+        'Delete test k8s cluster (second call)',
+        async (ctx) => {
+          await deleteWorkstation(workstationContainer);
+          await deleteRunner(ctx);
+        },
+        { env: 'k8s' },
+      );
+      await deleteJob2.promise;
+      expect(deleteJob2.state, deleteJob2.error).toBe('succeeded');
+      expect(await workstationState(workstationContainer)).toBe('absent');
+      expect((await clusterState({ clusterName, networkName, kubeconfigPath, dataDir })).state).toBe('absent');
 
       const decoyInspect = await run('docker', ['network', 'inspect', decoyNetwork]);
       expect(decoyInspect.code).toBe(0);

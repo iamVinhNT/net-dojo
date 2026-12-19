@@ -78,6 +78,23 @@ describe.skipIf(skipDocker)('workstation integration (AC8)', () => {
 
       expect(await workstationState(container)).toBe('running');
 
+      const idBeforeRes = await run('docker', ['--context', 'default', 'inspect', '--format', '{{.Id}}', container]);
+      expect(idBeforeRes.code, idBeforeRes.stderr).toBe(0);
+      const idBefore = idBeforeRes.stdout.trim();
+      expect(idBefore).toBeTruthy();
+
+      // AC7: calling ensureWorkstation again with the same config is a no-op (container not recreated)
+      await ensureWorkstation({
+        container,
+        network,
+        kubeconfigPath,
+        imageTag: buildResult.tag,
+        baseDataDir: tempDir,
+      });
+      const idAfterRes = await run('docker', ['--context', 'default', 'inspect', '--format', '{{.Id}}', container]);
+      expect(idAfterRes.code, idAfterRes.stderr).toBe(0);
+      expect(idAfterRes.stdout.trim()).toBe(idBefore);
+
       const inspectRes = await run('docker', ['--context', 'default', 'inspect', container]);
       expect(inspectRes.code).toBe(0);
       const [inspected] = JSON.parse(inspectRes.stdout) as [DockerInspectEntry];
