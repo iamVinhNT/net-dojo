@@ -1,6 +1,6 @@
 # Plan: Gia cố cuối giai đoạn C
 
-Doc: NETDOJO-PLN-008    Version: v1    Updated: 2026-12-19 13:45 +0700
+Doc: NETDOJO-PLN-008    Version: v2    Updated: 2026-12-19 19:25 +0700
 Status: approved    Type: plan    Owner: lead (Claude)    Approved by: người dùng, 2026-12-19 ("fix hết")
 
 Spec: `docs/specs/2026-12-19-stage-c-followups.md` (NETDOJO-SPC-005, approved).
@@ -57,3 +57,4 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 | 2026-12-19 13:45 | Start H1, H3, H4 và D2 vòng 3; H2 chờ H1 | 22 | 5,95 | 13 GiB | 0 |
 | 2026-12-19 14:30 | H1 xong (`0028410`), start review H1 (correctness, sandbox-isolation); start H2 trên nhánh `iamVinhNT/sh-api` | 22 | 14,5 | 9 GiB | `sh-web`, `sh-content`, `sh-int` |
 | 2026-12-19 14:40 | H3 xong (`1426775`), start review H3 (correctness, UI); e2e chạy qua `flock /var/tmp/net-dojo-e2e.lock` vì cổng 5280 dùng chung | 22 | — | — | `sh-content`, `sh-int` |
+| 2026-12-19 19:20 | H1–H4 đã gộp vào `phase4-stage-c` (`00a9c7b`, change-log `8736036`). `verify full` lần 1 FAILED chỉ ở teardown int: `net-dojo-sandbox` bị xóa khi app dev (`sd-integrate`) còn chạy; mọi test pass. Tắt app dev, xóa container sót `net-dojo-test-harness-ws-6a4810`, chạy lại: `verify full` PASSED, tree `e32f62e6e1a9` (unit 862/862, e2e 48/48, int 140 pass + 1 skip) | 22 | — | — | 0 |
