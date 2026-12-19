@@ -216,6 +216,21 @@ describe('env/k8s', () => {
     expect(createCall).toBeDefined();
     expect(createCall!.args).toEqual(['--context', 'default', 'network', 'create', '--driver', 'bridge', 'net-dojo-kind']);
     expect(createCall!.args).not.toContain('--internal');
+
+    // Docker 29 format: "network <name> not found"
+    dockerCalls = [];
+    installFakeDocker((args) => {
+      if (args[2] === 'network' && args[3] === 'inspect') {
+        return { exitCode: 1, stderr: 'Error response from daemon: network net-dojo-kind not found' };
+      }
+      return { stdout: 'abc\n' };
+    });
+
+    await ensureKindNetwork('net-dojo-kind');
+    const createCall29 = dockerCalls.find((c) => c.args[2] === 'network' && c.args[3] === 'create');
+    expect(createCall29).toBeDefined();
+    expect(createCall29!.args).toEqual(['--context', 'default', 'network', 'create', '--driver', 'bridge', 'net-dojo-kind']);
+    expect(createCall29!.args).not.toContain('--internal');
   });
 
   it('createCluster passes --kubeconfig, KIND_EXPERIMENTAL_DOCKER_NETWORK, and default DOCKER_HOST even with foreign DOCKER_CONTEXT', async () => {
