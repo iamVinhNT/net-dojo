@@ -54,7 +54,9 @@ describe('lab regex budget (AC15)', () => {
   it('catches quadratic regexes, with and without long literals (control)', () => {
     expect(exceedsBudget(/policy drop;[\s\S]*ct state established,related accept/)).toBe(true);
     expect(exceedsBudget(/\d+\s+x.*y/)).toBe(true);
-  });
+    // The control runs quadratic regexes on purpose; on a busy host that alone passes vitest's
+    // default 5 s test timeout (seen at 5.5 s), so give it room.
+  }, 30_000);
 
   /** Stops at the first payload over budget: a quadratic regex can take seconds on the worst one. */
   function exceedsBudget(slow: RegExp): boolean {
