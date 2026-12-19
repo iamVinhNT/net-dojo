@@ -48,6 +48,7 @@ H2 chạy test tích hợp nặng, nên start sau khi H1 có bản đầu để 
 - H4 vòng 2: B1, B3, F1–F6 đóng, B2 còn lộ; vòng 3 (`e96aaf7`, `1f7ddb0`) đóng B2 trừ objective 3 và `failMessage` của `m01-subnet-debug`; đang sửa hai dòng này.
 - H2 vòng 2: correctness PASS (kiểm cache-hit không còn rỗng, có đối chứng). Trên `dcdf66f`: 11 suite int qua, harness m11 5/5, m12 6/6. H2 ACCEPT; gộp `2b206a5`; `verify changed` PASSED (tree `e4bf1e17cf52`).
 - H4: hai dòng cuối của `m01-subnet-debug` sửa ở `778c699` đúng chữ reviewer đề nghị; harness m1 6/6. Mọi mục khác của H4 đóng. Chưa gộp: check Corefile của `coredns-ndots-incident` (BLOCK, Reset không khôi phục `kube-system`) chờ người dùng chọn cách sửa.
+- Follow-up `sh-api` cuối: hàm `isDockerNotFound(stderr, kind, name)` dùng chung cho `docker/index.ts`, `dind.ts`, `k8s.ts`, `sandbox.ts` (`db73053`), sandbox-isolation PASS (đối chiếu câu báo lỗi thật của Docker 29.1.3), gộp `0e4205f`; lead chạy `tests/int/k8s-env.int.test.ts` qua khóa int: 1/1 qua. Thêm ca Docker 29 cho `ensureKindNetwork` (`d642c55`). H1 xong.
 
 ## Nhật ký chạy
 
